@@ -8,11 +8,15 @@ class Base(DeclarativeBase):
     """Parent class for all ORM models."""
 
 
-def get_engine() -> Engine:
+def get_url() -> str:
     url = os.environ.get("DATABASE_URL")
     if not url:
         raise RuntimeError("DATABASE_URL is not set (see .env.example)")
-    return create_engine(url)
+    return url
+
+
+def get_engine() -> Engine:
+    return create_engine(get_url())
 
 
 def get_sessionmaker() -> sessionmaker:
