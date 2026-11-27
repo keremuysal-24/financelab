@@ -4,8 +4,17 @@ Pure code only: no I/O, DB, network or UI.
 """
 
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from enum import StrEnum
+
+
+def parse_decimal(text: str) -> Decimal | None:
+    """Parse user-typed text like "100.50" exactly. None if it isn't a finite number."""
+    try:
+        value = Decimal(text.strip())
+    except InvalidOperation:
+        return None
+    return value if value.is_finite() else None  # Decimal accepts "NaN" and "Infinity"
 
 
 class Provenance(StrEnum):

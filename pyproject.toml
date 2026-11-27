@@ -9,7 +9,8 @@ description = "Financial research terminal: macro, equity valuation and portfoli
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "streamlit",
+    "fastapi",
+    "uvicorn",
     "plotly",
     "sqlalchemy>=2.0",
     "alembic",
@@ -17,7 +18,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["pytest", "httpx"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

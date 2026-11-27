@@ -1,0 +1,109 @@
+"""Valuation: FCFF, CAPM, WACC, Gordon terminal value and the DCF that chains them. Pure functions.
+
+Rates are Decimal fractions (0.25 = 25%). Money values must share one currency.
+"""
+
+from dataclasses import dataclass
+from decimal import Decimal
+
+from financelab.core.values import Money, Provenance, Tagged
+
+
+def _missing(reason: str) -> Tagged:
+    return Tagged(None, Provenance.CALCULATED, missing_reason=reason)
+
+
+def _bad_tax_rate(tax_rate: Decimal) -> bool:
+    return not (0 <= tax_rate < 1)
+
+
+def fcff(ebit: Money, tax_rate: Decimal, d_and_a: Money, capex: Money, change_in_nwc: Money) -> Tagged[Money]:
+    """FCFF = EBIT x (1 - t) + D&A - CapEx - ΔNWC.
+
+    capex is spending as a positive number; change_in_nwc is positive when working capital grows.
+    """
+    if _bad_tax_rate(tax_rate):
+        return _missing("tax rate must be between 0 and 1")
+    nopat = Money(ebit.amount * (1 - tax_rate), ebit.currency)
+    return Tagged(nopat + d_and_a - capex - change_in_nwc, Provenance.CALCULATED)  # + / - check currencies
+
+
+def capm_cost_of_equity(risk_free: Decimal, beta: Decimal, equity_risk_premium: Decimal) -> Tagged[Decimal]:
+    """r_e = r_f + β x ERP, where ERP = E[R_m] - r_f."""
+    return Tagged(risk_free + beta * equity_risk_premium, Provenance.CALCULATED)
+
+
+def wacc(
+    equity_value: Money, debt_value: Money, cost_of_equity: Decimal, cost_of_debt: Decimal, tax_rate: Decimal
+) -> Tagged[Decimal]:
+    """WACC = E/(D+E) x r_e + D/(D+E) x r_d x (1 - t). Use market values of E and D where available."""
+    total = equity_value + debt_value  # raises CurrencyMismatchError if currencies differ
+    if equity_value.amount < 0 or debt_value.amount < 0:
+        return _missing("equity and debt values must not be negative")
+    if total.amount == 0:
+        return _missing("equity plus debt is zero")
+    if _bad_tax_rate(tax_rate):
+        return _missing("tax rate must be between 0 and 1")
+    we = equity_value.amount / total.amount
+    wd = debt_value.amount / total.amount
+    return Tagged(we * cost_of_equity + wd * cost_of_debt * (1 - tax_rate), Provenance.CALCULATED)
+
+
+def gordon_terminal_value(final_year_fcff: Money, discount_rate: Decimal, growth: Decimal) -> Tagged[Money]:
+    """TV_N = FCFF_N x (1 + g) / (WACC - g). Value at the END of year N; still needs discounting to today."""
+    if growth >= discount_rate:
+        return _missing("growth must be below the discount rate, or the formula has no finite value")
+    tv = final_year_fcff.amount * (1 + growth) / (discount_rate - growth)
+    return Tagged(Money(tv, final_year_fcff.currency), Provenance.CALCULATED)
+
+
+@dataclass(frozen=True)
+class DCFResult:
+    pv_fcffs: list[Money]  # present value of each forecast year's FCFF
+    terminal_value: Money  # at the end of year N, undiscounted
+    pv_terminal_value: Money
+    enterprise_value: Money
+    equity_value: Money  # can be negative when net debt exceeds EV
+    value_per_share: Money
+    terminal_share_of_ev: Decimal  # above ~0.75 means the answer rests mostly on the "forever" assumption
+
+
+def dcf(
+    forecast_fcff: list[Money],
+    discount_rate: Decimal,
+    terminal_growth: Decimal,
+    net_debt: Money,
+    minority_interest: Money,
+    diluted_shares: Decimal,
+    mid_year: bool = False,
+) -> Tagged[DCFResult]:
+    """FCFF DCF: EV = Σ FCFF_t / (1 + WACC)^t + TV_N / (1 + WACC)^N; equity = EV - net debt - minorities.
+
+    mid_year discounts year t at t - 0.5 (cash arrives through the year); TV stays at N.
+    If FCFF is after IFRS 16 (lease payments excluded), include lease liabilities in net_debt.
+    """
+    if not forecast_fcff:
+        return _missing("no forecast years given")
+    if discount_rate <= -1:
+        return _missing("discount rate must be above -100%")
+    if diluted_shares <= 0:
+        return _missing("diluted share count must be positive")
+    tv = gordon_terminal_value(forecast_fcff[-1], discount_rate, terminal_growth)
+    if tv.value is None:
+        return _missing(tv.missing_reason)
+
+    def pv(amount: Money, t: Decimal) -> Money:
+        return Money(amount.amount / (1 + discount_rate) ** t, amount.currency)
+
+    offset = Decimal("0.5") if mid_year else Decimal(0)
+    pv_fcffs = [pv(f, Decimal(t) - offset) for t, f in enumerate(forecast_fcff, start=1)]
+    pv_tv = pv(tv.value, Decimal(len(forecast_fcff)))
+    ev = sum(pv_fcffs[1:], pv_fcffs[0]) + pv_tv  # Money + Money checks currencies
+    if ev.amount <= 0:
+        return _missing("enterprise value is not positive; check the forecast")
+    equity = ev - net_debt - minority_interest
+    per_share = Money(equity.amount / diluted_shares, equity.currency)
+    return Tagged(
+        DCFResult(pv_fcffs, tv.value, pv_tv, ev, equity, per_share, pv_tv.amount / ev.amount),
+        Provenance.CALCULATED,
+    )

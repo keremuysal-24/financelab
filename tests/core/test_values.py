@@ -2,7 +2,7 @@ from decimal import Decimal
 
 import pytest
 
-from financelab.core.values import CurrencyMismatchError, Money, Provenance, Tagged
+from financelab.core.values import CurrencyMismatchError, Money, Provenance, Tagged, parse_decimal
 
 
 def test_add_same_currency_hand_checkable():
@@ -47,3 +47,13 @@ def test_sourced_needs_source():
         Tagged(Decimal("1"), Provenance.SOURCED)
     t = Tagged(Decimal("0.08"), Provenance.ASSUMPTION)  # e.g. a user-chosen discount rate
     assert t.source is None
+
+
+@pytest.mark.parametrize(("text", "expected"), [("100.50", Decimal("100.50")), (" 7 ", Decimal("7")), ("-2.5", Decimal("-2.5"))])
+def test_parse_decimal_valid(text, expected):
+    assert parse_decimal(text) == expected
+
+
+@pytest.mark.parametrize("text", ["", "abc", "1,000", "NaN", "Infinity", "-inf"])
+def test_parse_decimal_invalid_is_none(text):
+    assert parse_decimal(text) is None

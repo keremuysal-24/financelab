@@ -29,6 +29,14 @@ def test_cagr_hand_checkable():
     assert cagr(usd("100"), usd("121"), Decimal("2")).value == Decimal("0.1")
 
 
+def test_cagr_below_arithmetic_mean_after_volatile_path():
+    # +50% then -50%: 100 -> 150 -> 75. Arithmetic mean of the yearly returns is 0%,
+    # but the money shrank: CAGR = sqrt(75 / 100) - 1 = sqrt(0.75) - 1 = -0.1340 (4 dp).
+    r = cagr(usd("100"), usd("75"), Decimal("2"))
+    assert r.value.quantize(Decimal("0.0001")) == Decimal("-0.1340")
+    assert simple_return(usd("100"), usd("75")).value == Decimal("-0.25")
+
+
 def test_cagr_one_year_equals_simple_return():
     assert cagr(usd("100"), usd("110"), Decimal("1")).value == simple_return(usd("100"), usd("110")).value
 

@@ -2,10 +2,34 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "financelab",
-      "runtimeExecutable": ".venv/bin/streamlit",
-      "runtimeArgs": ["run", "src/financelab/ui/app.py", "--server.headless", "true", "--server.address", "localhost","--server.port", "8501"],
-      "port": 8501
+      "name": "api",
+      "runtimeExecutable": ".venv/bin/uvicorn",
+      "runtimeArgs": [
+        "financelab.api.app:app",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "8010",
+        "--reload"
+      ],
+      "autoPort": false,
+      "port": 8010
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "web",
+        "run",
+        "dev",
+        "--",
+        "--hostname",
+        "localhost",
+        "--port",
+        "3001"
+      ],
+      "port": 3001
     }
   ]
 }

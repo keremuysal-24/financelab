@@ -1,0 +1,154 @@
+"""All inputs are illustrative round numbers, not real company data."""
+
+from decimal import Decimal as D
+
+import pytest
+
+from financelab.core.valuation import capm_cost_of_equity, dcf, fcff, gordon_terminal_value, wacc
+from financelab.core.values import CurrencyMismatchError, Money, Provenance
+
+
+def eur(x: str) -> Money:
+    return Money(D(x), "EUR")
+
+
+# --- FCFF ---------------------------------------------------------------
+
+def test_fcff_hand_checkable():
+    # 100 x (1 - 0.25) + 20 - 30 - 10 = 75 + 20 - 30 - 10 = 55
+    r = fcff(eur("100"), D("0.25"), eur("20"), eur("30"), eur("10"))
+    assert r.value == eur("55")
+    assert r.provenance is Provenance.CALCULATED
+
+
+def test_fcff_can_be_negative():
+    # heavy investment year: 100 x 0.75 + 20 - 150 - 10 = -65 (a real value, not missing)
+    assert fcff(eur("100"), D("0.25"), eur("20"), eur("150"), eur("10")).value == eur("-65")
+
+
+@pytest.mark.parametrize("t", ["-0.1", "1", "1.5"])
+def test_fcff_bad_tax_rate_is_missing(t):
+    r = fcff(eur("100"), D(t), eur("20"), eur("30"), eur("10"))
+    assert r.value is None and "tax rate" in r.missing_reason
+
+
+def test_fcff_mixed_currencies_raise():
+    with pytest.raises(CurrencyMismatchError):
+        fcff(eur("100"), D("0.25"), Money(D("20"), "USD"), eur("30"), eur("10"))
+
+
+# --- CAPM ---------------------------------------------------------------
+
+def test_capm_hand_checkable():
+    # 0.03 + 1.2 x 0.05 = 0.03 + 0.06 = 0.09
+    assert capm_cost_of_equity(D("0.03"), D("1.2"), D("0.05")).value == D("0.09")
+
+
+def test_capm_beta_one_earns_market_return():
+    # β = 1 → r_f + ERP = 0.03 + 0.05 = 0.08, the market's expected return
+    assert capm_cost_of_equity(D("0.03"), D("1"), D("0.05")).value == D("0.08")
+
+
+# --- WACC ---------------------------------------------------------------
+
+def test_wacc_hand_checkable():
+    # E 600, D 400 → weights 0.6 / 0.4
+    # 0.6 x 0.10 + 0.4 x 0.05 x (1 - 0.25) = 0.06 + 0.015 = 0.075
+    assert wacc(eur("600"), eur("400"), D("0.10"), D("0.05"), D("0.25")).value == D("0.075")
+
+
+def test_wacc_all_equity_equals_cost_of_equity():
+    assert wacc(eur("1000"), eur("0"), D("0.10"), D("0.05"), D("0.25")).value == D("0.10")
+
+
+@pytest.mark.parametrize(
+    ("e", "d", "t", "fragment"),
+    [("0", "0", "0.25", "zero"), ("-1", "400", "0.25", "negative"), ("600", "400", "1", "tax rate")],
+)
+def test_wacc_missing_with_reason(e, d, t, fragment):
+    r = wacc(eur(e), eur(d), D("0.10"), D("0.05"), D(t))
+    assert r.value is None and fragment in r.missing_reason
+
+
+def test_wacc_mixed_currencies_raise():
+    with pytest.raises(CurrencyMismatchError):
+        wacc(eur("600"), Money(D("400"), "USD"), D("0.10"), D("0.05"), D("0.25"))
+
+
+# --- Terminal value ------------------------------------------------------
+
+def test_gordon_terminal_value_hand_checkable():
+    # 100 x 1.02 / (0.07 - 0.02) = 102 / 0.05 = 2040
+    assert gordon_terminal_value(eur("100"), D("0.07"), D("0.02")).value == eur("2040")
+
+
+@pytest.mark.parametrize("g", ["0.07", "0.08"])
+def test_terminal_value_growth_at_or_above_discount_rate_is_missing(g):
+    r = gordon_terminal_value(eur("100"), D("0.07"), D(g))
+    assert r.value is None and "growth must be below" in r.missing_reason
+
+
+# --- DCF -----------------------------------------------------------------
+
+def run_dcf(**overrides):
+    args = dict(
+        forecast_fcff=[eur("110"), eur("121")],
+        discount_rate=D("0.10"),
+        terminal_growth=D("0"),
+        net_debt=eur("200"),
+        minority_interest=eur("0"),
+        diluted_shares=D("100"),
+    )
+    return dcf(**(args | overrides))
+
+
+def test_dcf_hand_checkable():
+    # PV1 = 110/1.1 = 100; PV2 = 121/1.21 = 100
+    # TV = 121 x 1.00 / (0.10 - 0) = 1210; PV(TV) = 1210/1.21 = 1000
+    # EV = 1200; equity = 1200 - 200 = 1000; per share = 1000/100 = 10
+    r = run_dcf().value
+    assert r.pv_fcffs == [eur("100"), eur("100")]
+    assert r.terminal_value == eur("1210")
+    assert r.pv_terminal_value == eur("1000")
+    assert r.enterprise_value == eur("1200")
+    assert r.equity_value == eur("1000")
+    assert r.value_per_share == eur("10")
+    assert round(r.terminal_share_of_ev, 4) == D("0.8333")  # 1000 / 1200
+
+
+def test_dcf_minority_interest_reduces_equity():
+    # 1200 - 200 - 100 = 900 → 9 per share
+    assert run_dcf(minority_interest=eur("100")).value.value_per_share == eur("9")
+
+
+def test_dcf_mid_year_discounts_half_a_year_less():
+    # 1.1025 = 1.05², so year 1 at t = 0.5: 105 / 1.1025^0.5 = 105 / 1.05 = 100
+    r = run_dcf(forecast_fcff=[eur("105")], discount_rate=D("0.1025"), mid_year=True).value
+    assert r.pv_fcffs == [eur("100")]
+    # the terminal value is still discounted a full year: TV / 1.1025
+    assert r.pv_terminal_value == Money(r.terminal_value.amount / D("1.1025"), "EUR")
+
+
+def test_dcf_equity_can_be_negative():
+    # net debt 1500 > EV 1200 → equity -300, a real (bad) result, not missing
+    assert run_dcf(net_debt=eur("1500")).value.equity_value == eur("-300")
+
+
+@pytest.mark.parametrize(
+    ("overrides", "fragment"),
+    [
+        ({"forecast_fcff": []}, "no forecast"),
+        ({"diluted_shares": D("0")}, "share count"),
+        ({"terminal_growth": D("0.10")}, "growth must be below"),
+        ({"discount_rate": D("-1")}, "above -100%"),
+        ({"forecast_fcff": [eur("-110"), eur("-121")]}, "enterprise value"),
+    ],
+)
+def test_dcf_missing_with_reason(overrides, fragment):
+    r = run_dcf(**overrides)
+    assert r.value is None and fragment in r.missing_reason
+
+
+def test_dcf_mixed_currencies_raise():
+    with pytest.raises(CurrencyMismatchError):
+        run_dcf(net_debt=Money(D("200"), "USD"))

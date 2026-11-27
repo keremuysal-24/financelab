@@ -4,28 +4,17 @@ Every test runs inside a transaction that is rolled back, so nothing is left in 
 All prices below are illustrative, not real market data.
 """
 
-import os
 from datetime import date
 from decimal import Decimal
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
 from financelab.db.models import Price
-from financelab.db.session import get_engine
+from tests.conftest import needs_db
 
-pytestmark = pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="DATABASE_URL not set")
-
-
-@pytest.fixture
-def session():
-    with get_engine().connect() as conn:
-        trans = conn.begin()
-        with Session(bind=conn, join_transaction_mode="create_savepoint") as s:
-            yield s
-        trans.rollback()
+pytestmark = needs_db
 
 
 def price(**overrides) -> Price:
