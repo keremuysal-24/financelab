@@ -152,3 +152,39 @@ def test_dcf_missing_with_reason(overrides, fragment):
 def test_dcf_mixed_currencies_raise():
     with pytest.raises(CurrencyMismatchError):
         run_dcf(net_debt=Money(D("200"), "USD"))
+
+
+# --- dated DCF and sensitivity (illustrative) ---
+
+from financelab.core.valuation import GROWTH_STEPS, WACC_STEPS, sensitivity  # noqa: E402
+
+
+def test_dcf_elapsed_half_year():
+    # 1.21 ^ 0.5 = 1.1, so half a year already gone discounts year 1 by 1.1 instead of 1.21
+    r = run_dcf(forecast_fcff=[eur("121")], discount_rate=D("0.21"), terminal_growth=D("0.01"),
+                net_debt=eur("0"), elapsed_years=D("0.5")).value
+    assert r.pv_fcffs == [eur("110")]
+    assert r.terminal_value == eur("611.05")  # 121 x 1.01 / 0.20
+    assert r.pv_terminal_value == eur("555.5")
+    assert r.enterprise_value == eur("665.5")
+
+
+@pytest.mark.parametrize("e", [D("-0.1"), D("1")])
+def test_dcf_elapsed_out_of_range(e):
+    r = run_dcf(elapsed_years=e)
+    assert r.value is None and "elapsed" in r.missing_reason
+
+
+def test_sensitivity_centre_matches_dcf():
+    args = dict(forecast_fcff=[eur("110"), eur("121")], discount_rate=D("0.10"), terminal_growth=D("0"),
+                net_debt=eur("200"), minority_interest=eur("0"), diluted_shares=D("100"))
+    grid = sensitivity(**args)
+    assert len(grid) == len(WACC_STEPS) == 5 and all(len(row) == len(GROWTH_STEPS) == 5 for row in grid)
+    assert grid[2][2].value == eur("10")  # same as test_dcf_hand_checkable
+
+
+def test_sensitivity_impossible_cell():
+    grid = sensitivity(forecast_fcff=[eur("100")], discount_rate=D("0.03"), terminal_growth=D("0.02"),
+                       net_debt=eur("0"), minority_interest=eur("0"), diluted_shares=D("1"))
+    corner = grid[0][4]  # WACC 3% - 2 = 1%, growth 2% + 1 = 3%
+    assert corner.value is None and "growth must be below the discount rate" in corner.missing_reason

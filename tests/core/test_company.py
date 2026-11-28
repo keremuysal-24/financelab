@@ -169,3 +169,38 @@ def test_cost_of_debt():
     assert cost_of_debt(interest(5), usd(90), usd(110)).value == Decimal("0.05")
     implausible = cost_of_debt(interest(50), usd(90), usd(110))
     assert implausible.value is None and "enter it yourself" in implausible.missing_reason
+
+
+# --- Task 7: forecast (illustrative inputs) ---
+
+from financelab.core.company import Drivers, forecast  # noqa: E402
+
+
+def drivers(**overrides) -> Drivers:
+    pct = lambda x: Tagged(Decimal(x), Provenance.ASSUMPTION)
+    values = dict(start_growth="0.10", ebit_margin="0.20", tax_rate="0.25", d_and_a_pct="0.05",
+                  capex_pct="0.05", nwc_pct_of_change="0.10") | overrides
+    return Drivers(**{k: v if isinstance(v, Tagged) else pct(v) for k, v in values.items()})
+
+
+def test_forecast_two_years():
+    f = forecast(Money(Decimal(100), "USD"), drivers(), terminal_growth=Decimal("0.02"), years=2)
+    assert f.provenance is Provenance.ESTIMATED
+    # year 1: growth 10% -> revenue 110; 22 x 0.75 + 5.5 - 5.5 - 0.1 x 10 = 15.5
+    # year 2: growth 2%  -> revenue 112.2; 22.44 x 0.75 + 5.61 - 5.61 - 0.1 x 2.2 = 16.61
+    assert f.value == [Money(Decimal("15.5"), "USD"), Money(Decimal("16.61"), "USD")]
+
+
+def test_forecast_growth_fades_linearly():
+    f = forecast(Money(Decimal(100), "USD"), drivers(ebit_margin="1", tax_rate="0", d_and_a_pct="0",
+                                                     capex_pct="0", nwc_pct_of_change="0"),
+                 terminal_growth=Decimal("0.02"), years=5)
+    # FCFF = revenue here; growth 10, 8, 6, 4, 2 %
+    assert [m.amount for m in f.value] == [Decimal("110"), Decimal("118.8"), Decimal("125.928"),
+                                           Decimal("130.96512"), Decimal("133.5844224")]
+
+
+def test_forecast_missing_driver():
+    gap = Tagged(None, Provenance.CALCULATED, missing_reason="no year has capex and revenue; enter it yourself")
+    f = forecast(Money(Decimal(100), "USD"), drivers(capex_pct=gap), terminal_growth=Decimal("0.02"))
+    assert f.value is None and f.missing_reason.startswith("capex_pct: no year has capex")

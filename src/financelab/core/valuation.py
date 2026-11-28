@@ -76,16 +76,21 @@ def dcf(
     minority_interest: Money,
     diluted_shares: Decimal,
     mid_year: bool = False,
+    elapsed_years: Decimal = Decimal(0),
 ) -> Tagged[DCFResult]:
     """FCFF DCF: EV = Σ FCFF_t / (1 + WACC)^t + TV_N / (1 + WACC)^N; equity = EV - net debt - minorities.
 
     mid_year discounts year t at t - 0.5 (cash arrives through the year); TV stays at N.
     If FCFF is after IFRS 16 (lease payments excluded), include lease liabilities in net_debt.
+    elapsed_years: time already passed since the start of year 1 (valuing today, not at the last year-end);
+    every cash flow and the TV are discounted that much less.
     """
     if not forecast_fcff:
         return _missing("no forecast years given")
     if discount_rate <= -1:
         return _missing("discount rate must be above -100%")
+    if not (0 <= elapsed_years < 1):
+        return _missing("elapsed years since the last fiscal year-end must be at least 0 and under 1")
     if diluted_shares <= 0:
         return _missing("diluted share count must be positive")
     tv = gordon_terminal_value(forecast_fcff[-1], discount_rate, terminal_growth)
@@ -95,9 +100,9 @@ def dcf(
     def pv(amount: Money, t: Decimal) -> Money:
         return Money(amount.amount / (1 + discount_rate) ** t, amount.currency)
 
-    offset = Decimal("0.5") if mid_year else Decimal(0)
+    offset = (Decimal("0.5") if mid_year else Decimal(0)) + elapsed_years
     pv_fcffs = [pv(f, Decimal(t) - offset) for t, f in enumerate(forecast_fcff, start=1)]
-    pv_tv = pv(tv.value, Decimal(len(forecast_fcff)))
+    pv_tv = pv(tv.value, Decimal(len(forecast_fcff)) - elapsed_years)
     ev = sum(pv_fcffs[1:], pv_fcffs[0]) + pv_tv  # Money + Money checks currencies
     if ev.amount <= 0:
         return _missing("enterprise value is not positive; check the forecast")
@@ -107,3 +112,29 @@ def dcf(
         DCFResult(pv_fcffs, tv.value, pv_tv, ev, equity, per_share, pv_tv.amount / ev.amount),
         Provenance.CALCULATED,
     )
+
+
+WACC_STEPS = tuple(Decimal(x) for x in ("-0.02", "-0.01", "0", "0.01", "0.02"))  # rows
+GROWTH_STEPS = tuple(Decimal(x) for x in ("-0.01", "-0.005", "0", "0.005", "0.01"))  # columns
+
+
+def sensitivity(
+    forecast_fcff: list[Money],
+    discount_rate: Decimal,
+    terminal_growth: Decimal,
+    net_debt: Money,
+    minority_interest: Money,
+    diluted_shares: Decimal,
+    mid_year: bool = False,
+    elapsed_years: Decimal = Decimal(0),
+) -> list[list[Tagged[Money]]]:
+    """Value per share re-run over WACC (rows) x terminal growth (columns); impossible cells keep dcf's reason."""
+    grid = []
+    for dw in WACC_STEPS:
+        row = []
+        for dg in GROWTH_STEPS:
+            r = dcf(forecast_fcff, discount_rate + dw, terminal_growth + dg, net_debt, minority_interest,
+                    diluted_shares, mid_year, elapsed_years)
+            row.append(Tagged(r.value.value_per_share, Provenance.CALCULATED) if r.value else r)
+        grid.append(row)
+    return grid

@@ -275,3 +275,28 @@ def cost_of_debt(interest: Tagged, debt_start: Tagged[Money], debt_end: Tagged[M
     if not (0 < rate <= Decimal("0.20")):
         return _calc_missing(f"interest / average debt = {rate:.1%}, implausible; enter it yourself")
     return Tagged(rate, Provenance.CALCULATED, source="interest expense / average debt")
+
+
+# --- forecast ---
+
+
+def forecast(last_revenue: Money, drivers: Drivers, terminal_growth: Decimal, years: int = 5) -> Tagged[list[Money]]:
+    """FCFF for each forecast year. Growth fades in a straight line from start_growth (year 1) to terminal_growth (year N)."""
+    for name, t in vars(drivers).items():
+        if t.value is None:
+            return Tagged(None, Provenance.ESTIMATED, missing_reason=f"{name}: {t.missing_reason}")
+    d = {name: t.value for name, t in vars(drivers).items()}
+    usd = lambda x: Money(x, last_revenue.currency)
+    out, revenue = [], last_revenue.amount
+    for t in range(1, years + 1):
+        g = terminal_growth if years == 1 else (
+            d["start_growth"] + (terminal_growth - d["start_growth"]) * (t - 1) / (years - 1))
+        new_revenue = revenue * (1 + g)
+        year = fcff(usd(d["ebit_margin"] * new_revenue), d["tax_rate"], usd(d["d_and_a_pct"] * new_revenue),
+                    usd(d["capex_pct"] * new_revenue), usd(d["nwc_pct_of_change"] * (new_revenue - revenue)))
+        if year.value is None:
+            return Tagged(None, Provenance.ESTIMATED, missing_reason=f"year {t}: {year.missing_reason}")
+        out.append(year.value)
+        revenue = new_revenue
+    return Tagged(out, Provenance.ESTIMATED,
+                  source=f"{years}-year forecast: growth fades from {d['start_growth']:.1%} to {terminal_growth:.1%}")
