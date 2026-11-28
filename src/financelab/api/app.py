@@ -159,12 +159,19 @@ def _jsonable(obj, key: str | None = None):
     if isinstance(obj, date):
         return obj.isoformat()
     if dataclasses.is_dataclass(obj):
-        return {f.name: _jsonable(getattr(obj, f.name), f.name) for f in dataclasses.fields(obj)}
+        return {f.name: _field(getattr(obj, f.name), f.name) for f in dataclasses.fields(obj)}
     if isinstance(obj, dict):
         return {k: _jsonable(v, k) for k, v in obj.items()}
     if isinstance(obj, list):
         return [_jsonable(v, key) for v in obj]
     return obj  # str, bool, int count, None
+
+
+def _field(value, name: str):
+    """A bare rate or beta inside a result (R², terminal share of EV) still gets a display string."""
+    if isinstance(value, Decimal) and name in RATE_KEYS | BETA_KEYS:
+        return {"value": _jsonable(value), "display": _display(value, name)}
+    return _jsonable(value, name)
 
 
 def _show(value, key: str | None) -> str | None:

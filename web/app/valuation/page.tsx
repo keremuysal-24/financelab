@@ -121,7 +121,7 @@ export default function ValuationPage() {
         </>
       )}
 
-      <p className="sheet-foot"><Link href="/">← All sections</Link></p>
+      <p className="sheet-foot"><Link href="/">← All sections</Link> · <Link href="/valuation/company">Value a listed company →</Link></p>
     </main>
     <Explainer />
     </>
