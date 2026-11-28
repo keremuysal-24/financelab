@@ -301,3 +301,36 @@ def forecast(last_revenue: Money, drivers: Drivers, terminal_growth: Decimal, ye
         revenue = new_revenue
     return Tagged(out, Provenance.ESTIMATED,
                   source=f"{years}-year forecast: growth fades from {d['start_growth']:.1%} to {terminal_growth:.1%}")
+
+
+def revenue_cagr(hist: list[YearFigures], periods: int = 3) -> Tagged[Decimal]:
+    """Revenue CAGR over the last `periods` fiscal years, FY-periods -> latest FY (needs periods + 1 years)."""
+    if len(hist) < periods + 1:
+        return _calc_missing(f"needs {periods + 1} fiscal years of revenue")
+    first, last = hist[-periods - 1]["revenue"], hist[-1]["revenue"]
+    if first.value is None or last.value is None:
+        return _calc_missing(f"revenue missing for {hist[-periods - 1].period_end} or {hist[-1].period_end}")
+    g = cagr(Money(first.value, USD), Money(last.value, USD), Decimal(periods))
+    if g.value is None:
+        return g
+    return Tagged(g.value, Provenance.CALCULATED, source=f"revenue {hist[-periods - 1].period_end} -> {hist[-1].period_end}")
+
+
+def ebit_margin(y: YearFigures) -> Tagged[Decimal]:
+    """EBIT / revenue for one fiscal year."""
+    ebit, revenue = y["ebit"].value, y["revenue"].value
+    if ebit is None or revenue is None or revenue <= 0:
+        return _calc_missing("needs EBIT and positive revenue for the year")
+    return Tagged(ebit / revenue, Provenance.CALCULATED, source=f"fiscal year ending {y.period_end}")
+
+
+def net_debt_to_ebitda(y: YearFigures) -> Tagged[Decimal]:
+    """Net debt / EBITDA, with EBITDA = EBIT + D&A: roughly, years of operating cash profit to repay net debt."""
+    nd = net_debt(y)
+    ebit, da = y["ebit"].value, y["d_and_a"].value
+    if nd.value is None or ebit is None or da is None:
+        return _calc_missing("needs net debt, EBIT and D&A for the year")
+    ebitda = ebit + da
+    if ebitda <= 0:
+        return _calc_missing("EBITDA is not positive, so the multiple is meaningless")
+    return Tagged(nd.value.amount / ebitda, Provenance.CALCULATED, source=f"fiscal year ending {y.period_end}")

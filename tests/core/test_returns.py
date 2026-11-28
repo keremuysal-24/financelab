@@ -69,3 +69,32 @@ def test_mixed_currencies_raise():
         simple_return(usd("100"), Money(Decimal("110"), "EUR"))
     with pytest.raises(CurrencyMismatchError):
         cagr(usd("100"), Money(Decimal("110"), "EUR"), Decimal("1"))
+
+
+# --- trailing returns from a dated price series (illustrative prices) ---
+
+from datetime import date  # noqa: E402
+
+from financelab.core.returns import period_return, years_before  # noqa: E402
+
+
+def test_years_before_leap_day():
+    assert years_before(date(2024, 2, 29), 1) == date(2023, 2, 28)
+
+
+def test_period_return_hand_example():
+    # 100 -> 200 over exactly 1461 days = 4 years: simple 100%, CAGR 2**(1/4) - 1 = 18.92%
+    s = {date(2021, 1, 1): Decimal("100"), date(2025, 1, 1): Decimal("200"), date(2025, 1, 3): Decimal("999")}
+    r = period_return(s, date(2025, 1, 2), 4).value
+    assert (r.start_date, r.end_date, r.simple) == (date(2021, 1, 1), date(2025, 1, 1), Decimal("1"))
+    assert abs(r.cagr - Decimal("0.189207")) < Decimal("0.000001")
+
+
+def test_period_return_short_history():
+    r = period_return({date(2024, 6, 7): Decimal("10"), date(2025, 1, 3): Decimal("12")}, date(2025, 1, 3), 5)
+    assert r.value is None and "2024-06-07" in r.missing_reason
+
+
+def test_period_return_no_prices():
+    r = period_return({}, date(2025, 1, 3), 1)
+    assert r.value is None and r.missing_reason

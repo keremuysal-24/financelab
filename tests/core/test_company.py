@@ -211,3 +211,41 @@ def test_shares_fall_back_to_basic_and_diluted():
     combined = "WeightedAverageNumberOfShareOutstandingBasicAndDiluted"
     t = annual_series([fact(combined, value=10, unit="shares")], "diluted_shares")[date(2024, 12, 31)]
     assert t.value == 10 and t.source.startswith(combined)
+
+
+# --- snapshot measures (illustrative figures) ---
+
+from financelab.core.company import ebit_margin, net_debt_to_ebitda, revenue_cagr  # noqa: E402
+
+
+def years_of_revenue(revenues) -> list:
+    return history([f for i, r in enumerate(revenues) for f in year_facts(2021 + i, revenue=r)])
+
+
+def test_revenue_cagr_three_periods():
+    # 100 -> 133.1 over 3 years: (1.331)^(1/3) - 1 = 10%
+    g = revenue_cagr(years_of_revenue([100, 110, 121, Decimal("133.1")]))
+    assert abs(g.value - Decimal("0.1")) < Decimal("1e-12")  # a fractional power isn't exact
+    assert g.provenance is Provenance.CALCULATED
+
+
+def test_revenue_cagr_needs_four_years():
+    g = revenue_cagr(years_of_revenue([110, 121, Decimal("133.1")]))
+    assert g.value is None and "4 fiscal years" in g.missing_reason
+
+
+def test_ebit_margin_latest_year():
+    (y,) = history(year_facts(2024, revenue=100, ebit=20))
+    assert ebit_margin(y).value == Decimal("0.2")
+
+
+def test_net_debt_to_ebitda():
+    # net debt 200 - 50 = 150; EBITDA 40 + 20 = 60; 150 / 60 = 2.5x
+    (y,) = history(year_facts(2024, ebit=40, d_and_a=20, long_term_debt=200, cash=50))
+    assert net_debt_to_ebitda(y).value == Decimal("2.5")
+
+
+def test_net_debt_to_ebitda_negative_ebitda():
+    (y,) = history(year_facts(2024, ebit=-30, d_and_a=10, long_term_debt=200, cash=50))
+    r = net_debt_to_ebitda(y)
+    assert r.value is None and "not positive" in r.missing_reason

@@ -139,3 +139,20 @@ def sensitivity(
             row.append(Tagged(r.value.value_per_share, Provenance.CALCULATED) if r.value else r)
         grid.append(row)
     return grid
+
+
+@dataclass(frozen=True)
+class ValueRange:
+    low: Money
+    high: Money
+    missing: int  # cells left out because the DCF had no value there (e.g. growth >= WACC)
+
+
+def value_range(grid: list[list[Tagged[Money]]]) -> Tagged[ValueRange]:
+    """Lowest and highest value per share in the inner 3x3 of the sensitivity grid (WACC +-1pp, growth +-0.5pp)."""
+    cells = [c for row in grid[1:4] for c in row[1:4]]
+    values = [c.value for c in cells if c.value is not None]
+    if not values:
+        return _missing("no valid values in the inner sensitivity grid")
+    return Tagged(ValueRange(min(values, key=lambda m: m.amount), max(values, key=lambda m: m.amount),
+                             len(cells) - len(values)), Provenance.CALCULATED)

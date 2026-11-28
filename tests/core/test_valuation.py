@@ -196,3 +196,28 @@ def test_sensitivity_impossible_cell():
                        net_debt=eur("0"), minority_interest=eur("0"), diluted_shares=D("1"))
     corner = grid[0][4]  # WACC 3% - 2 = 1%, growth 2% + 1 = 3%
     assert corner.value is None and "growth must be below the discount rate" in corner.missing_reason
+
+
+# --- value range over the inner sensitivity grid (illustrative values) ---
+
+from financelab.core.valuation import value_range  # noqa: E402
+from financelab.core.values import Tagged  # noqa: E402
+
+
+def test_value_range_inner_3x3():
+    m = lambda x: Tagged(Money(D(x), "USD"), Provenance.CALCULATED)  # noqa: E731
+    gap = Tagged(None, Provenance.CALCULATED, missing_reason="growth >= WACC")
+    edge = [m("999")] * 5
+    grid = [edge,
+            [m("999"), m("10"), m("12"), gap, m("999")],
+            [m("999"), m("8"), m("11"), m("14"), m("999")],
+            [m("999"), m("9"), m("11"), m("13"), m("999")],
+            [m("1")] * 5]
+    r = value_range(grid).value
+    assert (r.low.amount, r.high.amount, r.missing) == (D("8"), D("14"), 1)
+
+
+def test_value_range_all_missing():
+    gap = Tagged(None, Provenance.CALCULATED, missing_reason="growth >= WACC")
+    r = value_range([[gap] * 5 for _ in range(5)])
+    assert r.value is None and r.missing_reason
