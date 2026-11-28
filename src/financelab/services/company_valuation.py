@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from financelab.core.beta import BetaResult, blume, regression_beta
+from financelab.core.returns import years_before
 from financelab.core.company import (
     USD, Drivers, YearFigures, cost_of_debt, forecast, gross_debt, growth_warning, historical_drivers, history,
     net_debt,
@@ -20,16 +21,23 @@ from financelab.core.valuation import DCFResult, capm_cost_of_equity, dcf, sensi
 from financelab.core.values import Money, Provenance, Tagged
 from financelab.db.models import Company, FinancialFact, Price, Rate
 from financelab.ingestion.edgar import ingest_company, normalize_ticker
-from financelab.ingestion.market import ADJUSTED_SOURCE, MARKET_INDEX, RATE_SERIES, REAL_SOURCE, ingest_market
+from financelab.ingestion.market import (
+    ADJUSTED_SOURCE, ERP_SERIES, MARKET_INDEX, RATE_SERIES, REAL_SOURCE, ingest_market,
+)
 from financelab.services.parsing import number
+
+
+# The one judgment figure FinanceLab supplies itself: long-run nominal growth a mature company can keep forever.
+HOUSE_TERMINAL_GROWTH = Decimal("0.025")
+BETA_YEARS = 5  # regression window; more weekly history is stored for the 5-year return
 
 
 @dataclass(frozen=True)
 class Overrides:
     """The user's inputs. Rates are fractions (0.05 = 5%); None means "use the default or ask"."""
 
-    erp: Decimal | None = None  # required: no default (design decision)
-    terminal_growth: Decimal | None = None  # required: no default
+    erp: Decimal | None = None  # default: latest stored Damodaran implied ERP
+    terminal_growth: Decimal | None = None  # default: HOUSE_TERMINAL_GROWTH
     start_growth: Decimal | None = None
     ebit_margin: Decimal | None = None
     tax_rate: Decimal | None = None
@@ -89,9 +97,11 @@ def _facts(session: Session, cik: str) -> list[dict]:
     return [{c.name: getattr(r, c.name) for c in FinancialFact.__table__.columns} for r in rows]
 
 
-def _adjusted(session: Session, symbol: str) -> dict[date, Decimal]:
-    return dict(session.execute(select(Price.price_date, Price.close).where(
-        Price.symbol == symbol, Price.source == ADJUSTED_SOURCE)).all())
+def _adjusted(session: Session, symbol: str, since: date | None = None) -> dict[date, Decimal]:
+    q = select(Price.price_date, Price.close).where(Price.symbol == symbol, Price.source == ADJUSTED_SOURCE)
+    if since is not None:
+        q = q.where(Price.price_date >= since)
+    return dict(session.execute(q).all())
 
 
 def _price(session: Session, ticker: str, today: date, override: Decimal | None) -> Tagged[Money]:
@@ -112,6 +122,17 @@ def _risk_free(session: Session, today: date, override: Decimal | None) -> Tagge
     if row is None:
         return _ask("no stored 10-year Treasury yield; enter the risk-free rate")
     return Tagged(row.value, Provenance.SOURCED, source=f"10-year Treasury par yield on {row.rate_date}: {row.source}")
+
+
+def _erp(session: Session, today: date, override: Decimal | None) -> Tagged[Decimal]:
+    if override is not None:
+        return _yours(override)
+    row = session.execute(select(Rate).where(Rate.series == ERP_SERIES, Rate.rate_date <= today)
+                          .order_by(Rate.rate_date.desc())).scalar()
+    if row is None:
+        return _ask("no stored Damodaran ERP; enter the equity risk premium")
+    return Tagged(row.value, Provenance.SOURCED,
+                  source=f"A. Damodaran, NYU Stern, implied ERP on {row.rate_date}: {row.source}")
 
 
 def _beta_used(beta: Tagged[BetaResult], ov: Overrides) -> Tagged[Decimal]:
@@ -144,10 +165,12 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
                          else getattr(base, f.name) for f in fields(Drivers)})
     warning = growth_warning(drivers.start_growth.value) if drivers.start_growth.value is not None else None
 
-    erp = _yours(ov.erp) if ov.erp is not None else _ask("enter the equity risk premium")
-    growth = _yours(ov.terminal_growth) if ov.terminal_growth is not None else _ask("enter terminal growth")
+    erp = _erp(session, today, ov.erp)
+    growth = _yours(ov.terminal_growth) if ov.terminal_growth is not None else Tagged(
+        HOUSE_TERMINAL_GROWTH, Provenance.ASSUMPTION, source="FinanceLab house assumption")
     price = _price(session, ticker, today, ov.price)
-    beta = regression_beta(_adjusted(session, ticker), _adjusted(session, MARKET_INDEX))
+    since = years_before(today, BETA_YEARS)
+    beta = regression_beta(_adjusted(session, ticker, since), _adjusted(session, MARKET_INDEX, since))
     beta_used = _beta_used(beta, ov)
     rf = _risk_free(session, today, ov.risk_free)
     shares = _yours(ov.diluted_shares) if ov.diluted_shares is not None else last["diluted_shares"]

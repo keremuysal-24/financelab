@@ -75,7 +75,7 @@ def test_valuation_json_is_all_strings(session):
     assert body["beta"]["value"]["r_squared"]["display"] == "100.00%"  # stock moves 2x market (prices rounded to 6dp)
     assert body["dcf"]["value"]["terminal_share_of_ev"]["display"].endswith("%")
     assert len(body["sensitivity"]) == 5 and len(body["sensitivity_axes"]["wacc"]) == 5
-    assert asked["needs_input"] == ["erp", "terminal_growth"] and asked["sensitivity"] is None
+    assert asked["needs_input"] == ["erp"] and asked["sensitivity"] is None
 
 
 def test_session_commits_before_response():

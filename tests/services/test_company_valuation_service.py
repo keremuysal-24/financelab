@@ -9,8 +9,8 @@ import pytest
 from financelab.core.company import INSTANT_ITEMS, LINE_ITEMS
 from financelab.core.values import Provenance
 from financelab.db.models import Company, FinancialFact, Price, Rate
-from financelab.ingestion.market import ADJUSTED_SOURCE, MARKET_INDEX, REAL_SOURCE
-from financelab.services.company_valuation import Overrides, value_company
+from financelab.ingestion.market import ADJUSTED_SOURCE, ERP_SERIES, MARKET_INDEX, REAL_SOURCE
+from financelab.services.company_valuation import HOUSE_TERMINAL_GROWTH, Overrides, value_company
 from tests.conftest import needs_db
 
 pytestmark = needs_db
@@ -52,13 +52,54 @@ def seed(session, *, ebit=20, with_price=True, skip=()):
     session.flush()
 
 
-def test_needs_erp_and_growth(session):
+def test_needs_erp_only(session):
+    """With no stored ERP, only the ERP is asked for; terminal growth falls back to the house assumption."""
     seed(session)
     v = value_company(session, TICKER, Overrides(), TODAY)
-    assert v.needs_input == ["erp", "terminal_growth"]
-    assert v.dcf.value is None and v.dcf.missing_reason == "needs input: erp, terminal_growth"
+    assert v.needs_input == ["erp"]
+    assert v.dcf.value is None and v.dcf.missing_reason == "needs input: erp"
     assert v.sensitivity is None
     assert len(v.history) == 3 and v.name == "Example Corp"
+    g = v.terminal_growth
+    assert (g.value, g.provenance, g.source) == (D("0.025"), Provenance.ASSUMPTION, "FinanceLab house assumption")
+    assert HOUSE_TERMINAL_GROWTH == D("0.025")
+
+
+def add_erp(session, day, value):
+    session.add(Rate(series=ERP_SERIES, rate_date=day, value=D(value), provenance="SOURCED",
+                     source="https://example.invalid/erp.xlsx"))
+    session.flush()
+
+
+def test_sourced_erp_used(session):
+    seed(session)
+    add_erp(session, date(1999, 12, 1), "0.042")
+    add_erp(session, date(2000, 1, 1), "0.0441")
+    add_erp(session, date(2000, 3, 1), "0.09")  # after TODAY: not known yet, ignored
+    v = value_company(session, TICKER, Overrides(), TODAY)
+    assert v.erp.value == D("0.0441") and v.erp.provenance is Provenance.SOURCED
+    assert "A. Damodaran, NYU Stern" in v.erp.source and "2000-01-01" in v.erp.source
+    assert v.needs_input == [] and v.dcf.value is not None
+
+
+def test_erp_override_wins(session):
+    seed(session)
+    add_erp(session, date(2000, 1, 1), "0.0441")
+    v = value_company(session, TICKER, Overrides(erp=D("0.06")), TODAY)
+    assert v.erp.value == D("0.06") and v.erp.provenance is Provenance.ASSUMPTION
+
+
+def test_beta_uses_last_five_years(session):
+    """Closes from before TODAY - 5 years (1995-02-01) must not enter the regression."""
+    seed(session)
+    for day, stock in ((date(1994, 1, 7), 1), (date(1994, 1, 14), 500)):
+        session.add_all([Price(symbol=MARKET_INDEX, price_date=day, close=D(100), currency="USD",
+                               provenance="SOURCED", source=ADJUSTED_SOURCE),
+                         Price(symbol=TICKER, price_date=day, close=D(stock), currency="USD",
+                               provenance="SOURCED", source=ADJUSTED_SOURCE)])
+    session.flush()
+    v = value_company(session, TICKER, INPUTS, TODAY)
+    assert v.beta.value.observations == 59 and abs(v.beta.value.beta - 2) < D("0.0001")
 
 
 def test_full_valuation_tags(session):
