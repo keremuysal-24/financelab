@@ -204,3 +204,10 @@ def test_forecast_missing_driver():
     gap = Tagged(None, Provenance.CALCULATED, missing_reason="no year has capex and revenue; enter it yourself")
     f = forecast(Money(Decimal(100), "USD"), drivers(capex_pct=gap), terminal_growth=Decimal("0.02"))
     assert f.value is None and f.missing_reason.startswith("capex_pct: no year has capex")
+
+
+def test_shares_fall_back_to_basic_and_diluted():
+    """Filers with no dilution (often loss-makers) tag one combined count; it is the diluted count."""
+    combined = "WeightedAverageNumberOfShareOutstandingBasicAndDiluted"
+    t = annual_series([fact(combined, value=10, unit="shares")], "diluted_shares")[date(2024, 12, 31)]
+    assert t.value == 10 and t.source.startswith(combined)

@@ -54,7 +54,7 @@ export default function Explainer() {
           <li>The effective tax rate includes one-offs (a tax settlement can swing a year); the WACC uses it too, not the marginal rate.</li>
           <li>Three-year averages are a poor forecast for cyclical, fast-growing, loss-making or recently acquisitive companies. The DCF is only as good as the drivers.</li>
           <li>Beta from five years of weekly data is noisy: a low R² means the number is not very reliable.</li>
-          <li>Several share classes (e.g. GOOGL and GOOG) can make price × shares wrong.</li>
+          <li>Several share classes can make price × shares wrong. For GOOGL and GOOG the error is small; for Berkshire Hathaway (BRK-B) the reported share count is in Class A terms (1 A = 1,500 B), so the result is wrong by orders of magnitude.</li>
           <li>Net debt and shares are from the last balance sheet, not today.</li>
           <li>Minority interest or debt that isn&apos;t reported is assumed to be zero, and marked A so you can override it.</li>
           <li>Yahoo&apos;s data is unofficial and can break without notice; prices then need typing in.</li>

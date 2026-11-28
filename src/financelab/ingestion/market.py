@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import delete
+from sqlalchemy import delete, func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -67,8 +67,10 @@ def _load_close(session: Session, ticker: str, close: Callable) -> None:
     amount = to_decimal(value)
     if amount is None:
         raise ValueError(f"Yahoo gave an unusable close ({value})")
-    session.execute(insert(Price).values(_price_row(ticker, day, amount, currency, REAL_SOURCE))
-                    .on_conflict_do_nothing(constraint="uq_prices_symbol_date_source"))
+    # Update, not skip: a fetch during trading hours stores today's unfinished bar; a later fetch corrects it.
+    stmt = insert(Price).values(_price_row(ticker, day, amount, currency, REAL_SOURCE))
+    session.execute(stmt.on_conflict_do_update(constraint="uq_prices_symbol_date_source",
+                                               set_={"close": stmt.excluded.close, "loaded_at": func.now()}))
 
 
 def _load_adjusted(session: Session, ticker: str, weekly: Callable) -> None:

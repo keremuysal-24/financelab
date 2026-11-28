@@ -41,6 +41,8 @@ class Overrides:
     risk_free: Decimal | None = None
     price: Decimal | None = None  # USD per share
     minority_interest: Decimal | None = None  # USD
+    net_debt: Decimal | None = None  # USD; for filers whose debt and cash can't be read
+    diluted_shares: Decimal | None = None  # for filers with no share count tagged
     adjusted_beta: bool = False
     mid_year: bool = False
     years: int = 5
@@ -54,6 +56,7 @@ class CompanyValuation:
     history: list[YearFigures]
     drivers: Drivers
     growth_warning: str | None
+    date_warning: str | None  # set when the latest fiscal year ended over a year ago
     erp: Tagged[Decimal]
     terminal_growth: Tagged[Decimal]
     beta: Tagged[BetaResult]
@@ -147,7 +150,7 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
     beta = regression_beta(_adjusted(session, ticker), _adjusted(session, MARKET_INDEX))
     beta_used = _beta_used(beta, ov)
     rf = _risk_free(session, today, ov.risk_free)
-    shares = last["diluted_shares"]
+    shares = _yours(ov.diluted_shares) if ov.diluted_shares is not None else last["diluted_shares"]
 
     if ov.minority_interest is not None:
         minority = _yours(Money(ov.minority_interest, USD))
@@ -160,7 +163,7 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
     debt = gross_debt(last)
     if debt.value is None:
         debt = _assumed_none("debt")
-    nd = net_debt(last)
+    nd = _yours(Money(ov.net_debt, USD)) if ov.net_debt is not None else net_debt(last)
 
     if ov.cost_of_debt is not None:
         rd = _yours(ov.cost_of_debt)
@@ -190,11 +193,15 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
         fc = forecast(Money(last["revenue"].value, USD), drivers, growth.value, ov.years)
 
     elapsed = Decimal((today - last.period_end).days) / 365
+    date_warning = None if elapsed < 1 else (
+        f"the latest 10-K's fiscal year ended {last.period_end}, over a year ago: forecast year 1 is already over "
+        "and debt, cash and shares are from that year-end. Fetch again once the next 10-K is filed.")
     grid = None
     if needs_input:
         result = Tagged(None, Provenance.CALCULATED, missing_reason=f"needs input: {', '.join(needs_input)}")
-    elif elapsed >= 1:
-        result = Tagged(None, Provenance.CALCULATED, missing_reason="latest 10-K is over a year old")
+    elif elapsed >= 2:
+        result = Tagged(None, Provenance.CALCULATED,
+                        missing_reason="the latest 10-K's fiscal year ended over two years ago; fetch the data again")
     elif w.value is None or fc.value is None:
         result = Tagged(None, Provenance.CALCULATED, missing_reason=w.missing_reason or fc.missing_reason)
     else:
@@ -204,7 +211,7 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
             grid = sensitivity(*args)
 
     return CompanyValuation(
-        ticker=ticker, name=company.name, as_of=today, history=hist, drivers=drivers, growth_warning=warning,
+        ticker=ticker, name=company.name, as_of=today, history=hist, drivers=drivers, growth_warning=warning, date_warning=date_warning,
         erp=erp, terminal_growth=growth, beta=beta, beta_used=beta_used, risk_free=rf, price=price,
         cost_of_equity=coe, cost_of_debt=rd, wacc=w, gross_debt=debt, net_debt=nd, minority_interest=minority,
         diluted_shares=shares, forecast=fc, dcf=result, sensitivity=grid, needs_input=needs_input,
@@ -225,18 +232,19 @@ PERCENT_FIELDS = {
     "capex_pct": "CapEx % of revenue", "nwc_pct_of_change": "NWC % of revenue change",
     "cost_of_debt": "Cost of debt", "risk_free": "Risk-free rate",
 }
-PLAIN_FIELDS = {"beta": "Beta", "price": "Share price", "minority_interest": "Minority interest"}
+PLAIN_FIELDS = {"beta": "Beta", "price": "Share price"}
+MILLION_FIELDS = {"minority_interest": "Minority interest", "net_debt": "Net debt", "diluted_shares": "Diluted shares"}  # typed in USD millions, as the page displays them
 
 
 def overrides_from_text(text: dict[str, str | None], adjusted_beta: bool = False, mid_year: bool = False,
                         years: int = 5) -> Overrides:
     """Blank or missing text means "no input". Raises ValueError naming the field if a value isn't a number."""
     parsed = {}
-    for name, label in (PERCENT_FIELDS | PLAIN_FIELDS).items():
+    for name, label in (PERCENT_FIELDS | PLAIN_FIELDS | MILLION_FIELDS).items():
         raw = (text.get(name) or "").strip()
         if raw:
             value = number(label, raw)
-            parsed[name] = value / 100 if name in PERCENT_FIELDS else value
+            parsed[name] = value / 100 if name in PERCENT_FIELDS else value * 1_000_000 if name in MILLION_FIELDS else value
     if not 1 <= years <= 20:
         raise ValueError("Forecast years: must be between 1 and 20")
     return Overrides(**parsed, adjusted_beta=adjusted_beta, mid_year=mid_year, years=years)

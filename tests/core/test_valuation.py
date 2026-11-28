@@ -169,7 +169,15 @@ def test_dcf_elapsed_half_year():
     assert r.enterprise_value == eur("665.5")
 
 
-@pytest.mark.parametrize("e", [D("-0.1"), D("1")])
+def test_dcf_elapsed_one_year():
+    # The next 10-K isn't filed yet, so forecast year 1 is already over: its cash is grown forward, not discounted.
+    # 110 / 1.1^0 = 110; TV = 110 / 0.10 = 1,100 at the end of year 1, which is today: EV = 1,210.
+    r = run_dcf(forecast_fcff=[eur("110")], discount_rate=D("0.10"), terminal_growth=D("0"),
+                net_debt=eur("0"), elapsed_years=D("1")).value
+    assert r.pv_fcffs == [eur("110")] and r.pv_terminal_value == eur("1100") and r.enterprise_value == eur("1210")
+
+
+@pytest.mark.parametrize("e", [D("-0.1"), D("2")])
 def test_dcf_elapsed_out_of_range(e):
     r = run_dcf(elapsed_years=e)
     assert r.value is None and "elapsed" in r.missing_reason

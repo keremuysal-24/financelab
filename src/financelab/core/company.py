@@ -35,7 +35,8 @@ LINE_ITEMS: dict[str, tuple[str, ...]] = {
     "cash": ("CashAndCashEquivalentsAtCarryingValue",),
     "marketable_securities": ("MarketableSecuritiesCurrent",),
     "minority_interest": ("MinorityInterest",),
-    "diluted_shares": ("WeightedAverageNumberOfDilutedSharesOutstanding",),
+    "diluted_shares": ("WeightedAverageNumberOfDilutedSharesOutstanding",
+                       "WeightedAverageNumberOfShareOutstandingBasicAndDiluted"),  # filers with no dilution
     "interest_expense": ("InterestExpense",),
     "assets_current": ("AssetsCurrent",),
     "liabilities_current": ("LiabilitiesCurrent",),

@@ -12,7 +12,7 @@ type Year = { period_end: string; figures: Record<string, Tag>; change_in_nwc: T
 type Dcf = { enterprise_value: MoneyOut; equity_value: MoneyOut; value_per_share: MoneyOut; terminal_share_of_ev: Shown };
 type Valuation = {
   ticker: string; name: string; as_of: string; history: Year[]; drivers: Record<string, Tag>;
-  growth_warning: string | null; needs_input: string[];
+  growth_warning: string | null; date_warning: string | null; needs_input: string[];
   erp: Tag; terminal_growth: Tag; beta_used: Tag; risk_free: Tag; price: Tag; cost_of_equity: Tag;
   cost_of_debt: Tag; wacc: Tag; gross_debt: Tag; net_debt: Tag; minority_interest: Tag; diluted_shares: Tag;
   beta: Tag & { value: { beta: Shown; r_squared: Shown; observations: number } | null };
@@ -42,10 +42,13 @@ const DRIVERS: [string, string][] = [
   ["d_and_a_pct", "D&A, % of revenue"], ["capex_pct", "CapEx, % of revenue"], ["nwc_pct_of_change", "ΔNWC, % of revenue change"],
 ];
 // Inputs that already have a fetched or calculated default; blank keeps it.
-const OTHERS: [keyof Valuation, string, string][] = [
+// The fourth element marks amounts typed in millions, as shown everywhere else on the page.
+const OTHERS: [keyof Valuation, string, string, boolean?][] = [
   ["beta_used", "beta", "Beta"], ["risk_free", "risk_free", "Risk-free rate (%)"],
   ["cost_of_debt", "cost_of_debt", "Pre-tax cost of debt (%)"], ["price", "price", "Share price (USD)"],
-  ["minority_interest", "minority_interest", "Minority interest (USD)"],
+  ["net_debt", "net_debt", "Net debt (USD millions)", true],
+  ["minority_interest", "minority_interest", "Minority interest (USD millions)", true],
+  ["diluted_shares", "diluted_shares", "Diluted shares (millions)", true],
 ];
 
 const NEEDS: Record<string, string> = {
@@ -65,8 +68,7 @@ function millions(value: string): string {
 
 function Cell({ t, k: key }: { t: Tag | undefined; k: string }) {
   if (!t || t.value === null) return <td style={NUM} title={t?.missing_reason ?? "not reported"}>—</td>;
-  const money = typeof t.value === "object" ? (t.value as MoneyOut).value : (t.value as string);
-  const text = key === "tax_rate" ? t.display : millions(money);
+  const text = key === "tax_rate" ? t.display : millions(raw(t));
   return <td style={NUM} title={t.source ?? t.provenance.toLowerCase()}>{text} <sup>{TAG[t.provenance]}</sup></td>;
 }
 
@@ -189,7 +191,7 @@ export default function CompanyValuationPage() {
 
             {DRIVERS.map(([key, label]) => <Override key={key} name={key} label={label} t={base.drivers[key]} />)}
             {v.growth_warning && <p className="meta field-wide"><b>⚠ {v.growth_warning}</b></p>}
-            {OTHERS.map(([field, name, label]) => <Override key={name} name={name} label={label} t={base[field] as Tag} />)}
+            {OTHERS.map(([field, name, label, m]) => <Override key={name} name={name} label={label} t={base[field] as Tag} m={m} />)}
 
             <label className="field field-check"><input type="checkbox" name="adjusted_beta" /> Blume-adjusted beta (0.67 × raw + 0.33)</label>
             <label className="field field-check"><input type="checkbox" name="mid_year" /> Mid-year discounting</label>
@@ -207,6 +209,7 @@ export default function CompanyValuationPage() {
             <p className="panel missing" role="status">Not available: {v.dcf.missing_reason}</p>
           ) : (
             <>
+              {v.date_warning && <p className="meta"><b>⚠ {v.date_warning}</b></p>}
               <section className="results" aria-live="polite">
                 <Figure label="Value per share (USD)" value={dcf.value_per_share.display}
                   formula={`vs. price ${v.price.display} (${v.price.source ?? "your input"})`} />
@@ -269,19 +272,24 @@ export default function CompanyValuationPage() {
   );
 }
 
-function Override({ name, label, t }: { name: string; label: string; t: Tag }) {
+function Override({ name, label, t, m }: { name: string; label: string; t: Tag; m?: boolean }) {
+  const shown = m && t.value !== null ? millions(raw(t)) : t.display;
   return (
     <label className="field">
       {label}
-      <input name={name} inputMode="decimal" autoComplete="off" placeholder={t.display ?? "needed"} />
-      <span className="meta" style={{ overflowWrap: "anywhere" }}>{t.value === null ? t.missing_reason : `default ${t.display}: ${t.source ?? t.provenance.toLowerCase()}`}</span>
+      <input name={name} inputMode="decimal" autoComplete="off" placeholder={shown ?? "needed"} />
+      <span className="meta" style={{ overflowWrap: "anywhere" }}>{t.value === null ? t.missing_reason : `default ${shown}: ${t.source ?? t.provenance.toLowerCase()}`}</span>
     </label>
   );
 }
 
+// The plain string value of a Tag, whether it holds a number or a Money.
+function raw(t: Tag): string {
+  return typeof t.value === "object" ? (t.value as MoneyOut).value : (t.value as string);
+}
+
 function Line({ label, t, m }: { label: string; t: Tag; m?: boolean }) {
-  const raw = t.value && typeof t.value === "object" ? (t.value as MoneyOut).value : (t.value as string | null);
-  const text = m && raw ? millions(raw) : (t.display ?? "—");
+  const text = m && t.value !== null ? millions(raw(t)) : (t.display ?? "—");
   return <tr><th scope="row">{label}</th><td style={NUM} title={t.source ?? t.missing_reason ?? undefined}>{text} <sup>{TAG[t.provenance]}</sup></td></tr>;
 }
 

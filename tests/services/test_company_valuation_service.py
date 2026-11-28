@@ -22,11 +22,13 @@ YEAR = dict(revenue=100, ebit=20, income_tax=5, pretax_income=20, d_and_a=5, cap
 INPUTS = Overrides(erp=D("0.05"), terminal_growth=D("0.02"))
 
 
-def seed(session, *, ebit=20, with_price=True):
+def seed(session, *, ebit=20, with_price=True, skip=()):
     session.add(Company(cik=CIK, ticker=TICKER, name="Example Corp", source="illustrative"))
     session.flush()
     for year, revenue in ((1997, 100), (1998, 110), (1999, 121)):
         for item, value in (YEAR | dict(revenue=revenue, ebit=ebit)).items():
+            if item in skip:
+                continue
             start = None if item in INSTANT_ITEMS else date(year, 1, 1)
             session.add(FinancialFact(
                 cik=CIK, taxonomy="us-gaap", concept=LINE_ITEMS[item][0], unit="USD", period_start=start,
@@ -93,12 +95,40 @@ def test_loss_maker_reason_passed_through(session):
     assert v.dcf.value is None and "not positive" in v.dcf.missing_reason
 
 
-def test_stale_10k(session):
+def test_next_10k_not_filed_yet(session):
+    """Jan-Mar after a December year-end: still valued, with a warning (the new 10-K isn't out yet)."""
     seed(session)
     v = value_company(session, TICKER, INPUTS, date(2001, 2, 1))
-    assert v.dcf.value is None and v.dcf.missing_reason == "latest 10-K is over a year old"
+    assert v.dcf.value is not None and "over a year ago" in v.date_warning
+    assert value_company(session, TICKER, INPUTS, TODAY).date_warning is None
+
+
+def test_stale_10k(session):
+    seed(session)
+    v = value_company(session, TICKER, INPUTS, date(2002, 1, 1))
+    assert v.dcf.value is None and v.dcf.missing_reason == (
+        "the latest 10-K's fiscal year ended over two years ago; fetch the data again")
 
 
 def test_unknown_company(session):
     with pytest.raises(LookupError, match="fetch it first"):
         value_company(session, "NOPE", INPUTS, TODAY)
+
+
+def test_text_overrides_units():
+    """Rates are percent text ("5" = 5%); amounts are USD millions, as the page shows them."""
+    from financelab.services.company_valuation import overrides_from_text
+    ov = overrides_from_text({"erp": "5", "minority_interest": "5000", "price": "12.5", "beta": "1.2"})
+    assert ov.erp == D("0.05")
+    assert ov.minority_interest == D("5000000000")  # 5,000 million = $5bn
+    assert (ov.price, ov.beta) == (D("12.5"), D("1.2"))  # per share and plain number: unchanged
+
+
+def test_shares_and_net_debt_can_be_entered(session):
+    """A filer reporting no share count, debt or cash: both are asked for, and typing them completes the DCF."""
+    seed(session, skip=("diluted_shares", "long_term_debt", "cash"))
+    assert {"diluted_shares", "net_debt"} <= set(value_company(session, TICKER, INPUTS, TODAY).needs_input)
+    v = value_company(session, TICKER, replace(INPUTS, diluted_shares=D(10), net_debt=D(40), cost_of_debt=D("0.06")),
+                      TODAY)
+    assert v.needs_input == [] and v.dcf.value is not None
+    assert v.diluted_shares.provenance is Provenance.ASSUMPTION and v.net_debt.value.amount == D(40)

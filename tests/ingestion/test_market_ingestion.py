@@ -76,3 +76,12 @@ def test_real_close_and_rate_idempotent(session):
     assert closes == [Decimal("101.234568")]
     rates = session.scalars(select(Rate.value).where(Rate.series == "UST10Y", Rate.rate_date < date(2000, 1, 1))).all()
     assert rates == [Decimal("0.041")]
+
+
+@needs_db
+def test_later_close_same_day_replaces_intraday(session):
+    """Fetching while the market is open stores a not-yet-final price; a later fetch must correct it."""
+    ingest_market(session, "EXA", **fakes(close=lambda s: (date(1999, 11, 26), 100.0, "USD")))  # midday
+    ingest_market(session, "EXA", **fakes(close=lambda s: (date(1999, 11, 26), 102.5, "USD")))  # after close
+    closes = session.scalars(select(Price.close).where(Price.symbol == "EXA", Price.source == REAL_SOURCE)).all()
+    assert closes == [Decimal("102.5")]

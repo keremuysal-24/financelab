@@ -83,14 +83,15 @@ def dcf(
     mid_year discounts year t at t - 0.5 (cash arrives through the year); TV stays at N.
     If FCFF is after IFRS 16 (lease payments excluded), include lease liabilities in net_debt.
     elapsed_years: time already passed since the start of year 1 (valuing today, not at the last year-end);
-    every cash flow and the TV are discounted that much less.
+    every cash flow and the TV are discounted that much less. Past 1, year 1's exponent is negative.
     """
     if not forecast_fcff:
         return _missing("no forecast years given")
     if discount_rate <= -1:
         return _missing("discount rate must be above -100%")
-    if not (0 <= elapsed_years < 1):
-        return _missing("elapsed years since the last fiscal year-end must be at least 0 and under 1")
+    # Up to 2: after a year-end the next 10-K takes 2-3 months, so year 1 may already be over (its cash grows forward).
+    if not (0 <= elapsed_years < 2):
+        return _missing("elapsed years since the last fiscal year-end must be at least 0 and under 2")
     if diluted_shares <= 0:
         return _missing("diluted share count must be positive")
     tv = gordon_terminal_value(forecast_fcff[-1], discount_rate, terminal_growth)

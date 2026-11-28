@@ -76,3 +76,11 @@ def test_valuation_json_is_all_strings(session):
     assert body["dcf"]["value"]["terminal_share_of_ev"]["display"].endswith("%")
     assert len(body["sensitivity"]) == 5 and len(body["sensitivity_axes"]["wacc"]) == 5
     assert asked["needs_input"] == ["erp", "terminal_growth"] and asked["sensitivity"] is None
+
+
+def test_session_commits_before_response():
+    """The page asks for /valuation as soon as /fetch answers, so the fetch must be committed by then."""
+    for path in ("/api/companies/{ticker}/fetch", "/api/companies/{ticker}/valuation"):
+        route = next(r for r in api.app.routes if getattr(r, "path", None) == path)
+        dep = next(d for d in route.dependant.dependencies if d.call is api.get_session)
+        assert dep.scope == "function", path

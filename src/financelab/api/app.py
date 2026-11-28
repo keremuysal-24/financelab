@@ -125,6 +125,7 @@ def _sessions():
     return get_sessionmaker()  # one engine per process, not per request
 
 
+# scope="function" at each use: commit before the response is sent, so the next request sees the data.
 def get_session() -> Iterator[Session]:
     """One transaction per request: committed if the endpoint succeeds, rolled back if it raises."""
     with _sessions().begin() as session:
@@ -183,7 +184,7 @@ def _show(value, key: str | None) -> str | None:
 
 
 @app.post("/api/companies/{ticker}/fetch")
-def company_fetch(ticker: str, session: Session = Depends(get_session)) -> dict:
+def company_fetch(ticker: str, session: Session = Depends(get_session, scope="function")) -> dict:
     try:
         return fetch_company(session, ticker, date.today())
     except ValueError as e:  # refused: unknown ticker, bank, IFRS filer, non-USD
@@ -209,7 +210,9 @@ class OverridesIn(BaseModel):
     risk_free: str | None = None
     beta: str | None = None
     price: str | None = None
-    minority_interest: str | None = None
+    minority_interest: str | None = None  # amounts in USD millions, as the page shows them
+    net_debt: str | None = None
+    diluted_shares: str | None = None  # millions of shares
     adjusted_beta: bool = False
     mid_year: bool = False
     years: int = 5
@@ -217,7 +220,7 @@ class OverridesIn(BaseModel):
 
 
 @app.post("/api/companies/{ticker}/valuation")
-def company_valuation(ticker: str, body: OverridesIn, session: Session = Depends(get_session)) -> dict:
+def company_valuation(ticker: str, body: OverridesIn, session: Session = Depends(get_session, scope="function")) -> dict:
     flags = {"adjusted_beta", "mid_year", "years", "today"}
     try:
         overrides = overrides_from_text(body.model_dump(exclude=flags), body.adjusted_beta, body.mid_year, body.years)

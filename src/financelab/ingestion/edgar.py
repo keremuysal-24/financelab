@@ -33,6 +33,7 @@ WANTED_CONCEPTS: dict[str, tuple[str, ...]] = {
         "CashAndCashEquivalentsAtCarryingValue", "MarketableSecuritiesCurrent",
         "MinorityInterest",
         "WeightedAverageNumberOfDilutedSharesOutstanding",
+        "WeightedAverageNumberOfShareOutstandingBasicAndDiluted",
         "InterestExpense",
         "AssetsCurrent", "LiabilitiesCurrent",
     ),
