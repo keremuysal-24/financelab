@@ -21,6 +21,7 @@ from financelab.core.values import Money, Provenance, Tagged
 from financelab.db.models import Company, FinancialFact, Price, Rate
 from financelab.ingestion.edgar import ingest_company, normalize_ticker
 from financelab.ingestion.market import ADJUSTED_SOURCE, MARKET_INDEX, RATE_SERIES, REAL_SOURCE, ingest_market
+from financelab.services.parsing import number
 
 
 @dataclass(frozen=True)
@@ -215,3 +216,27 @@ def fetch_company(session: Session, ticker: str, today: date) -> dict:
     facts = ingest_company(session, ticker)
     market = ingest_market(session, ticker, today=today)
     return {"edgar": asdict(facts), "market": asdict(market)}
+
+
+# Field labels for error messages; the percent ones are typed like the DCF form ("5" = 5%).
+PERCENT_FIELDS = {
+    "erp": "ERP", "terminal_growth": "Terminal growth", "start_growth": "Starting growth",
+    "ebit_margin": "EBIT margin", "tax_rate": "Tax rate", "d_and_a_pct": "D&A % of revenue",
+    "capex_pct": "CapEx % of revenue", "nwc_pct_of_change": "NWC % of revenue change",
+    "cost_of_debt": "Cost of debt", "risk_free": "Risk-free rate",
+}
+PLAIN_FIELDS = {"beta": "Beta", "price": "Share price", "minority_interest": "Minority interest"}
+
+
+def overrides_from_text(text: dict[str, str | None], adjusted_beta: bool = False, mid_year: bool = False,
+                        years: int = 5) -> Overrides:
+    """Blank or missing text means "no input". Raises ValueError naming the field if a value isn't a number."""
+    parsed = {}
+    for name, label in (PERCENT_FIELDS | PLAIN_FIELDS).items():
+        raw = (text.get(name) or "").strip()
+        if raw:
+            value = number(label, raw)
+            parsed[name] = value / 100 if name in PERCENT_FIELDS else value
+    if not 1 <= years <= 20:
+        raise ValueError("Forecast years: must be between 1 and 20")
+    return Overrides(**parsed, adjusted_beta=adjusted_beta, mid_year=mid_year, years=years)

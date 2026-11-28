@@ -4,10 +4,20 @@ Numbers travel as strings ("0.21"), never JSON numbers, which browsers read as f
 Run: .venv/bin/uvicorn financelab.api.app:app --port 8010
 """
 
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+import dataclasses
+from collections.abc import Iterator
+from datetime import date
+from decimal import Decimal
+from functools import cache
 
+from fastapi import Depends, FastAPI, HTTPException
+from pydantic import BaseModel
+from sqlalchemy.orm import Session
+
+from financelab.core.valuation import GROWTH_STEPS, WACC_STEPS
 from financelab.core.values import Money, Tagged
+from financelab.db.session import get_sessionmaker
+from financelab.services.company_valuation import fetch_company, overrides_from_text, value_company
 from financelab.services.returns import compute_returns
 from financelab.services.valuation import compute_dcf
 
@@ -105,3 +115,115 @@ def valuation_dcf(body: DCFIn) -> DCFOut:
         value_per_share=_amount(d.value_per_share),
         terminal_share_of_ev=_percent(Tagged(d.terminal_share_of_ev, r.provenance)),
     ))
+
+
+# --- company valuation -------------------------------------------------------
+
+
+@cache
+def _sessions():
+    return get_sessionmaker()  # one engine per process, not per request
+
+
+def get_session() -> Iterator[Session]:
+    """One transaction per request: committed if the endpoint succeeds, rolled back if it raises."""
+    with _sessions().begin() as session:
+        yield session
+
+
+# Rates get a percent display, beta three decimals, everything else money-style.
+RATE_KEYS = {"erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
+             "nwc_pct_of_change", "risk_free", "cost_of_equity", "cost_of_debt", "wacc", "r_squared",
+             "terminal_share_of_ev"}
+BETA_KEYS = {"beta", "beta_used"}
+
+
+def _display(x: Decimal, key: str | None) -> str:
+    if key in RATE_KEYS:
+        return f"{x:.2%}"
+    if key in BETA_KEYS:
+        return f"{x:.3f}"
+    return f"{x:,.2f}"
+
+
+def _jsonable(obj, key: str | None = None):
+    """Valuation results as JSON-safe data: every Decimal becomes a string (never a float)."""
+    if isinstance(obj, Tagged):
+        return {"value": _jsonable(obj.value, key),
+                "display": None if obj.value is None else _show(obj.value, key),
+                "provenance": str(obj.provenance), "source": obj.source, "missing_reason": obj.missing_reason}
+    if isinstance(obj, Money):
+        return {"value": f"{obj.amount.normalize():f}", "display": f"{obj.amount:,.2f}", "currency": obj.currency}
+    if isinstance(obj, Decimal):
+        return f"{obj.normalize():f}"
+    if isinstance(obj, date):
+        return obj.isoformat()
+    if dataclasses.is_dataclass(obj):
+        return {f.name: _jsonable(getattr(obj, f.name), f.name) for f in dataclasses.fields(obj)}
+    if isinstance(obj, dict):
+        return {k: _jsonable(v, k) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [_jsonable(v, key) for v in obj]
+    return obj  # str, bool, int count, None
+
+
+def _show(value, key: str | None) -> str | None:
+    if isinstance(value, Decimal):
+        return _display(value, key)
+    if isinstance(value, Money):
+        return f"{value.amount:,.2f}"
+    return None  # structured values (beta result, DCF result, forecast) carry their own displays
+
+
+@app.post("/api/companies/{ticker}/fetch")
+def company_fetch(ticker: str, session: Session = Depends(get_session)) -> dict:
+    try:
+        return fetch_company(session, ticker, date.today())
+    except ValueError as e:  # refused: unknown ticker, bank, IFRS filer, non-USD
+        raise HTTPException(status_code=422, detail=str(e))
+    except RuntimeError as e:  # setup problem, e.g. SEC_USER_AGENT missing
+        raise HTTPException(status_code=500, detail=str(e))
+    except OSError as e:  # network
+        raise HTTPException(status_code=502, detail=f"could not reach the SEC: {getattr(e, 'reason', e)}")
+
+
+class OverridesIn(BaseModel):
+    """Percent strings for rates ("5" = 5%), as on the DCF form; blank means "no input"."""
+
+    erp: str | None = None
+    terminal_growth: str | None = None
+    start_growth: str | None = None
+    ebit_margin: str | None = None
+    tax_rate: str | None = None
+    d_and_a_pct: str | None = None
+    capex_pct: str | None = None
+    nwc_pct_of_change: str | None = None
+    cost_of_debt: str | None = None
+    risk_free: str | None = None
+    beta: str | None = None
+    price: str | None = None
+    minority_interest: str | None = None
+    adjusted_beta: bool = False
+    mid_year: bool = False
+    years: int = 5
+    today: date | None = None  # valuation date; defaults to today
+
+
+@app.post("/api/companies/{ticker}/valuation")
+def company_valuation(ticker: str, body: OverridesIn, session: Session = Depends(get_session)) -> dict:
+    flags = {"adjusted_beta", "mid_year", "years", "today"}
+    try:
+        overrides = overrides_from_text(body.model_dump(exclude=flags), body.adjusted_beta, body.mid_year, body.years)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    try:
+        v = value_company(session, ticker, overrides, body.today or date.today())
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    out = _jsonable(v)
+    w = v.wacc.value
+    out["sensitivity_axes"] = None if w is None or v.terminal_growth.value is None else {
+        "wacc": [f"{w + d:.2%}" for d in WACC_STEPS],
+        "growth": [f"{v.terminal_growth.value + d:.2%}" for d in GROWTH_STEPS],
+    }
+    return out

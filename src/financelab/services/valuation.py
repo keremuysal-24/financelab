@@ -3,14 +3,8 @@
 from decimal import Decimal
 
 from financelab.core.valuation import DCFResult, dcf
-from financelab.core.values import Money, Tagged, parse_decimal
-
-
-def _number(label: str, text: str) -> Decimal:
-    value = parse_decimal(text)
-    if value is None:
-        raise ValueError(f"{label}: {text!r} is not a number (use digits and '.', no commas)")
-    return value
+from financelab.core.values import Money, Tagged
+from financelab.services.parsing import number as _number
 
 
 def compute_dcf(

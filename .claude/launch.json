@@ -3,14 +3,10 @@
   "configurations": [
     {
       "name": "api",
-      "runtimeExecutable": ".venv/bin/uvicorn",
+      "runtimeExecutable": "sh",
       "runtimeArgs": [
-        "financelab.api.app:app",
-        "--host",
-        "127.0.0.1",
-        "--port",
-        "8010",
-        "--reload"
+        "-c",
+        "set -a; . ./.env; set +a; exec .venv/bin/uvicorn financelab.api.app:app --host 127.0.0.1 --port 8010 --reload"
       ],
       "autoPort": false,
       "port": 8010

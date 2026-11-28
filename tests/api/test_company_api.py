@@ -1,0 +1,76 @@
+"""All figures here are illustrative, not real company data."""
+
+from fastapi.testclient import TestClient
+
+from financelab.api import app as api
+from tests.conftest import needs_db
+from tests.services.test_company_valuation_service import TICKER, seed
+
+client = TestClient(api.app)
+INPUTS = {"erp": "5", "terminal_growth": "2", "today": "2000-02-01"}  # percent strings, like the DCF form
+
+
+def test_fetch_refusal_is_422(monkeypatch):
+    def refuse(session, ticker, today):
+        raise ValueError("NOPE not found in SEC list of US-listed tickers")
+    monkeypatch.setattr(api, "fetch_company", refuse)
+    monkeypatch.setitem(api.app.dependency_overrides, api.get_session, lambda: None)
+    r = client.post("/api/companies/nope/fetch")
+    assert r.status_code == 422 and "not found in SEC list" in r.json()["detail"]
+
+
+def test_fetch_without_sec_contact_is_500(monkeypatch):
+    def no_agent(session, ticker, today):
+        raise RuntimeError("SEC_USER_AGENT is not set (see .env.example)")
+    monkeypatch.setattr(api, "fetch_company", no_agent)
+    monkeypatch.setitem(api.app.dependency_overrides, api.get_session, lambda: None)
+    r = client.post("/api/companies/aapl/fetch")
+    assert r.status_code == 500 and "SEC_USER_AGENT" in r.json()["detail"]
+
+
+def test_bad_number_names_the_field(monkeypatch):
+    monkeypatch.setitem(api.app.dependency_overrides, api.get_session, lambda: None)
+    r = client.post("/api/companies/aapl/valuation", json={"erp": "abc"})
+    assert r.status_code == 422 and "ERP" in r.json()["detail"]
+
+
+def no_floats(node, path="$"):
+    """Every number must travel as a string; the only ints allowed are counts."""
+    if isinstance(node, dict):
+        for k, v in node.items():
+            no_floats(v, f"{path}.{k}")
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            no_floats(v, f"{path}[{i}]")
+    else:
+        assert not isinstance(node, float), path
+        assert not isinstance(node, int) or isinstance(node, bool) or path.endswith(".observations"), path
+
+
+@needs_db
+def test_unfetched_ticker_is_404(session):
+    api.app.dependency_overrides[api.get_session] = lambda: session
+    try:
+        r = client.post("/api/companies/nope/valuation", json=INPUTS)
+    finally:
+        api.app.dependency_overrides.clear()
+    assert r.status_code == 404 and "fetch it first" in r.json()["detail"]
+
+
+@needs_db
+def test_valuation_json_is_all_strings(session):
+    seed(session)
+    api.app.dependency_overrides[api.get_session] = lambda: session
+    try:
+        body = client.post(f"/api/companies/{TICKER}/valuation", json=INPUTS).json()
+        asked = client.post(f"/api/companies/{TICKER}/valuation", json={"today": "2000-02-01"}).json()
+    finally:
+        api.app.dependency_overrides.clear()
+    no_floats(body)
+    assert body["needs_input"] == []
+    assert body["erp"] == {"value": "0.05", "display": "5.00%", "provenance": "ASSUMPTION",
+                           "source": "your input", "missing_reason": None}
+    assert body["cost_of_equity"]["value"].startswith("0.14")  # 4% + 2 x 5%
+    assert body["dcf"]["value"]["value_per_share"]["currency"] == "USD"
+    assert len(body["sensitivity"]) == 5 and len(body["sensitivity_axes"]["wacc"]) == 5
+    assert asked["needs_input"] == ["erp", "terminal_growth"] and asked["sensitivity"] is None
