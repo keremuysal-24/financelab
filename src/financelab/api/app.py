@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from financelab.core.valuation import GROWTH_STEPS, WACC_STEPS
 from financelab.core.values import Money, Tagged
 from financelab.db.session import get_sessionmaker
+from financelab.services.company_snapshot import company_snapshot
 from financelab.services.company_valuation import fetch_company, overrides_from_text, value_company
 from financelab.services.returns import compute_returns
 from financelab.services.valuation import compute_dcf
@@ -135,8 +136,9 @@ def get_session() -> Iterator[Session]:
 # Rates get a percent display, beta three decimals, everything else money-style.
 RATE_KEYS = {"erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
              "nwc_pct_of_change", "risk_free", "cost_of_equity", "cost_of_debt", "wacc", "r_squared",
-             "terminal_share_of_ev"}
+             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr"}
 BETA_KEYS = {"beta", "beta_used"}
+MULTIPLE_KEYS = {"net_debt_to_ebitda"}
 
 
 def _display(x: Decimal, key: str | None) -> str:
@@ -144,6 +146,8 @@ def _display(x: Decimal, key: str | None) -> str:
         return f"{x:.2%}"
     if key in BETA_KEYS:
         return f"{x:.3f}"
+    if key in MULTIPLE_KEYS:
+        return f"{x:.2f}x"
     return f"{x:,.2f}"
 
 
@@ -219,13 +223,17 @@ class OverridesIn(BaseModel):
     today: date | None = None  # valuation date; defaults to today
 
 
-@app.post("/api/companies/{ticker}/valuation")
-def company_valuation(ticker: str, body: OverridesIn, session: Session = Depends(get_session, scope="function")) -> dict:
+def _overrides(body: OverridesIn):
     flags = {"adjusted_beta", "mid_year", "years", "today"}
     try:
-        overrides = overrides_from_text(body.model_dump(exclude=flags), body.adjusted_beta, body.mid_year, body.years)
+        return overrides_from_text(body.model_dump(exclude=flags), body.adjusted_beta, body.mid_year, body.years)
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
+
+
+@app.post("/api/companies/{ticker}/valuation")
+def company_valuation(ticker: str, body: OverridesIn, session: Session = Depends(get_session, scope="function")) -> dict:
+    overrides = _overrides(body)
     try:
         v = value_company(session, ticker, overrides, body.today or date.today())
     except LookupError as e:
@@ -237,3 +245,13 @@ def company_valuation(ticker: str, body: OverridesIn, session: Session = Depends
         "growth": [f"{v.terminal_growth.value + d:.2%}" for d in GROWTH_STEPS],
     }
     return out
+
+
+@app.post("/api/companies/{ticker}/snapshot")
+def company_snapshot_endpoint(ticker: str, body: OverridesIn,
+                              session: Session = Depends(get_session, scope="function")) -> dict:
+    overrides = _overrides(body)
+    try:
+        return _jsonable(company_snapshot(session, ticker, overrides, body.today or date.today()))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))

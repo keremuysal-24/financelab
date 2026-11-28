@@ -44,7 +44,7 @@ def no_floats(node, path="$"):
             no_floats(v, f"{path}[{i}]")
     else:
         assert not isinstance(node, float), path
-        assert not isinstance(node, int) or isinstance(node, bool) or path.endswith(".observations"), path
+        assert not isinstance(node, int) or isinstance(node, bool) or path.endswith((".observations", ".missing")), path
 
 
 @needs_db
@@ -84,3 +84,30 @@ def test_session_commits_before_response():
         route = next(r for r in api.app.routes if getattr(r, "path", None) == path)
         dep = next(d for d in route.dependant.dependencies if d.call is api.get_session)
         assert dep.scope == "function", path
+
+
+@needs_db
+def test_snapshot_json(session):
+    seed(session)
+    api.app.dependency_overrides[api.get_session] = lambda: session
+    try:
+        r = client.post(f"/api/companies/{TICKER}/snapshot", json=INPUTS)
+    finally:
+        api.app.dependency_overrides.clear()
+    assert r.status_code == 200
+    body = r.json()
+    no_floats(body)
+    assert body["upside"]["display"].endswith("%")
+    assert body["ebit_margin"]["display"] == "16.53%"
+    assert body["net_debt_to_ebitda"]["display"] == "1.60x"
+    assert body["return_1y"]["value"]["simple"]["display"].endswith("%")
+    assert body["valuation"]["ticker"] == TICKER
+
+
+def test_snapshot_unknown_ticker_is_404(monkeypatch):
+    def missing(session, ticker, ov, today):
+        raise LookupError("no data for NOPE; fetch it first")
+    monkeypatch.setattr(api, "company_snapshot", missing)
+    monkeypatch.setitem(api.app.dependency_overrides, api.get_session, lambda: None)
+    r = client.post("/api/companies/nope/snapshot", json={})
+    assert r.status_code == 404 and "fetch it first" in r.json()["detail"]
