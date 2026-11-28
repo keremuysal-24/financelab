@@ -1,0 +1,217 @@
+"""Value one stored company: load its facts, prices and rate, apply the user's inputs, call core. No formulas here.
+
+Every input the user gives becomes an ASSUMPTION; anything still missing is listed in needs_input
+instead of being guessed.
+"""
+
+from dataclasses import asdict, dataclass, fields
+from datetime import date
+from decimal import Decimal
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from financelab.core.beta import BetaResult, blume, regression_beta
+from financelab.core.company import (
+    USD, Drivers, YearFigures, cost_of_debt, forecast, gross_debt, growth_warning, historical_drivers, history,
+    net_debt,
+)
+from financelab.core.valuation import DCFResult, capm_cost_of_equity, dcf, sensitivity, wacc
+from financelab.core.values import Money, Provenance, Tagged
+from financelab.db.models import Company, FinancialFact, Price, Rate
+from financelab.ingestion.edgar import ingest_company, normalize_ticker
+from financelab.ingestion.market import ADJUSTED_SOURCE, MARKET_INDEX, RATE_SERIES, REAL_SOURCE, ingest_market
+
+
+@dataclass(frozen=True)
+class Overrides:
+    """The user's inputs. Rates are fractions (0.05 = 5%); None means "use the default or ask"."""
+
+    erp: Decimal | None = None  # required: no default (design decision)
+    terminal_growth: Decimal | None = None  # required: no default
+    start_growth: Decimal | None = None
+    ebit_margin: Decimal | None = None
+    tax_rate: Decimal | None = None
+    d_and_a_pct: Decimal | None = None
+    capex_pct: Decimal | None = None
+    nwc_pct_of_change: Decimal | None = None
+    beta: Decimal | None = None
+    cost_of_debt: Decimal | None = None
+    risk_free: Decimal | None = None
+    price: Decimal | None = None  # USD per share
+    minority_interest: Decimal | None = None  # USD
+    adjusted_beta: bool = False
+    mid_year: bool = False
+    years: int = 5
+
+
+@dataclass(frozen=True)
+class CompanyValuation:
+    ticker: str
+    name: str
+    as_of: date
+    history: list[YearFigures]
+    drivers: Drivers
+    growth_warning: str | None
+    erp: Tagged[Decimal]
+    terminal_growth: Tagged[Decimal]
+    beta: Tagged[BetaResult]
+    beta_used: Tagged[Decimal]
+    risk_free: Tagged[Decimal]
+    price: Tagged[Money]
+    cost_of_equity: Tagged[Decimal]
+    cost_of_debt: Tagged[Decimal]
+    wacc: Tagged[Decimal]
+    gross_debt: Tagged[Money]
+    net_debt: Tagged[Money]
+    minority_interest: Tagged[Money]
+    diluted_shares: Tagged[Decimal]
+    forecast: Tagged[list[Money]]
+    dcf: Tagged[DCFResult]
+    sensitivity: list[list[Tagged[Money]]] | None
+    needs_input: list[str]
+
+
+def _yours(value) -> Tagged:
+    return Tagged(value, Provenance.ASSUMPTION, source="your input")
+
+
+def _ask(reason: str) -> Tagged:
+    return Tagged(None, Provenance.ASSUMPTION, missing_reason=reason)
+
+
+def _facts(session: Session, cik: str) -> list[dict]:
+    rows = session.scalars(select(FinancialFact).where(FinancialFact.cik == cik)).all()
+    return [{c.name: getattr(r, c.name) for c in FinancialFact.__table__.columns} for r in rows]
+
+
+def _adjusted(session: Session, symbol: str) -> dict[date, Decimal]:
+    return dict(session.execute(select(Price.price_date, Price.close).where(
+        Price.symbol == symbol, Price.source == ADJUSTED_SOURCE)).all())
+
+
+def _price(session: Session, ticker: str, today: date, override: Decimal | None) -> Tagged[Money]:
+    if override is not None:
+        return _yours(Money(override, USD))
+    row = session.execute(select(Price).where(Price.symbol == ticker, Price.source == REAL_SOURCE,
+                                              Price.price_date <= today).order_by(Price.price_date.desc())).scalar()
+    if row is None:
+        return _ask("no stored closing price; enter the share price")
+    return Tagged(Money(row.close, row.currency), Provenance.SOURCED, source=f"{row.source}, close on {row.price_date}")
+
+
+def _risk_free(session: Session, today: date, override: Decimal | None) -> Tagged[Decimal]:
+    if override is not None:
+        return _yours(override)
+    row = session.execute(select(Rate).where(Rate.series == RATE_SERIES, Rate.rate_date <= today)
+                          .order_by(Rate.rate_date.desc())).scalar()
+    if row is None:
+        return _ask("no stored 10-year Treasury yield; enter the risk-free rate")
+    return Tagged(row.value, Provenance.SOURCED, source=f"10-year Treasury par yield on {row.rate_date}: {row.source}")
+
+
+def _beta_used(beta: Tagged[BetaResult], ov: Overrides) -> Tagged[Decimal]:
+    if ov.beta is not None:
+        return _yours(ov.beta)
+    if beta.value is None:
+        return _ask(f"{beta.missing_reason}; enter beta")
+    if ov.adjusted_beta:
+        return Tagged(blume(beta.value.beta), Provenance.CALCULATED, source="Blume-adjusted: 0.67 x raw beta + 0.33")
+    return Tagged(beta.value.beta, Provenance.CALCULATED, source="raw regression beta")
+
+
+def _assumed_none(what: str) -> Tagged[Money]:
+    return Tagged(Money(Decimal(0), USD), Provenance.ASSUMPTION,
+                  source=f"no {what} reported in the latest 10-K; assumed none (override if wrong)")
+
+
+def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> CompanyValuation:
+    ticker = normalize_ticker(ticker)
+    company = session.scalar(select(Company).where(Company.ticker == ticker))
+    if company is None:
+        raise LookupError(f"no data for {ticker}; fetch it first")
+    hist = history(_facts(session, company.cik))
+    if not hist:
+        raise LookupError(f"no annual 10-K figures stored for {ticker}; fetch it again")
+    last = hist[-1]
+
+    base = historical_drivers(hist)
+    drivers = Drivers(**{f.name: _yours(getattr(ov, f.name)) if getattr(ov, f.name) is not None
+                         else getattr(base, f.name) for f in fields(Drivers)})
+    warning = growth_warning(drivers.start_growth.value) if drivers.start_growth.value is not None else None
+
+    erp = _yours(ov.erp) if ov.erp is not None else _ask("enter the equity risk premium")
+    growth = _yours(ov.terminal_growth) if ov.terminal_growth is not None else _ask("enter terminal growth")
+    price = _price(session, ticker, today, ov.price)
+    beta = regression_beta(_adjusted(session, ticker), _adjusted(session, MARKET_INDEX))
+    beta_used = _beta_used(beta, ov)
+    rf = _risk_free(session, today, ov.risk_free)
+    shares = last["diluted_shares"]
+
+    if ov.minority_interest is not None:
+        minority = _yours(Money(ov.minority_interest, USD))
+    elif last["minority_interest"].value is not None:
+        minority = Tagged(Money(last["minority_interest"].value, USD), Provenance.SOURCED,
+                          source=last["minority_interest"].source)
+    else:
+        minority = _assumed_none("minority interest")
+
+    debt = gross_debt(last)
+    if debt.value is None:
+        debt = _assumed_none("debt")
+    nd = net_debt(last)
+
+    if ov.cost_of_debt is not None:
+        rd = _yours(ov.cost_of_debt)
+    elif debt.value.amount == 0:
+        rd = Tagged(Decimal(0), Provenance.ASSUMPTION, source="no debt, so cost of debt has no weight in WACC")
+    else:
+        rd = cost_of_debt(last["interest_expense"], gross_debt(hist[-2]) if len(hist) > 1 else debt, debt)
+
+    needed = [("erp", erp), ("terminal_growth", growth), ("price", price)] + list(vars(drivers).items()) + [
+        ("beta", beta_used), ("risk_free", rf), ("cost_of_debt", rd), ("net_debt", nd),
+        ("diluted_shares", shares), ("revenue", last["revenue"])]
+    needs_input = [name for name, t in needed if t.value is None]
+
+    if None in (rf.value, beta_used.value, erp.value):
+        coe = _ask("needs the risk-free rate, beta and equity risk premium")
+    else:
+        coe = capm_cost_of_equity(rf.value, beta_used.value, erp.value)
+    if None in (coe.value, rd.value, price.value, shares.value, drivers.tax_rate.value):
+        w = _ask("needs cost of equity, cost of debt, price, shares and tax rate")
+    else:
+        equity_value = Money(price.value.amount * shares.value, price.value.currency)  # market value of equity
+        w = wacc(equity_value, debt.value, coe.value, rd.value, drivers.tax_rate.value)
+
+    if growth.value is None or last["revenue"].value is None:
+        fc = Tagged(None, Provenance.ESTIMATED, missing_reason="needs terminal growth and last year's revenue")
+    else:
+        fc = forecast(Money(last["revenue"].value, USD), drivers, growth.value, ov.years)
+
+    elapsed = Decimal((today - last.period_end).days) / 365
+    grid = None
+    if needs_input:
+        result = Tagged(None, Provenance.CALCULATED, missing_reason=f"needs input: {', '.join(needs_input)}")
+    elif elapsed >= 1:
+        result = Tagged(None, Provenance.CALCULATED, missing_reason="latest 10-K is over a year old")
+    elif w.value is None or fc.value is None:
+        result = Tagged(None, Provenance.CALCULATED, missing_reason=w.missing_reason or fc.missing_reason)
+    else:
+        args = (fc.value, w.value, growth.value, nd.value, minority.value, shares.value, ov.mid_year, elapsed)
+        result = dcf(*args)
+        if result.value is not None:
+            grid = sensitivity(*args)
+
+    return CompanyValuation(
+        ticker=ticker, name=company.name, as_of=today, history=hist, drivers=drivers, growth_warning=warning,
+        erp=erp, terminal_growth=growth, beta=beta, beta_used=beta_used, risk_free=rf, price=price,
+        cost_of_equity=coe, cost_of_debt=rd, wacc=w, gross_debt=debt, net_debt=nd, minority_interest=minority,
+        diluted_shares=shares, forecast=fc, dcf=result, sensitivity=grid, needs_input=needs_input,
+    )
+
+
+def fetch_company(session: Session, ticker: str, today: date) -> dict:
+    """Fetch SEC facts (raises ValueError/RuntimeError on refusal), then market data (never raises)."""
+    facts = ingest_company(session, ticker)
+    market = ingest_market(session, ticker, today=today)
+    return {"edgar": asdict(facts), "market": asdict(market)}

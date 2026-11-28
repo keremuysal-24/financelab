@@ -1,0 +1,104 @@
+"""All figures here are illustrative, not real company data. Dates are in the 1990s so they never meet real rows."""
+
+from dataclasses import replace
+from datetime import date, timedelta
+from decimal import Decimal as D
+
+import pytest
+
+from financelab.core.company import INSTANT_ITEMS, LINE_ITEMS
+from financelab.core.values import Provenance
+from financelab.db.models import Company, FinancialFact, Price, Rate
+from financelab.ingestion.market import ADJUSTED_SOURCE, MARKET_INDEX, REAL_SOURCE
+from financelab.services.company_valuation import Overrides, value_company
+from tests.conftest import needs_db
+
+pytestmark = needs_db
+
+CIK, TICKER = "0000000042", "EXA"
+TODAY = date(2000, 2, 1)  # one month after the FY1999 year-end
+YEAR = dict(revenue=100, ebit=20, income_tax=5, pretax_income=20, d_and_a=5, capex=5, change_in_nwc=1,
+            long_term_debt=50, cash=10, diluted_shares=10, interest_expense=3)
+INPUTS = Overrides(erp=D("0.05"), terminal_growth=D("0.02"))
+
+
+def seed(session, *, ebit=20, with_price=True):
+    session.add(Company(cik=CIK, ticker=TICKER, name="Example Corp", source="illustrative"))
+    session.flush()
+    for year, revenue in ((1997, 100), (1998, 110), (1999, 121)):
+        for item, value in (YEAR | dict(revenue=revenue, ebit=ebit)).items():
+            start = None if item in INSTANT_ITEMS else date(year, 1, 1)
+            session.add(FinancialFact(
+                cik=CIK, taxonomy="us-gaap", concept=LINE_ITEMS[item][0], unit="USD", period_start=start,
+                period_end=date(year, 12, 31), form="10-K", accession=f"acc-{year}", filed=date(year + 1, 2, 1),
+                value=D(value), provenance="SOURCED", source="illustrative"))
+    # 60 weeks: market alternates +1% / -1%, stock +2% / -2% -> beta 2
+    m = s = D(100)
+    for week in range(60):
+        day = date(1998, 11, 1) + timedelta(weeks=week)
+        session.add_all([Price(symbol=MARKET_INDEX, price_date=day, close=round(m, 6), currency="USD",
+                               provenance="SOURCED", source=ADJUSTED_SOURCE),
+                         Price(symbol=TICKER, price_date=day, close=round(s, 6), currency="USD",
+                               provenance="SOURCED", source=ADJUSTED_SOURCE)])
+        sign = 1 if week % 2 == 0 else -1
+        m, s = m * (1 + sign * D("0.01")), s * (1 + sign * D("0.02"))
+    if with_price:
+        session.add(Price(symbol=TICKER, price_date=date(2000, 1, 31), close=D(50), currency="USD",
+                          provenance="SOURCED", source=REAL_SOURCE))
+    session.add(Rate(series="UST10Y", rate_date=date(2000, 1, 31), value=D("0.04"), provenance="SOURCED",
+                     source="illustrative"))
+    session.flush()
+
+
+def test_needs_erp_and_growth(session):
+    seed(session)
+    v = value_company(session, TICKER, Overrides(), TODAY)
+    assert v.needs_input == ["erp", "terminal_growth"]
+    assert v.dcf.value is None and v.dcf.missing_reason == "needs input: erp, terminal_growth"
+    assert v.sensitivity is None
+    assert len(v.history) == 3 and v.name == "Example Corp"
+
+
+def test_full_valuation_tags(session):
+    seed(session)
+    v = value_company(session, TICKER, INPUTS, TODAY)
+    assert v.needs_input == [] and v.dcf.value is not None and len(v.sensitivity) == 5
+    assert v.erp.provenance is Provenance.ASSUMPTION
+    assert v.wacc.provenance is Provenance.CALCULATED
+    assert v.drivers.ebit_margin.provenance is Provenance.CALCULATED
+    assert v.price.provenance is Provenance.SOURCED and v.price.value.amount == D(50)
+    assert v.beta.value.beta == pytest.approx(D(2))
+    assert v.cost_of_equity.value == pytest.approx(D("0.14"))  # 4% + 2 x 5%
+    assert v.minority_interest.provenance is Provenance.ASSUMPTION  # not reported -> stated, not hidden
+
+
+def test_override_becomes_assumption(session):
+    seed(session)
+    v = value_company(session, TICKER, replace(INPUTS, ebit_margin=D("0.3"), beta=D("1")), TODAY)
+    assert v.drivers.ebit_margin.provenance is Provenance.ASSUMPTION and v.drivers.ebit_margin.value == D("0.3")
+    assert v.beta_used.provenance is Provenance.ASSUMPTION
+    assert v.cost_of_equity.value == pytest.approx(D("0.09"))  # 4% + 1 x 5%
+
+
+def test_no_price_asks_for_price(session):
+    seed(session, with_price=False)
+    assert "price" in value_company(session, TICKER, INPUTS, TODAY).needs_input
+    v = value_company(session, TICKER, replace(INPUTS, price=D(50)), TODAY)
+    assert v.dcf.value is not None and v.price.provenance is Provenance.ASSUMPTION
+
+
+def test_loss_maker_reason_passed_through(session):
+    seed(session, ebit=-30)
+    v = value_company(session, TICKER, replace(INPUTS, tax_rate=D("0.25")), TODAY)
+    assert v.dcf.value is None and "not positive" in v.dcf.missing_reason
+
+
+def test_stale_10k(session):
+    seed(session)
+    v = value_company(session, TICKER, INPUTS, date(2001, 2, 1))
+    assert v.dcf.value is None and v.dcf.missing_reason == "latest 10-K is over a year old"
+
+
+def test_unknown_company(session):
+    with pytest.raises(LookupError, match="fetch it first"):
+        value_company(session, "NOPE", INPUTS, TODAY)
