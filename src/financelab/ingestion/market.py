@@ -1,5 +1,6 @@
-"""Load market data for one company: its latest real close, 5 years of adjusted weekly closes for it and
-the S&P 500 (for beta), and the 10-year Treasury yield (the risk-free rate).
+"""Load market data for one company: its latest real close, 6 years of adjusted weekly closes for it and
+the S&P 500 (beta uses the last 5; returns need a close from before 5 years ago), the 10-year Treasury yield
+(the risk-free rate) and Damodaran's monthly implied equity risk premium.
 
 Usage:  python -m financelab.ingestion.market TICKER
 Each part succeeds or fails on its own, so a Yahoo outage doesn't stop the Treasury rate from loading.
@@ -14,18 +15,24 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
+import openpyxl
 from sqlalchemy import delete, func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from financelab.db.models import Price, Rate
 from financelab.ingestion.edgar import normalize_ticker
-from financelab.providers import treasury, yahoo
+from financelab.providers import damodaran, treasury, yahoo
 
 REAL_SOURCE = "yahoo-finance (unofficial, personal use)"
 ADJUSTED_SOURCE = "yahoo-finance adjusted (unofficial, personal use)"
 MARKET_INDEX = "^GSPC"  # S&P 500, the market in the beta regression
 RATE_SERIES = "UST10Y"
+ERP_SERIES = "ERP_DAMODARAN"
+ERP_SHEET = "Historical ERP"
+DATE_HEADER = "Start of month"
+ERP_HEADER = "ERP (T12 m with sustainable payout)"  # his headline figure (trailing 12 months, sustainable payout)
+WEEKLY_YEARS = 6
 
 
 @dataclass(frozen=True)
@@ -33,6 +40,7 @@ class MarketResult:
     price: str  # "ok" or "missing (<reason>)"
     adjusted: str
     rate: str
+    erp: str
 
 
 def to_decimal(x: float) -> Decimal | None:
@@ -75,7 +83,7 @@ def _load_close(session: Session, ticker: str, close: Callable) -> None:
 
 def _load_adjusted(session: Session, ticker: str, weekly: Callable) -> None:
     for symbol in (ticker, MARKET_INDEX):
-        series, currency = weekly(symbol)
+        series, currency = weekly(symbol, years=WEEKLY_YEARS)
         _require_usd(currency)
         rows = [_price_row(symbol, day, amount, currency, ADJUSTED_SOURCE)
                 for day, value in series if (amount := to_decimal(value)) is not None]
@@ -98,6 +106,34 @@ def _load_rate(session: Session, treasury_csv: Callable, today: date) -> None:
     session.execute(insert(Rate).values(rows).on_conflict_do_nothing(constraint="uq_rates_series_date_source"))
 
 
+def parse_erp_by_month(xlsx: bytes) -> list[tuple[date, Decimal]]:
+    """(start of month, ERP as a fraction) from Damodaran's ERPbymonth.xlsx; months without the headline value are skipped."""
+    wb = openpyxl.load_workbook(io.BytesIO(xlsx), read_only=True, data_only=True)
+    if ERP_SHEET not in wb.sheetnames:
+        raise ValueError(f"sheet {ERP_SHEET!r} not found; the file layout changed")
+    rows = wb[ERP_SHEET].iter_rows(values_only=True)
+    header = list(next(rows, ()))
+    for name in (DATE_HEADER, ERP_HEADER):
+        if name not in header:
+            raise ValueError(f"column {name!r} not found; the file layout changed")
+    di, ei = header.index(DATE_HEADER), header.index(ERP_HEADER)
+    out = []
+    for row in rows:
+        day, value = row[di], row[ei]
+        if isinstance(day, datetime) and isinstance(value, (int, float)) and math.isfinite(value):
+            out.append((day.date(), Decimal(str(round(value, 6)))))  # via text, so 0.0441 stays 0.0441
+    return out
+
+
+def _load_erp(session: Session, erp_xlsx: Callable) -> None:
+    rates = parse_erp_by_month(erp_xlsx())
+    if not rates:
+        raise LookupError("the Damodaran file had no ERP values")
+    rows = [dict(series=ERP_SERIES, rate_date=d, value=v, provenance="SOURCED", source=damodaran.ERP_URL)
+            for d, v in rates]
+    session.execute(insert(Rate).values(rows).on_conflict_do_nothing(constraint="uq_rates_series_date_source"))
+
+
 def _attempt(session: Session, load: Callable[[], None]) -> str:
     try:
         with session.begin_nested():  # a failed part rolls back alone
@@ -109,12 +145,13 @@ def _attempt(session: Session, load: Callable[[], None]) -> str:
 
 def ingest_market(session: Session, ticker: str, *, close: Callable = yahoo.latest_close,
                   weekly: Callable = yahoo.weekly_adjusted, treasury_csv: Callable = treasury.daily_csv,
-                  today: date) -> MarketResult:
+                  erp_xlsx: Callable = damodaran.erp_xlsx, today: date) -> MarketResult:
     ticker = normalize_ticker(ticker)  # Yahoo also writes class shares as BRK-B
     return MarketResult(
         price=_attempt(session, lambda: _load_close(session, ticker, close)),
         adjusted=_attempt(session, lambda: _load_adjusted(session, ticker, weekly)),
         rate=_attempt(session, lambda: _load_rate(session, treasury_csv, today)),
+        erp=_attempt(session, lambda: _load_erp(session, erp_xlsx)),
     )
 
 
@@ -126,8 +163,9 @@ def main(argv: list[str]) -> int:
         return 2
     with get_sessionmaker().begin() as session:
         r = ingest_market(session, argv[0], today=date.today())
-    print(f"price: {r.price}\nadjusted weekly prices: {r.adjusted}\nrisk-free rate: {r.rate}")
-    return 0 if r.price == r.adjusted == r.rate == "ok" else 1
+    print(f"price: {r.price}\nadjusted weekly prices: {r.adjusted}\nrisk-free rate: {r.rate}\n"
+          f"equity risk premium: {r.erp}")
+    return 0 if r.price == r.adjusted == r.rate == r.erp == "ok" else 1
 
 
 if __name__ == "__main__":

@@ -16,6 +16,7 @@ dependencies = [
     "alembic",
     "psycopg[binary]",
     "yfinance",  # unofficial Yahoo prices, personal use only
+    "openpyxl",  # reads Damodaran's ERP spreadsheet
 ]
 
 [project.optional-dependencies]

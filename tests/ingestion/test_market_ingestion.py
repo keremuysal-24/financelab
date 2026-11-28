@@ -1,15 +1,20 @@
 """All figures here are illustrative, not real market data. Dates are in 1999 so they never meet real fetched rows."""
 
-from datetime import date
+import io
+from datetime import date, datetime
 from decimal import Decimal
+
+import openpyxl
 
 import pytest
 from sqlalchemy import select
 
 from financelab.db.models import Price, Rate
 from financelab.ingestion.market import (
-    ADJUSTED_SOURCE, REAL_SOURCE, ingest_market, parse_treasury_10y, to_decimal,
+    ADJUSTED_SOURCE, ERP_HEADER, ERP_SERIES, REAL_SOURCE, ingest_market, parse_erp_by_month, parse_treasury_10y,
+    to_decimal,
 )
+from financelab.providers import damodaran
 from tests.conftest import needs_db
 
 CSV = ('Date,"1 Mo","3 Mo","10 Yr","30 Yr"\n'
@@ -18,8 +23,23 @@ CSV = ('Date,"1 Mo","3 Mo","10 Yr","30 Yr"\n'
 TODAY = date(1999, 11, 27)
 
 
-def fakes(close=None, weekly=None):
+def erp_workbook(header=ERP_HEADER) -> bytes:
+    """A tiny stand-in for Damodaran's ERPbymonth.xlsx: same sheet and headers, illustrative values."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Historical ERP"
+    ws.append(["Start of month", "S&P 500", "ERP (T12m)", header])
+    ws.append([datetime(1999, 9, 1), 1300, 0.04, None])  # early rows have no headline value: skipped, not 0
+    ws.append([datetime(1999, 10, 1), 1310, 0.041, 0.042])
+    ws.append([datetime(1999, 11, 1), 1320, 0.042, 0.0441])
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def fakes(close=None, weekly=None, erp_xlsx=None):
     return dict(
+        erp_xlsx=erp_xlsx or erp_workbook,
         close=close or (lambda s: (date(1999, 11, 26), 101.23456789, "USD")),
         weekly=weekly or (lambda s, years=5: ([(date(1999, 11, 19), 100.0), (date(1999, 11, 26), 101.0)], "USD")),
         treasury_csv=lambda year: CSV,
@@ -85,3 +105,37 @@ def test_later_close_same_day_replaces_intraday(session):
     ingest_market(session, "EXA", **fakes(close=lambda s: (date(1999, 11, 26), 102.5, "USD")))  # after close
     closes = session.scalars(select(Price.close).where(Price.symbol == "EXA", Price.source == REAL_SOURCE)).all()
     assert closes == [Decimal("102.5")]
+
+
+def test_parse_erp_by_month():
+    assert parse_erp_by_month(erp_workbook()) == [(date(1999, 10, 1), Decimal("0.042")),
+                                                  (date(1999, 11, 1), Decimal("0.0441"))]
+
+
+@needs_db
+def test_erp_missing_header_reported(session):
+    r = ingest_market(session, "EXA", **fakes(erp_xlsx=lambda: erp_workbook(header="something else")))
+    assert r.erp.startswith("missing (") and ERP_HEADER in r.erp
+    assert (r.rate, r.adjusted) == ("ok", "ok")  # other parts still load
+
+
+@needs_db
+def test_erp_rows_stored_once(session):
+    ingest_market(session, "EXA", **fakes())
+    ingest_market(session, "EXA", **fakes())
+    rows = session.execute(select(Rate.rate_date, Rate.value, Rate.provenance, Rate.source).where(
+        Rate.series == ERP_SERIES, Rate.rate_date < date(2000, 1, 1)).order_by(Rate.rate_date)).all()
+    assert rows == [(date(1999, 10, 1), Decimal("0.042"), "SOURCED", damodaran.ERP_URL),
+                    (date(1999, 11, 1), Decimal("0.0441"), "SOURCED", damodaran.ERP_URL)]
+
+
+@needs_db
+def test_weekly_fetched_six_years(session):
+    asked = []
+
+    def weekly(symbol, years=5):
+        asked.append(years)
+        return [(date(1999, 11, 19), 100.0), (date(1999, 11, 26), 101.0)], "USD"
+
+    ingest_market(session, "EXA", **fakes(weekly=weekly))
+    assert asked == [6, 6]  # the stock and the S&P 500
