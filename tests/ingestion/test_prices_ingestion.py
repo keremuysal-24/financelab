@@ -64,7 +64,7 @@ def test_import_then_reimport_skips_duplicates(session, tmp_path):
     p = write_csv(tmp_path, "symbol,date,close,currency\nEXAMPLE,2026-01-02,100.5,USD\nEXAMPLE,2026-01-05,101,USD\n")
     assert import_csv(session, p) == (2, 0, [])
     assert import_csv(session, p) == (0, 2, [])
-    closes = session.scalars(select(Price.close).order_by(Price.price_date)).all()
+    closes = session.scalars(select(Price.close).where(Price.symbol == "EXAMPLE").order_by(Price.price_date)).all()
     assert closes == [Decimal("100.5"), Decimal("101")]
 
 
@@ -73,4 +73,4 @@ def test_one_bad_row_loads_nothing(session, tmp_path):
     p = write_csv(tmp_path, "symbol,date,close,currency\nEXAMPLE,2026-01-02,100.5,USD\nEXAMPLE,2026-01-05,-1,USD\n")
     inserted, skipped, errors = import_csv(session, p)
     assert (inserted, skipped, len(errors)) == (0, 0, 1)
-    assert session.scalars(select(Price)).all() == []
+    assert session.scalars(select(Price).where(Price.symbol == "EXAMPLE")).all() == []  # DB may hold real prices

@@ -33,7 +33,7 @@ def test_close_round_trips_as_exact_decimal(session):
     session.add(price())
     session.flush()
     session.expire_all()  # force a real read from the DB
-    close = session.scalars(select(Price.close)).one()
+    close = session.scalars(select(Price.close).where(Price.symbol == "EXAMPLE")).one()
     assert close == Decimal("123.456789")
     assert isinstance(close, Decimal)
 
