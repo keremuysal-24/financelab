@@ -104,5 +104,5 @@ def test_ingest_twice_is_idempotent(session):
     second = ingest_company(session, "exa", fetch=fake_fetch())
     assert (first.cik, first.name, first.facts_inserted) == (CIK, "Example Corp", 3)
     assert (second.facts_inserted, second.facts_skipped) == (0, 3)
-    assert session.scalar(select(func.count()).select_from(FinancialFact)) == 3
+    assert session.scalar(select(func.count()).where(FinancialFact.cik == CIK)) == 3  # DB may hold real data too
     assert session.get(Company, CIK).sic == "3571"

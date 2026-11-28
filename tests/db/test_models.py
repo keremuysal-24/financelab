@@ -103,7 +103,7 @@ def test_fact_round_trips_decimal(session):
     session.add(fact())
     session.flush()
     session.expire_all()
-    value = session.scalars(select(FinancialFact.value)).one()
+    value = session.scalars(select(FinancialFact.value).where(FinancialFact.cik == "0000000001")).one()
     assert value == Decimal("123.456789") and isinstance(value, Decimal)
 
 
