@@ -3,10 +3,15 @@
 Facts are plain dicts with the financial_facts column names.
 """
 
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from financelab.core.values import Provenance, Tagged
+from financelab.core.returns import cagr
+from financelab.core.valuation import fcff
+from financelab.core.values import Money, Provenance, Tagged
+
+USD = "USD"  # ingestion refuses non-USD filers, so every amount here is USD
 
 # Ordered fallbacks: companies tag the same line differently, and switch tags over the years.
 LINE_ITEMS: dict[str, tuple[str, ...]] = {
@@ -75,3 +80,198 @@ def annual_series(facts: list[dict], item: str) -> dict[date, Tagged[Decimal]]:
 def is_usd(facts: list[dict]) -> bool:
     """False if any fact is in a currency other than USD (units like 'shares' aren't currencies)."""
     return not any(len(u := f["unit"]) == 3 and u.isalpha() and u.isupper() and u != "USD" for f in facts)
+
+
+# --- one fiscal year, and the history built from it ---
+
+
+def _absent(item: str) -> Tagged:
+    return Tagged(None, Provenance.SOURCED, source="SEC EDGAR", missing_reason=f"no 10-K figure for {item}")
+
+
+def _calc_missing(reason: str) -> Tagged:
+    return Tagged(None, Provenance.CALCULATED, missing_reason=reason)
+
+
+@dataclass(frozen=True)
+class YearFigures:
+    period_end: date
+    figures: dict[str, Tagged[Decimal]]  # every LINE_ITEMS key; absent ones carry a missing_reason
+    change_in_nwc: Tagged[Decimal]  # reported, or rebuilt from the balance sheet
+    tax_rate: Tagged[Decimal]
+    fcff: Tagged[Money]
+
+    def __getitem__(self, item: str) -> Tagged[Decimal]:
+        return self.figures[item]
+
+
+def _operating_wc(f: dict[str, Tagged]) -> Decimal | None:
+    """(current assets - cash - securities) - (current liabilities - debt inside them). Optional pieces may be absent."""
+    if any(f[k].value is None for k in ("assets_current", "cash", "liabilities_current")):
+        return None
+    v = lambda k: f[k].value or Decimal(0)  # optional parts: not reported means nothing to strip out
+    assets = f["assets_current"].value - f["cash"].value - v("marketable_securities")
+    liabilities = (f["liabilities_current"].value - v("long_term_debt_current")
+                   - v("short_term_borrowings") - v("commercial_paper"))
+    return assets - liabilities
+
+
+def _change_in_nwc(f: dict[str, Tagged], prev: dict[str, Tagged] | None) -> Tagged[Decimal]:
+    if f["change_in_nwc"].value is not None:
+        # XBRL IncreaseDecreaseInOperatingCapital is positive when working capital grows, fcff's convention
+        return f["change_in_nwc"]
+    now, before = _operating_wc(f), _operating_wc(prev) if prev else None
+    if now is None or before is None:
+        return _calc_missing("no reported change in working capital, and the balance sheet can't rebuild it")
+    return Tagged(now - before, Provenance.CALCULATED,
+                  source="change in (current assets - cash - securities) - (current liabilities - short-term debt)")
+
+
+def _tax_rate(f: dict[str, Tagged]) -> Tagged[Decimal]:
+    tax, pretax = f["income_tax"].value, f["pretax_income"].value
+    if tax is None or pretax is None:
+        return _calc_missing("needs income tax and pretax income")
+    if pretax <= 0:
+        return _calc_missing("pretax income is not positive, so there is no meaningful tax rate")
+    return Tagged(tax / pretax, Provenance.CALCULATED, source="income tax / pretax income")
+
+
+def _fcff(f: dict[str, Tagged], tax_rate: Tagged, nwc: Tagged) -> Tagged[Money]:
+    inputs = {"ebit": f["ebit"], "tax_rate": tax_rate, "d_and_a": f["d_and_a"], "capex": f["capex"],
+              "change_in_nwc": nwc}
+    for name, t in inputs.items():
+        if t.value is None:
+            return _calc_missing(f"{name} missing: {t.missing_reason}")
+    usd = lambda k: Money(f[k].value, USD)
+    return fcff(usd("ebit"), tax_rate.value, usd("d_and_a"), usd("capex"), Money(nwc.value, USD))
+
+
+def history(facts: list[dict], years: int = 5) -> list[YearFigures]:
+    """The most recent `years` fiscal years, oldest first."""
+    series = {item: annual_series(facts, item) for item in LINE_ITEMS}
+    ends = sorted({end for s in series.values() for end in s})
+    per_year = {end: {item: series[item].get(end) or _absent(item) for item in LINE_ITEMS} for end in ends}
+    out = []
+    for i, end in enumerate(ends):
+        f = per_year[end]
+        nwc = _change_in_nwc(f, per_year[ends[i - 1]] if i else None)
+        tax = _tax_rate(f)
+        out.append(YearFigures(end, f, nwc, tax, _fcff(f, tax, nwc)))
+    return out[-years:]
+
+
+# --- drivers: the past ratios a forecast starts from ---
+
+
+@dataclass(frozen=True)
+class Drivers:
+    start_growth: Tagged[Decimal]
+    ebit_margin: Tagged[Decimal]
+    tax_rate: Tagged[Decimal]
+    d_and_a_pct: Tagged[Decimal]
+    capex_pct: Tagged[Decimal]
+    nwc_pct_of_change: Tagged[Decimal]
+
+
+def _fy_list(years: list[YearFigures]) -> str:
+    return ", ".join(str(y.period_end) for y in years)
+
+
+def _average(window: list[YearFigures], name: str, value) -> Tagged[Decimal]:
+    """Mean of value(year) over the years where it exists; the source says which years."""
+    used = [(y, v) for y in window if (v := value(y)) is not None]
+    if not used:
+        return _calc_missing(f"no year has {name}; enter it yourself")
+    mean = sum(v for _, v in used) / len(used)
+    return Tagged(mean, Provenance.CALCULATED, source=f"average over FY ending {_fy_list([y for y, _ in used])}")
+
+
+def _share_of_revenue(item: str):
+    def ratio(y: YearFigures) -> Decimal | None:
+        num, rev = y[item].value, y["revenue"].value
+        return num / rev if num is not None and rev else None
+    return ratio
+
+
+def historical_drivers(hist: list[YearFigures], window: int = 3) -> Drivers:
+    w = hist[-window:]
+
+    first, last = w[0]["revenue"].value, w[-1]["revenue"].value
+    if len(w) < 2 or first is None or last is None:
+        growth = _calc_missing(f"needs revenue in the first and last of FY ending {_fy_list(w)}; enter it yourself")
+    else:
+        g = cagr(Money(first, USD), Money(last, USD), Decimal(len(w) - 1))
+        growth = (Tagged(g.value, Provenance.CALCULATED, source=f"revenue CAGR over FY ending {_fy_list(w)}")
+                  if g.value is not None else _calc_missing(f"{g.missing_reason}; enter it yourself"))
+
+    # ΔNWC per extra dollar of revenue, pooled over the window: per-year ratios explode when revenue barely moves
+    pairs = [(y, y.change_in_nwc.value, y["revenue"].value - p["revenue"].value)
+             for p, y in zip(hist, hist[1:]) if y in w
+             and None not in (y.change_in_nwc.value, y["revenue"].value, p["revenue"].value)]
+    rev_change = sum(d for _, _, d in pairs)
+    if not pairs:
+        nwc = _calc_missing("no year has both a working-capital change and a revenue change; enter it yourself")
+    elif rev_change <= 0:
+        nwc = _calc_missing(f"revenue did not grow over FY ending {_fy_list([y for y, _, _ in pairs])}; enter it yourself")
+    else:
+        nwc = Tagged(sum(n for _, n, _ in pairs) / rev_change, Provenance.CALCULATED,
+                     source=f"total ΔNWC / total revenue change over FY ending {_fy_list([y for y, _, _ in pairs])}")
+
+    return Drivers(
+        start_growth=growth,
+        ebit_margin=_average(w, "EBIT and revenue", _share_of_revenue("ebit")),
+        tax_rate=_average(w, "a tax rate", lambda y: y.tax_rate.value),
+        d_and_a_pct=_average(w, "D&A and revenue", _share_of_revenue("d_and_a")),
+        capex_pct=_average(w, "capex and revenue", _share_of_revenue("capex")),
+        nwc_pct_of_change=nwc,
+    )
+
+
+def growth_warning(g: Decimal) -> str | None:
+    if g > Decimal("0.15"):
+        return f"starting growth of {g:.1%} is above 15%; growth that high rarely lasts five more years"
+    return None
+
+
+# --- debt ---
+
+DEBT_ITEMS = ("short_term_borrowings", "commercial_paper", "finance_lease")  # operating leases excluded: see design
+CASH_ITEMS = ("cash", "marketable_securities")
+
+
+def _debt_parts(y: YearFigures) -> list[str]:
+    if y["long_term_debt"].value is not None:
+        long_term = ["long_term_debt"]  # already includes the current portion
+    else:
+        long_term = [k for k in ("long_term_debt_noncurrent", "long_term_debt_current") if y[k].value is not None]
+    return long_term + [k for k in DEBT_ITEMS if y[k].value is not None]
+
+
+def gross_debt(y: YearFigures) -> Tagged[Money]:
+    parts = _debt_parts(y)
+    if not parts:
+        return _calc_missing("no debt reported in the 10-K; if the company has none, enter 0")
+    return Tagged(Money(sum(y[k].value for k in parts), USD), Provenance.CALCULATED, source=" + ".join(parts))
+
+
+def net_debt(y: YearFigures) -> Tagged[Money]:
+    """Debt minus cash and securities. Only pieces the 10-K reports are used; the source names them."""
+    debt, cash = _debt_parts(y), [k for k in CASH_ITEMS if y[k].value is not None]
+    if not debt and not cash:
+        return _calc_missing("neither debt nor cash reported; enter net debt yourself")
+    amount = sum(y[k].value for k in debt) - sum(y[k].value for k in cash)
+    source = " + ".join(debt) if debt else "no debt reported"
+    return Tagged(Money(Decimal(amount), USD), Provenance.CALCULATED, source=source + "".join(f" - {k}" for k in cash))
+
+
+def cost_of_debt(interest: Tagged, debt_start: Tagged[Money], debt_end: Tagged[Money]) -> Tagged[Decimal]:
+    """Interest expense / average debt over the year."""
+    if None in (interest.value, debt_start.value, debt_end.value):
+        return _calc_missing("needs interest expense and debt at both year-ends; enter it yourself")
+    average = (debt_start.value.amount + debt_end.value.amount) / 2
+    if average <= 0:
+        return _calc_missing("average debt is not positive; enter it yourself")
+    rate = interest.value / average
+    if not (0 < rate <= Decimal("0.20")):
+        return _calc_missing(f"interest / average debt = {rate:.1%}, implausible; enter it yourself")
+    return Tagged(rate, Provenance.CALCULATED, source="interest expense / average debt")

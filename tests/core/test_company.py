@@ -76,3 +76,96 @@ def test_line_items_are_all_fetched():
 
     wanted = {c for cs in WANTED_CONCEPTS.values() for c in cs}
     assert {c for cs in LINE_ITEMS.values() for c in cs} <= wanted
+
+
+# --- Task 4: history, drivers, debt (all figures illustrative, years end 31 Dec) ---
+
+import pytest  # noqa: E402
+
+from financelab.core.company import (  # noqa: E402
+    INSTANT_ITEMS, cost_of_debt, gross_debt, growth_warning, historical_drivers, history, net_debt,
+)
+from financelab.core.values import Money, Tagged  # noqa: E402
+
+
+def year_facts(year: int, **items) -> list[dict]:
+    """Facts for one fiscal year ending 31 Dec, one per given line item (first concept in its list)."""
+    out = []
+    for item, value in items.items():
+        start = None if item in INSTANT_ITEMS else date(year, 1, 1)
+        out.append(fact(LINE_ITEMS[item][0], value, start=start, end=date(year, 12, 31)))
+    return out
+
+
+BASE = dict(revenue=100, ebit=20, income_tax=5, pretax_income=20, d_and_a=5, capex=6, change_in_nwc=1)
+
+
+def test_fcff_year():
+    (y,) = history(year_facts(2024, **BASE))
+    assert y.tax_rate.value == Decimal("0.25")
+    assert y.fcff.value == Money(Decimal(13), "USD")  # 20 x 0.75 + 5 - 6 - 1
+
+
+def test_nwc_fallback_from_balance_sheet():
+    no_nwc = {k: v for k, v in BASE.items() if k != "change_in_nwc"}
+    facts = (year_facts(2023, assets_current=50, cash=10, liabilities_current=30, long_term_debt_current=5)
+             + year_facts(2024, assets_current=60, cash=12, liabilities_current=33, long_term_debt_current=5, **no_nwc))
+    y = history(facts)[-1]
+    assert y.change_in_nwc.value == Decimal(5)  # operating WC 15 -> 20
+    assert y.fcff.value == Money(Decimal(9), "USD")  # 15 + 5 - 6 - 5
+
+
+def three_years(overrides: dict | None = None):
+    rows = {2022: dict(BASE, revenue=100, ebit=20), 2023: dict(BASE, revenue=110, ebit=22),
+            2024: dict(BASE, revenue=121, ebit=Decimal("24.2"))}
+    for year, items in (overrides or {}).items():
+        rows[year] = items
+    return [f for year, items in rows.items() for f in year_facts(year, **items)]
+
+
+def test_drivers_average():
+    d = historical_drivers(history(three_years()))
+    assert d.start_growth.value == pytest.approx(Decimal("0.10"))  # (121/100)^(1/2) - 1
+    assert d.ebit_margin.value == Decimal("0.20")
+    assert "2022-12-31, 2023-12-31, 2024-12-31" in d.ebit_margin.source
+
+
+def test_missing_capex_one_year():
+    hist = history(three_years({2023: {k: v for k, v in dict(BASE, revenue=110, ebit=22).items() if k != "capex"}}))
+    assert hist[1].fcff.value is None and "capex" in hist[1].fcff.missing_reason
+    assert hist[0].fcff.value is not None and hist[2].fcff.value is not None
+    d = historical_drivers(hist)
+    assert d.capex_pct.value == (Decimal(6) / 100 + Decimal(6) / 121) / 2
+    assert "2022-12-31, 2024-12-31" in d.capex_pct.source
+
+
+def test_driver_missing_everywhere():
+    no_capex = {k: v for k, v in BASE.items() if k != "capex"}
+    d = historical_drivers(history(three_years({y: dict(no_capex, revenue=100 + y - 2022) for y in (2022, 2023, 2024)})))
+    assert d.capex_pct.value is None and "enter it yourself" in d.capex_pct.missing_reason
+
+
+def test_growth_warning():
+    assert growth_warning(Decimal("0.16"))
+    assert growth_warning(Decimal("0.15")) is None
+
+
+def test_net_debt():
+    (y,) = history(year_facts(2024, long_term_debt=100, finance_lease=10, cash=30))
+    assert gross_debt(y).value == Money(Decimal(110), "USD")
+    nd = net_debt(y)
+    assert nd.value == Money(Decimal(80), "USD")
+    assert "finance_lease" in nd.source and "commercial_paper" not in nd.source  # absent pieces aren't 0
+
+
+def test_net_debt_uses_noncurrent_plus_current():
+    (y,) = history(year_facts(2024, long_term_debt_noncurrent=70, long_term_debt_current=20, cash=10))
+    assert net_debt(y).value == Money(Decimal(80), "USD")
+
+
+def test_cost_of_debt():
+    usd = lambda x: Tagged(Money(Decimal(x), "USD"), Provenance.CALCULATED)
+    interest = lambda x: Tagged(Decimal(x), Provenance.SOURCED, source="s")
+    assert cost_of_debt(interest(5), usd(90), usd(110)).value == Decimal("0.05")
+    implausible = cost_of_debt(interest(50), usd(90), usd(110))
+    assert implausible.value is None and "enter it yourself" in implausible.missing_reason
