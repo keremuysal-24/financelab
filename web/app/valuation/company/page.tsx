@@ -178,15 +178,9 @@ export default function CompanyValuationPage() {
 
           <form className="panel form" onSubmit={onValue} key={v.ticker}>
             <p className="eyebrow field-wide">Your assumptions. Rates in percent (&quot;5&quot; = 5%). A blank box keeps the default shown in grey.</p>
-            <label className="field">
-              Equity risk premium (%) — required
-              <input name="erp" inputMode="decimal" autoComplete="off" required />
-            </label>
-            <p className="meta">Reference: <a href="https://pages.stern.nyu.edu/~adamodar/" target="_blank" rel="noreferrer">Damodaran&apos;s implied ERP</a>, updated monthly.</p>
-            <label className="field">
-              Terminal growth (%) — required
-              <input name="terminal_growth" inputMode="decimal" autoComplete="off" required />
-            </label>
+            <Override name="erp" label="Equity risk premium (%)" t={base.erp} />
+            <p className="meta">Default: <a href="https://pages.stern.nyu.edu/~adamodar/" target="_blank" rel="noreferrer">Damodaran&apos;s implied ERP</a>, updated monthly.</p>
+            <Override name="terminal_growth" label="Terminal growth (%)" t={base.terminal_growth} />
             <p className="meta">Must stay below WACC. 10-year Treasury: {v.risk_free.display ?? "not stored"}; long-run nominal growth rarely beats it.</p>
 
             {DRIVERS.map(([key, label]) => <Override key={key} name={key} label={label} t={base.drivers[key]} />)}
