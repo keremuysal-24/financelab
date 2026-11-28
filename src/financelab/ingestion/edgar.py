@@ -136,6 +136,9 @@ def main(argv: list[str]) -> int:
     except (ValueError, RuntimeError) as e:
         print(e)
         return 1
+    except OSError as e:  # network failures (urllib's URLError is an OSError); nothing was written
+        print(f"could not reach the SEC: {getattr(e, 'reason', e)}")
+        return 1
     print(f"{r.ticker} ({r.name}, CIK {r.cik}): inserted {r.facts_inserted} facts, skipped {r.facts_skipped} already present")
     return 0
 

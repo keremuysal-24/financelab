@@ -92,13 +92,14 @@
 - Consumes: plain fact dicts with the `FinancialFact` column names (the service converts ORM rows to them).
 - Produces:
   - `LINE_ITEMS: dict[str, tuple[str, ...]]`: ordered fallback concepts per line item. Keys are exactly `revenue, ebit, pretax_income, income_tax, d_and_a, capex, change_in_nwc, long_term_debt, long_term_debt_noncurrent, long_term_debt_current, short_term_borrowings, commercial_paper, finance_lease, cash, marketable_securities, minority_interest, diluted_shares, interest_expense, assets_current, liabilities_current`.
-  - `annual_series(facts: list[dict], item: str) -> dict[date, Tagged[Decimal]]`, keyed by `period_end`. It keeps durations of 350–380 days (instants for balance-sheet items: `period_start is None`). For each period it takes the latest `filed`. It uses the first concept in the fallback list that has any data. Each value is `SOURCED`, and its `source` is `"{concept} in {form} filed {filed}: {url}"`.
+  - `annual_series(facts: list[dict], item: str) -> dict[date, Tagged[Decimal]]`, keyed by `period_end`. It keeps durations of 350–380 days (instants for balance-sheet items: `period_start is None`). For each period it takes the latest `filed`. For each period it uses the first concept in the fallback list that has a value *for that period* (real data: Apple tagged `SalesRevenueNet` to 2017, `Revenues` 2016–2018, then `RevenueFromContractWithCustomerExcludingAssessedTax`, so picking one concept for all years would lose recent years). Each value is `SOURCED`, and its `source` is `"{concept} in {form} filed {filed}: {url}"`.
   - `is_usd(facts) -> bool`: every money fact's unit is `USD`.
 
 - [ ] **Step 1: Write failing tests:**
   - `test_restated_value_uses_latest_filing`: FY ending 2024-12-31 has revenue 100 filed 2025-02-01 and 105 filed 2026-02-01 → `105`.
   - `test_keys_by_period_end_not_fy`: one 10-K (`fy=2024`) carries periods ending 2023-12-31 (90) and 2024-12-31 (100) → two keys, values 90 and 100.
   - `test_quarter_ignored`: a 91-day period is dropped.
+  - `test_fallback_is_per_period`: `Revenues` exists only for FY2018 and `RevenueFromContractWithCustomerExcludingAssessedTax` for FY2018 and FY2024 → FY2018 uses `Revenues`, FY2024 uses the other.
   - `test_fallback_concept_and_source_named`: there is no `Revenues`, only `RevenueFromContractWithCustomerExcludingAssessedTax` → the value is used and its source starts with that concept name.
   - `test_missing_item_empty`: no concept found → `{}`.
 - [ ] **Step 2: Run** `pytest tests/core/test_company.py -v`. Expected: FAIL.
