@@ -4,12 +4,22 @@ from datetime import date
 from decimal import Decimal as D
 
 from financelab.core.values import Money, Provenance
+from financelab.db.models import Price
+from financelab.ingestion.market import ADJUSTED_SOURCE
 from financelab.services.company_snapshot import company_snapshot
 from financelab.services.company_valuation import Overrides
 from tests.conftest import needs_db
 from tests.services.test_company_valuation_service import INPUTS, TICKER, TODAY, seed
 
 pytestmark = needs_db
+
+
+def seed_recent(session):
+    """The shared fixture's weekly closes end 1999-12-19; add one near TODAY so returns aren't stale."""
+    seed(session)
+    session.add(Price(symbol=TICKER, price_date=date(2000, 1, 31), close=D(60), currency="USD",
+                      provenance="SOURCED", source=ADJUSTED_SOURCE))
+    session.flush()
 
 
 def test_business_and_balance_from_10k(session):
@@ -31,9 +41,10 @@ def test_overrides_do_not_touch_reported_figures(session):
 
 
 def test_returns_and_upside(session):
-    seed(session)
+    seed_recent(session)
     s = company_snapshot(session, TICKER, INPUTS, TODAY)
-    assert s.return_1y.value is not None and s.return_1y.value.start_date <= date(1999, 2, 1)
+    r1 = s.return_1y.value
+    assert r1.end_date == date(2000, 1, 31) and r1.start_date <= date(1999, 1, 31)
     assert s.cagr_5y.value is None and "price history starts 1998-11-01" in s.cagr_5y.missing_reason
     vps = s.valuation.dcf.value.value_per_share.amount
     assert s.upside.value == (vps - 50) / 50  # value vs the 50.00 close
@@ -45,3 +56,9 @@ def test_upside_missing_without_value(session):
     s = company_snapshot(session, TICKER, Overrides(), TODAY)  # no ERP stored for 2000 -> no DCF
     assert s.upside.value is None and s.upside.provenance is Provenance.CALCULATED
     assert s.value_range is None
+
+
+def test_stale_prices_give_no_return(session):
+    seed(session)  # newest weekly close 1999-12-19, 44 days before TODAY
+    s = company_snapshot(session, TICKER, INPUTS, TODAY)
+    assert s.return_1y.value is None and "latest close is 1999-12-19" in s.return_1y.missing_reason

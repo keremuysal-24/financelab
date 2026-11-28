@@ -41,6 +41,9 @@ def years_before(d: date, years: int) -> date:
         return d.replace(year=d.year - years, day=28)
 
 
+STALE_DAYS = 14  # weekly bars are dated by week start, so the newest is normally under 2 weeks old
+
+
 @dataclass(frozen=True)
 class PeriodReturn:
     start_date: date  # the close actually used: the last one on or before the target date
@@ -61,7 +64,10 @@ def period_return(series: dict[date, Decimal], end: date, years: int) -> Tagged[
     end_d = _on_or_before(series, end)
     if end_d is None:
         return Tagged(None, Provenance.CALCULATED, missing_reason=f"no closing price on or before {end}")
-    start_d = _on_or_before(series, years_before(end, years))
+    if (end - end_d).days > STALE_DAYS:
+        return Tagged(None, Provenance.CALCULATED,
+                      missing_reason=f"latest close is {end_d}, {(end - end_d).days} days before {end}; fetch prices again")
+    start_d = _on_or_before(series, years_before(end_d, years))  # anchored on the close used, so the span is `years`
     if start_d is None:
         return Tagged(None, Provenance.CALCULATED,
                       missing_reason=f"price history starts {min(series)}; need {years} years")

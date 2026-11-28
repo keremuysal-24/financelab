@@ -98,3 +98,16 @@ def test_period_return_short_history():
 def test_period_return_no_prices():
     r = period_return({}, date(2025, 1, 3), 1)
     assert r.value is None and r.missing_reason
+
+
+def test_period_return_anchors_on_last_close():
+    # last close 2025-08-25, a year before it is 2024-08-25: no close that early -> missing, not a 238-day "1-year" return
+    s = {date(2024, 12, 30): Decimal("100"), date(2025, 8, 25): Decimal("120")}
+    r = period_return(s, date(2025, 8, 30), 1)
+    assert r.value is None and "price history starts 2024-12-30" in r.missing_reason
+
+
+def test_period_return_stale_series():
+    s = {date(2024, 1, 1): Decimal("100"), date(2025, 1, 6): Decimal("120")}
+    r = period_return(s, date(2026, 1, 5), 1)
+    assert r.value is None and "latest close is 2025-01-06" in r.missing_reason

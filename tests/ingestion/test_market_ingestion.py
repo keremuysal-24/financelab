@@ -139,3 +139,15 @@ def test_weekly_fetched_six_years(session):
 
     ingest_market(session, "EXA", **fakes(weekly=weekly))
     assert asked == [6, 6]  # the stock and the S&P 500
+
+
+def test_erp_in_percent_points_refused():
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Historical ERP"
+    ws.append(["Start of month", ERP_HEADER])
+    ws.append([datetime(1999, 11, 1), 4.41])  # percent points, not a fraction
+    buf = io.BytesIO()
+    wb.save(buf)
+    with pytest.raises(ValueError, match="fraction"):
+        parse_erp_by_month(buf.getvalue())

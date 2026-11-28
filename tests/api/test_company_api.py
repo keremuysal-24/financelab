@@ -88,7 +88,8 @@ def test_session_commits_before_response():
 
 @needs_db
 def test_snapshot_json(session):
-    seed(session)
+    from tests.services.test_company_snapshot_service import seed_recent
+    seed_recent(session)
     api.app.dependency_overrides[api.get_session] = lambda: session
     try:
         r = client.post(f"/api/companies/{TICKER}/snapshot", json=INPUTS)

@@ -122,6 +122,9 @@ def parse_erp_by_month(xlsx: bytes) -> list[tuple[date, Decimal]]:
         day, value = row[di], row[ei]
         if isinstance(day, datetime) and isinstance(value, (int, float)) and math.isfinite(value):
             out.append((day.date(), Decimal(str(round(value, 6)))))  # via text, so 0.0441 stays 0.0441
+    wb.close()
+    if any(not 0 < v < Decimal("0.25") for _, v in out):
+        raise ValueError("ERP values outside 0-25%: expected fractions (0.0441), the file may now use percent points")
     return out
 
 
