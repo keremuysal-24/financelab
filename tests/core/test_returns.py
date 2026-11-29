@@ -1,8 +1,9 @@
+from datetime import date
 from decimal import Decimal
 
 import pytest
 
-from financelab.core.returns import cagr, simple_return
+from financelab.core.returns import cagr, simple_return, xirr
 from financelab.core.values import CurrencyMismatchError, Money, Provenance
 
 # All values below are illustrative, not real market data.
@@ -111,3 +112,50 @@ def test_period_return_stale_series():
     s = {date(2024, 1, 1): Decimal("100"), date(2025, 1, 6): Decimal("120")}
     r = period_return(s, date(2026, 1, 5), 1)
     assert r.value is None and "latest close is 2025-01-06" in r.missing_reason
+
+
+# --- XIRR (money-weighted return). Illustrative cash flows; 2021 and 2022 have 365 days,
+# so these dates are exactly 1 and 2 years apart under actual/365.
+
+Y0, Y1, Y2 = date(2021, 1, 1), date(2022, 1, 1), date(2023, 1, 1)
+
+
+def _q(x: Decimal) -> Decimal:
+    return x.quantize(Decimal("0.000001"))
+
+
+def test_xirr_single_investment_equals_cagr():
+    # put in 100, get 121 back two years later: 100 = 121 / (1 + r)^2, so r = 10%, same as CAGR
+    r = xirr([(Y0, usd("-100")), (Y2, usd("121"))])
+    assert _q(r.value) == Decimal("0.100000")
+    assert r.provenance is Provenance.CALCULATED
+
+
+def test_xirr_with_a_deposit_in_between():
+    # 100 in at Y0, another 100 at Y1, worth 231 at Y2. Check r = 10%: 100 * 1.21 + 100 * 1.1 = 231
+    r = xirr([(Y0, usd("-100")), (Y1, usd("-100")), (Y2, usd("231"))])
+    assert _q(r.value) == Decimal("0.100000")
+
+
+def test_xirr_rewards_good_timing_that_cagr_ignores():
+    # 100 in, falls 50% to 50; add 100 (now 150), rises 50% to 225 at Y2.
+    # The holdings lost: 0.5 * 1.5 - 1 = -25% over two years. The investor still gained:
+    # 100 x^2 + 100 x = 225 with x = 1 + r  ->  x = (-1 + sqrt(10)) / 2 = 1.081139  ->  r = 8.1139%
+    r = xirr([(Y0, usd("-100")), (Y1, usd("-100")), (Y2, usd("225"))])
+    assert _q(r.value) == Decimal("0.081139")
+
+
+def test_xirr_order_of_input_does_not_matter():
+    r = xirr([(Y2, usd("121")), (Y0, usd("-100"))])
+    assert _q(r.value) == Decimal("0.100000")
+
+
+def test_xirr_missing_cases_give_reasons_not_zero():
+    assert xirr([(Y0, usd("-100"))]).missing_reason == "need at least two dated cash flows"
+    assert "negative" in xirr([(Y0, usd("-100")), (Y1, usd("-50"))]).missing_reason
+    assert xirr([(Y0, usd("-100")), (Y0, usd("121"))]).missing_reason == "all cash flows are on the same date"
+
+
+def test_xirr_refuses_mixed_currencies():
+    with pytest.raises(CurrencyMismatchError):
+        xirr([(Y0, usd("-100")), (Y2, Money(Decimal("121"), "EUR"))])

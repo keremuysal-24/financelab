@@ -8,6 +8,7 @@ import { useState, ViewTransition, type FormEvent } from "react";
 // Values arrive as strings from the API so they are never turned into floats.
 type Tagged = { value: string | null; display: string | null; provenance: string; missing_reason: string | null };
 type Result = { simple_return: Tagged; cagr: Tagged };
+type XirrResult = { xirr: Tagged };
 
 const HERO = SECTIONS.find((s) => s.slug === "returns")!.hero!;
 
@@ -75,16 +76,17 @@ export default function ReturnsPage() {
           <p className="tool-summary">
             How much did an investment grow in total, and at what steady yearly rate would it have grown to get
             there? The simple return gives the total change; CAGR turns it into one rate per year, so holdings of
-            different lengths can be compared.
+            different lengths can be compared. If money went in or out along the way, the money-weighted return
+            (XIRR) gives the yearly rate your own money earned, timing included.
           </p>
         </div>
         <div>
           <p className="tool-label">Inputs:</p>
-          <p className="tool-list">Start value<br />End value<br />Years held<br />Currency</p>
+          <p className="tool-list">Start value<br />End value<br />Years held<br />Dated cash flows<br />Currency</p>
         </div>
         <div>
           <p className="tool-label">Output:</p>
-          <p className="tool-list">Simple return<br />CAGR</p>
+          <p className="tool-list">Simple return<br />CAGR<br />XIRR</p>
         </div>
       </section>
 
@@ -109,6 +111,8 @@ export default function ReturnsPage() {
           </div>
         )}
       </section>
+
+      <XirrCalc />
       <p className="tool-foot"><Link href="/guide#returns">How this works: read the Guide →</Link> · <Link href="/tools">All tools</Link></p>
     </main>
     </div>
@@ -127,5 +131,85 @@ function Figure({ label, formula, t }: { label: string; formula: string; t: Tagg
       )}
       <p className="tool-meta">{formula} · {t.provenance.toLowerCase()} · rounded for display</p>
     </div>
+  );
+}
+
+let nextRow = 0; // keys for cash-flow rows, so React keeps each row's inputs when another is removed
+
+function XirrCalc() {
+  const [rows, setRows] = useState(() => [nextRow++, nextRow++]);
+  const [result, setResult] = useState<XirrResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const form = new FormData(e.currentTarget);
+    const amounts = form.getAll("amount");
+    // getAll keeps the rows in on-screen order
+    const flows = form.getAll("date").map((date, i) => ({ date, amount: amounts[i] }));
+    try {
+      const res = await fetch("/api/returns/xirr", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ flows, currency: form.get("currency") }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setResult(null);
+        setError(typeof data.detail === "string" ? data.detail : "Please fill in every row.");
+      } else {
+        setResult(data);
+      }
+    } catch {
+      setError("Can't reach the finlab API. Is it running on port 8010?");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="tool-calc" aria-labelledby="xirr-title">
+      <p className="tool-label" id="xirr-title">Money-weighted return (XIRR):</p>
+      <p className="tool-hint">
+        One row per cash flow. Money you put in is negative, money you took out is positive; enter today&apos;s value
+        as a positive amount on the last date.
+      </p>
+      <form className="xirr-form" onSubmit={onSubmit}>
+        {rows.map((key, i) => (
+          <div key={key} className="xirr-row">
+            <label className="tool-field">
+              Date
+              <input type="date" name="date" required />
+            </label>
+            <label className="tool-field">
+              Amount
+              <input name="amount" placeholder={i === 0 ? "e.g. -100" : "e.g. 121"} inputMode="decimal" autoComplete="off" required />
+            </label>
+            {rows.length > 2 && (
+              <button type="button" className="xirr-remove" aria-label={`Remove row ${i + 1}`} onClick={() => setRows(rows.filter((k) => k !== key))}>×</button>
+            )}
+          </div>
+        ))}
+        <div className="tool-form">
+          <button type="button" className="tool-button tool-button-quiet" onClick={() => setRows([...rows, nextRow++])}>+ Add cash flow</button>
+          <label className="tool-field">
+            Currency (ISO)
+            <input name="currency" defaultValue="USD" maxLength={3} autoComplete="off" required />
+          </label>
+          <button className="tool-button" disabled={busy}>{busy ? "Calculating…" : "Calculate XIRR"}</button>
+        </div>
+      </form>
+
+      {error && <p className="tool-error" role="alert">{error}</p>}
+
+      {result && (
+        <div className="tool-results" aria-live="polite">
+          <Figure label="XIRR, per year" formula="Σ CF / (1 + r)^(days/365) = 0" t={result.xirr} />
+        </div>
+      )}
+    </section>
   );
 }

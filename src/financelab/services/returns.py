@@ -1,9 +1,10 @@
 """Turn raw user input into Money/Decimal, then call core. No calculations here."""
 
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
-from financelab.core.returns import cagr, simple_return
+from financelab.core.returns import cagr, simple_return, xirr
 from financelab.core.values import Money, Tagged, parse_decimal
 
 
@@ -24,3 +25,21 @@ def compute_returns(start_text: str, end_text: str, years_text: str, currency: s
     start = Money(parsed["Start value"], currency)  # raises ValueError on a bad currency code
     end = Money(parsed["End value"], currency)
     return ReturnsResult(simple_return(start, end), cagr(start, end, parsed["Years"]))
+
+
+def compute_xirr(rows: list[tuple[str, str]], currency: str) -> Tagged[Decimal]:
+    """rows are (ISO date, amount) as typed; money in is negative, money out positive.
+
+    Raises ValueError with a user-readable message naming the row that can't be parsed.
+    """
+    flows = []
+    for n, (date_text, amount_text) in enumerate(rows, start=1):
+        try:
+            d = date.fromisoformat(date_text.strip())
+        except ValueError:
+            raise ValueError(f"Row {n}: {date_text!r} is not a date (use YYYY-MM-DD)") from None
+        amount = parse_decimal(amount_text)
+        if amount is None:
+            raise ValueError(f"Row {n}: {amount_text!r} is not a number (use digits and '.', no commas)")
+        flows.append((d, Money(amount, currency)))  # raises ValueError on a bad currency code
+    return xirr(flows)

@@ -105,7 +105,7 @@ export default function Returns() {
             <b>Money added or withdrawn in between is ignored.</b> Both measures assume one amount was invested once and
             left alone. Investors who add money before a fall or withdraw before a rise earn something different. Dichev
             finds that investors&apos; actual (dollar-weighted) returns are systematically lower than buy-and-hold returns
-            for nearly all major stock markets.<Cite n={5} />
+            for nearly all major stock markets.<Cite n={5} /> The money-weighted return below measures this.
           </li>
           <li>
             <b>The path is hidden.</b> CAGR is a smoothed rate. A steady 10% a year and a wild ride that ends in the
@@ -122,6 +122,50 @@ export default function Returns() {
           </li>
           <li>
             <b>Not risk-adjusted.</b> A higher return may simply reflect more risk taken; these measures don&apos;t say.
+          </li>
+        </ul>
+      </section>
+
+      <section>
+        <h3>Money-weighted return (XIRR)</h3>
+        <p>
+          Simple return and CAGR assume one amount was invested once and left alone. Real investors add and withdraw
+          money. The <b>money-weighted return</b>, computed with <b>XIRR</b> (the internal rate of return for cash
+          flows on any dates), is the one yearly rate that makes every dated cash flow net to zero. It measures what
+          your own money earned, including the effect of when you put it in and took it out.<Cite n={5} />
+        </p>
+        <p className="formula">Σ<sub>i</sub> CF<sub>i</sub> / (1 + r)<sup>d<sub>i</sub> / 365</sup> = 0</p>
+        <ul>
+          <li><b>CF<sub>i</sub></b>: cash flow i. Money you put in is negative; money you took out is positive. Today&apos;s value counts as a positive flow on the last date</li>
+          <li><b>d<sub>i</sub></b>: days from the first cash flow to cash flow i (actual/365, as Excel&apos;s XIRR)</li>
+          <li><b>r</b>: the money-weighted return per year, the value that solves the equation</li>
+        </ul>
+        <p>
+          There is no formula that gives r directly, so it is found by search. finlab uses <b>bisection</b>: start
+          from an interval of rates where the left side changes sign, then halve it again and again, keeping the half
+          where the sign still changes, until it is narrower than 10<sup>−12</sup>.
+        </p>
+        <p>
+          <b>Worked example.</b> Put in 100. It falls 50% to 50; you add another 100 (now 150), and it rises 50% to
+          225 after two years. The holdings themselves lost 0.5 × 1.5 − 1 = −25%. But you added money just before the
+          rebound, so with x = 1 + r: 100x² + 100x = 225, which gives x = (−1 + √10) / 2 ≈ 1.0811, so r ≈ 8.11% a
+          year. Your money grew even though the investment shrank. With a single investment and no flows in between,
+          XIRR equals the CAGR: −100 then +121 two years later gives 10%.
+        </p>
+        <p className="note">Illustrative numbers, not market data.</p>
+        <ul>
+          <li>
+            <b>It judges the investor, not the investment.</b> Good or bad timing of deposits changes the result. To
+            judge a fund manager, who doesn&apos;t control when clients add money, the industry uses the time-weighted
+            return, which strips that timing out.
+          </li>
+          <li>
+            <b>Several answers are possible.</b> If the flows change sign more than once (money in, out, then in
+            again), the equation can have more than one solution, and the one found may not be meaningful.
+          </li>
+          <li>
+            <b>Short periods exaggerate.</b> Like CAGR, it is a yearly rate: a 5% gain over one month shows as about
+            80% a year.
           </li>
         </ul>
       </section>

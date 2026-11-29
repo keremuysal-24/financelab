@@ -19,7 +19,7 @@ from financelab.core.values import Money, Tagged
 from financelab.db.session import get_sessionmaker
 from financelab.services.company_snapshot import company_snapshot
 from financelab.services.company_valuation import fetch_company, overrides_from_text, value_company
-from financelab.services.returns import compute_returns
+from financelab.services.returns import compute_returns, compute_xirr
 from financelab.services.valuation import compute_dcf
 
 app = FastAPI(title="FinanceLab API")
@@ -60,6 +60,29 @@ def returns(body: ReturnsIn) -> ReturnsOut:
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     return ReturnsOut(simple_return=_percent(r.simple_return), cagr=_percent(r.cagr))
+
+
+class CashFlowIn(BaseModel):
+    date: str  # YYYY-MM-DD
+    amount: str  # money in negative, money out positive
+
+
+class XirrIn(BaseModel):
+    flows: list[CashFlowIn]
+    currency: str
+
+
+class XirrOut(BaseModel):
+    xirr: TaggedOut
+
+
+@app.post("/api/returns/xirr")
+def returns_xirr(body: XirrIn) -> XirrOut:
+    try:
+        r = compute_xirr([(f.date, f.amount) for f in body.flows], body.currency)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    return XirrOut(xirr=_percent(r))
 
 
 class AmountOut(BaseModel):

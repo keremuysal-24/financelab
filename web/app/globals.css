@@ -320,6 +320,13 @@ a { color: var(--link); text-decoration: none; }
 .tool-button { font: inherit; font-size: 15px; padding: 10px 22px; border: 0; border-radius: 999px; background: #111111; color: #ffffff; cursor: pointer; }
 .tool-button:hover { background: #333333; }
 .tool-button:disabled { opacity: 0.6; cursor: wait; }
+.tool-hint { margin: -6px 0 20px; max-width: 62ch; font-size: 14px; color: #555555; }
+.xirr-form { display: grid; gap: 16px; }
+.xirr-row { display: flex; align-items: flex-end; gap: 32px; }
+.xirr-remove { font: inherit; font-size: 20px; line-height: 1; width: 32px; height: 32px; border: 0; border-radius: 50%; background: #f2f2f2; color: #111111; cursor: pointer; }
+.xirr-remove:hover { background: #e2e2e2; }
+.tool-button-quiet { background: #f2f2f2; color: #111111; }
+.tool-button-quiet:hover { background: #e2e2e2; }
 .tool-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 48px; margin-top: 56px; }
 .tool-figure { margin: 0; font-size: clamp(56px, 7vw, 96px); font-weight: 500; letter-spacing: -0.05em; line-height: 1; }
 .tool-meta { margin: 12px 0 0; font-size: 13px; color: #9a9a9a; }

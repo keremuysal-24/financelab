@@ -25,6 +25,27 @@ def test_returns_bad_input_is_422_with_message():
     assert "not a number" in r.json()["detail"]
 
 
+
+def test_xirr_hand_checkable_as_strings():
+    # illustrative: 100 in, 100 more after a year, worth 231 after two: 10% a year
+    flows = [{"date": "2021-01-01", "amount": "-100"}, {"date": "2022-01-01", "amount": "-100"}, {"date": "2023-01-01", "amount": "231"}]
+    r = client.post("/api/returns/xirr", json={"flows": flows, "currency": "USD"})
+    assert r.status_code == 200
+    assert r.json()["xirr"] == {"value": "0.1", "display": "10.00%", "provenance": "CALCULATED", "missing_reason": None}
+
+
+def test_xirr_missing_keeps_reason():
+    flows = [{"date": "2021-01-01", "amount": "-100"}]
+    r = client.post("/api/returns/xirr", json={"flows": flows, "currency": "USD"})
+    assert r.json()["xirr"]["missing_reason"] == "need at least two dated cash flows"
+
+
+def test_xirr_bad_row_is_422_naming_the_row():
+    flows = [{"date": "2021-01-01", "amount": "-100"}, {"date": "soon", "amount": "121"}]
+    r = client.post("/api/returns/xirr", json={"flows": flows, "currency": "USD"})
+    assert r.status_code == 422
+    assert r.json()["detail"].startswith("Row 2:")
+
 DCF = {"fcffs": "110 121", "wacc": "10", "growth": "0", "net_debt": "200", "minority_interest": "0", "diluted_shares": "100", "currency": "EUR"}
 
 

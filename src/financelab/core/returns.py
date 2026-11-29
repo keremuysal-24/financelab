@@ -78,3 +78,50 @@ def period_return(series: dict[date, Decimal], end: date, years: int) -> Tagged[
     if simple.value is None or growth.value is None:
         return Tagged(None, Provenance.CALCULATED, missing_reason=simple.missing_reason or growth.missing_reason)
     return Tagged(PeriodReturn(start_d, end_d, simple.value, growth.value), Provenance.CALCULATED)
+
+
+XIRR_DAYS_PER_YEAR = Decimal(365)  # actual/365, as Excel's XIRR, so results match a spreadsheet
+XIRR_TOLERANCE = Decimal("1e-12")
+
+
+def xirr(flows: list[tuple[date, Money]]) -> Tagged[Decimal]:
+    """Money-weighted return: the yearly rate r with sum(CF / (1 + r) ** (days / 365)) = 0.
+
+    Sign convention: money put in is negative, money taken out is positive; the final value
+    counts as a positive flow on the last date. If the flows change sign more than once the
+    equation can have several roots, and this returns one of them.
+    """
+    if len(flows) < 2:
+        return Tagged(None, Provenance.CALCULATED, missing_reason="need at least two dated cash flows")
+    flows = sorted(flows, key=lambda f: f[0])
+    total = flows[0][1]
+    for _, cf in flows[1:]:
+        total = total + cf  # raises CurrencyMismatchError if currencies differ
+    amounts = [cf.amount for _, cf in flows]
+    if not (any(a < 0 for a in amounts) and any(a > 0 for a in amounts)):
+        return Tagged(None, Provenance.CALCULATED,
+                      missing_reason="need money put in (negative) and money taken out (positive)")
+    first = flows[0][0]
+    if flows[-1][0] == first:
+        return Tagged(None, Provenance.CALCULATED, missing_reason="all cash flows are on the same date")
+    years = [Decimal((d - first).days) / XIRR_DAYS_PER_YEAR for d, _ in flows]
+
+    def npv(r: Decimal) -> Decimal:
+        return sum((a / (1 + r) ** t for a, t in zip(amounts, years)), Decimal(0))
+
+    # Bisection: keep an interval [lo, hi] where NPV changes sign, and halve it until it is tiny.
+    lo, hi = Decimal("-0.9999"), Decimal(1)
+    f_lo = npv(lo)
+    while (f_lo > 0) == (npv(hi) > 0):  # widen upwards until the sign flips
+        hi *= 2
+        if hi > 10**6:
+            return Tagged(None, Provenance.CALCULATED, missing_reason="no rate makes the cash flows net to zero")
+    while hi - lo > XIRR_TOLERANCE:
+        mid = (lo + hi) / 2
+        f_mid = npv(mid)
+        if (f_mid > 0) == (f_lo > 0):
+            lo, f_lo = mid, f_mid
+        else:
+            hi = mid
+    # round to the precision bisection guarantees, so 10% comes out as 0.1 rather than 0.09999999999995
+    return Tagged(((lo + hi) / 2).quantize(Decimal("1e-10")), Provenance.CALCULATED)
