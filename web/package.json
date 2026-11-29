@@ -10,14 +10,11 @@
     "test": "node --test lib/"
   },
   "dependencies": {
-    "@react-three/fiber": "^9.8.2",
-    "@shadergradient/react": "^2.4.20",
     "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-markdown": "^10.1.0",
-    "remark-gfm": "^4.0.1",
-    "three": "0.186.1"
+    "remark-gfm": "^4.0.1"
   },
   "devDependencies": {
     "@types/node": "^20",

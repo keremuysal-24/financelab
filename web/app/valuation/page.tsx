@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import Explainer from "./Explainer";
 import { useState, type FormEvent } from "react";
 
 // Values arrive as strings from the API so they are never turned into floats.
@@ -121,9 +120,8 @@ export default function ValuationPage() {
         </>
       )}
 
-      <p className="sheet-foot"><Link href="/">← All sections</Link> · <Link href="/valuation/company">Value a listed company →</Link></p>
+      <p className="sheet-foot"><Link href="/tools">← All tools</Link> · <Link href="/valuation/company">Value a listed company →</Link> · <Link href="/guide#dcf">How this works: read the Guide →</Link></p>
     </main>
-    <Explainer />
     </>
   );
 }

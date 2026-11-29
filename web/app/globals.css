@@ -28,20 +28,17 @@ body {
 a { color: var(--link); text-decoration: none; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
 
-/* --- header: small spaced-capitals logo, top centre --- */
+/* --- header: a dark strip across the top, F mark + section links in the middle --- */
 .topbar {
-  position: fixed; top: 14px; left: 0; right: 0; z-index: 20;
-  /* 1fr auto 1fr keeps the logo on the exact centre whatever sits beside it */
-  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 32px;
-  padding: 0 24px; pointer-events: none;
+  position: fixed; top: 0; left: 0; right: 0; z-index: 20; height: 44px;
+  display: flex; justify-content: center; align-items: center; padding: 0 24px;
+  background: rgba(22, 22, 23, 0.85); backdrop-filter: saturate(180%) blur(20px); /* page shows through, blurred */
+  border-bottom: 1px solid #2a2a2a;
 }
-.topbar > * { pointer-events: auto; }
-/* same spaced capitals as the tagline; padding-left balances the trailing letter-spacing so it centres exactly */
-.nav-side { display: flex; gap: 32px; }
-.nav-left { justify-self: end; }
-.nav-link { color: #8f8a80; }
-.nav-link:hover, .nav-link[aria-current="page"] { color: #e6e0d3; }
-.logo { font-size: 13px; font-weight: 500; letter-spacing: 0.28em; padding-left: 0.28em; text-transform: uppercase; color: #e6e0d3; }
+.topbar-links { display: flex; align-items: center; gap: clamp(20px, 3vw, 44px); min-width: 0; }
+.topbar-links .topbar-logo { font-size: 15px; font-weight: 600; color: #f5f5f7; }
+.topbar-links a { font-size: 13px; color: #c7c7cc; white-space: nowrap; transition: color 150ms ease; }
+.topbar-links a:hover, .topbar-links a[aria-current="page"] { color: #ffffff; }
 
 .button {
   display: inline-block; font: inherit; font-weight: 500; font-size: 15px;
@@ -59,29 +56,66 @@ a { color: var(--link); text-decoration: none; }
 .eyebrow { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
 .stack { display: grid; gap: 28px; }
 
-/* --- home: script wordmark alone in the middle --- */
+/* --- home: background only --- */
 .stage {
   position: relative; min-height: 100vh; min-height: 100svh; overflow: hidden;
   display: grid; place-items: center;
+  background: #ffffff; /* home is white; the rest of the site keeps the black canvas */
+  grid-template-columns: minmax(0, 1fr); /* one screen-wide column; otherwise it grows to the box row's full width */
 }
-/* animated gradient sits behind everything on the home page */
-.stage-bg { position: absolute; inset: 0; z-index: 0; }
-/* the wordmark alone sits in the flow, so it lands on the exact centre of the screen */
-.centre { position: relative; text-align: center; padding: 0 24px; }
-.wordmark-xl {
-  margin: 0; font-family: var(--font-script); font-weight: 400;
-  font-size: clamp(104px, 17vw, 260px); line-height: 1; letter-spacing: -0.01em;
-  color: #ffffff; -webkit-text-stroke: 0.035em currentColor; /* inkblot strokes run thicker than the font */
-  filter: url(#ink); padding: 0.08em 0.12em; /* room for the bleed */
-}
-.centre-below { position: absolute; top: 100%; left: 0; right: 0; display: grid; justify-items: center; gap: 28px; }
-.tagline { margin: 6px 0 0; font-size: 13px; font-weight: 500; letter-spacing: 0.28em; text-transform: uppercase; color: #e6e0d3; }
+/* hidden from sight, still read by screen readers */
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* film grain over gradient and wordmark, as in the reference */
-.stage::after {
-  content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: 0.22; mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1.4 -0.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+/* --- home: hero above the box row, sized after eugenewan.art --- */
+.home { position: relative; z-index: 2; width: 100%; }
+.hero { display: flex; flex-direction: column; align-items: flex-start; padding: 0 clamp(20px, 2.8vw, 40px); } /* left-aligned, as on eugenewan.art */
+/* justified grey text under the wordmark, sized after eugenewan.art's hero paragraph */
+.hero-about { max-width: 380px; margin: 4px 0 0; font-size: 14px; font-weight: 500; line-height: 1.25; letter-spacing: -0.01em; text-align: justify; color: rgba(0, 0, 0, 0.5); }
+/* Notes and Blog, top right of the homepage */
+.home-links {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 3; height: 40px;
+  display: flex; justify-content: flex-end; align-items: center; gap: 24px;
+  padding: 0 clamp(20px, 2.8vw, 40px);
 }
+.home-links a { font-size: 14px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; color: #000000; text-decoration: none; }
+.home-links a:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+.home-links a:focus-visible { outline: 2px solid #000000; outline-offset: 3px; }
+/* bold tight grotesque, after the "NEW ARCHIVE" print reference */
+.wordmark {
+  font-family: var(--font-display), "Helvetica Neue", Helvetica, Arial, sans-serif; font-weight: 700;
+  font-size: clamp(48px, 5vw, 72px); line-height: 0.95; letter-spacing: -0.035em; color: #000000; margin: 0;
+}
+
+/* --- home: box row; layout and motion after eugenewan.art --- */
+.ticker { position: relative; width: 100%; overflow: hidden; padding: 60px 20px 0; }
+.ticker ul { display: flex; align-items: flex-start; gap: clamp(80px, 12.5vw, 180px); margin: 0; padding: 0; list-style: none; will-change: transform; }
+.box { --size: clamp(200px, 18.4vw, 265px); --spring: cubic-bezier(0.3, 1.25, 0.5, 1); display: grid; gap: 24px; width: var(--size); color: #000000; text-decoration: none; }
+.box-sleeve { position: relative; aspect-ratio: 1; transition: transform 1s var(--spring); }
+.box-cover {
+  position: absolute; inset: 0; border-radius: 8px; display: grid; place-items: center;
+  background: var(--bg); color: var(--fg); font-size: calc(var(--size) * 0.12); font-weight: 600; letter-spacing: -0.04em;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+}
+/* shrink-wrap over every cover: one transparent texture (highlights white, creases black) made from a photo of plastic */
+.box-cover::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: url("/covers/shrink-wrap.webp") center / cover; opacity: 0.7;
+}
+/* mirror / flip the same texture on some boxes so neighbours don't look stamped */
+.ticker li:nth-child(2n) .box-cover::after { transform: scaleX(-1); }
+.ticker li:nth-child(3n) .box-cover::after { transform: scaleY(-1); }
+.ticker li:nth-child(6n) .box-cover::after { transform: scale(-1, -1); }
+.box:hover .box-sleeve, .box:focus-visible .box-sleeve { transform: rotate(-3deg) scale(1.03); }
+.box:focus-visible { outline: none; }
+.box:focus-visible .box-cover { outline: 2px solid var(--ink); outline-offset: 4px; }
+.box-text { display: grid; gap: 6px; opacity: 0; transition: opacity 0.9s ease; }
+.box-text strong { font-size: 20px; font-weight: 500; letter-spacing: -0.04em; }
+.box-text span { color: rgba(0, 0, 0, 0.5); font-size: 15px; letter-spacing: -0.02em; }
+.box:hover .box-text, .box:focus-visible .box-text { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .box-sleeve, .box-text { transition: none; }
+}
+
 /* --- tools: coloured paper cards in a grid --- */
 .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin-top: 40px; }
 .card {
@@ -171,11 +205,6 @@ a { color: var(--link); text-decoration: none; }
 .explainer .cite { text-decoration: none; font-size: 0.75em; padding-left: 1px; }
 .explainer .refs li:target { background: rgba(0, 0, 0, 0.08); } /* highlight the source a [n] link jumped to */
 
-/* the gradient fades in once it has compiled; the content never waits for it */
-@media (prefers-reduced-motion: no-preference) {
-  .stage-bg > * { animation: fade 1200ms ease-out both; }
-}
-@keyframes fade { from { opacity: 0; } }
 
 /* --- forms (returns page) --- */
 .form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 20px; align-items: end; }
@@ -193,6 +222,14 @@ a { color: var(--link); text-decoration: none; }
 .meta { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
 .missing { margin: 0; color: var(--muted); }
 .error { margin: 0; color: var(--error); }
+
+/* --- notes: same layout, light tokens (amber and mint are darkened to stay readable on white) --- */
+.light {
+  --canvas: #ffffff; --surface: #f5f5f5; --raised: #eeeeee; --line: #e0e0e0;
+  --ink: #1d1b16; --muted: #6b665c; --figure: #a35f00; --link: #4a463f;
+  min-height: 100vh; background: var(--canvas); color: var(--ink); color-scheme: light;
+}
+.light .status-confident { color: #1d7a52; }
 
 /* --- notes and blog --- */
 .entry-group { margin-top: 40px; }
@@ -216,19 +253,136 @@ a { color: var(--link); text-decoration: none; }
 .prose table { border-collapse: collapse; }
 .prose th, .prose td { border: 1px solid var(--line); padding: 6px 12px; text-align: left; }
 
+/* --- blog front page: lead story, category columns, latest list, side boxes --- */
+.news {
+  max-width: 1440px; margin: 0 auto; padding: 96px 32px 96px;
+  display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr) minmax(0, 0.95fr); gap: 32px; align-items: start;
+}
+.news a { color: var(--ink); }
+.news a:hover { text-decoration: underline; text-underline-offset: 0.15em; }
+.news-head { margin: 0 0 14px; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
+.news-meta { margin: 6px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
+.news-meta .status { color: var(--figure); }
+/* picture slot: an uploaded image, or a tile in the category colour */
+.art-img, .art-tile { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; }
+.art-tile {
+  display: grid; place-items: center; background: var(--bg); color: var(--fg);
+  font-family: var(--font-script); font-size: clamp(28px, 4vw, 56px);
+}
+.lead { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; padding-bottom: 32px; border-bottom: 1px solid var(--line); }
+.lead-title { margin: 0; font-size: clamp(28px, 3.2vw, 44px); line-height: 1.1; letter-spacing: -0.02em; font-weight: 800; }
+.lead-summary { margin: 14px 0 0; color: var(--muted); font-size: 17px; }
+.lead-related { margin: 18px 0 0; padding-left: 1.1em; display: grid; gap: 10px; font-size: 17px; }
+.news-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 28px; }
+.news-col { padding: 0 20px; border-left: 1px solid var(--line); }
+.news-col:first-child { padding-left: 0; border-left: 0; }
+.news-col:last-child { padding-right: 0; }
+.news-card { display: grid; gap: 12px; }
+.news-card-title { font-size: 19px; font-weight: 600; line-height: 1.3; }
+.news-more { list-style: none; margin: 16px 0 0; padding: 0; display: grid; }
+.news-more li { padding: 10px 0; border-top: 1px solid var(--line); font-size: 15px; line-height: 1.35; }
+.news-latest { padding-left: 24px; border-left: 1px solid var(--line); }
+.news-latest ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 22px; }
+.news-latest li a { font-size: 18px; font-weight: 500; line-height: 1.35; }
+.news-side { display: grid; gap: 24px; }
+.news-box { border: 1px solid var(--line); border-radius: 12px; padding: 20px; background: var(--surface); }
+.news-box .meta { margin: 0; }
+.news-topics { list-style: none; margin: 0; padding: 0; display: grid; }
+.news-topics li { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.news-topics a { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; }
+.topic-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--bg); }
+
+/* --- tool page: full-screen photo, then a white editorial page (after eugenewan.art project pages) --- */
+.tool-page { background: #ffffff; color: #111111; }
+.tool-hero { position: relative; height: 100svh; min-height: 520px; overflow: hidden; color: #ffffff; isolation: isolate; }
+.tool-hero-img { object-fit: cover; z-index: -2; }
+/* bottom fade keeps the white title readable on a mid-grey photo */
+.tool-hero::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(to top, rgba(0, 0, 0, 0.55), rgba(0, 0, 0, 0) 45%); }
+.tool-hero h1 { position: absolute; left: 44px; bottom: 112px; margin: 0; font-size: clamp(72px, 10vw, 150px); font-weight: 500; letter-spacing: -0.05em; line-height: 1; }
+.tool-hero-kind, .tool-hero-tag { position: absolute; bottom: 44px; margin: 0; font-size: 22px; }
+.tool-hero-kind { left: 44px; }
+.tool-hero-tag { right: 44px; }
+
+/* corner links: plain black text, as on the home page; reads on the light-grey top of the photo */
+.tool-hero .home-links { top: 16px; }
+.home-links .home-mark { margin-right: auto; font-family: var(--font-display); font-size: 26px; letter-spacing: -0.04em; text-transform: none; }
+.tool-body { max-width: 1560px; margin: 0 auto; padding: 120px 11% 96px; display: grid; gap: 96px; }
+.tool-label { margin: 0 0 14px; color: #9a9a9a; font-size: 14px; text-transform: uppercase; }
+.tool-intro { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr) minmax(0, 1fr); gap: 48px; }
+.tool-summary { margin: 0; max-width: 62ch; font-size: 16px; line-height: 1.45; text-align: justify; }
+.tool-list { margin: 0; font-size: 14px; line-height: 2.1; text-transform: uppercase; color: #333333; }
+
+.tool-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 20px 32px; }
+.tool-field { display: grid; gap: 6px; font-size: 13px; color: #9a9a9a; }
+.tool-field input { width: 150px; font: inherit; font-size: 18px; color: #111111; background: transparent; border: 0; border-bottom: 1px solid #111111; border-radius: 0; padding: 6px 0; }
+.tool-field input:focus { outline: none; border-bottom-width: 2px; }
+.tool-field input::placeholder { color: #c4c4c4; }
+.tool-button { font: inherit; font-size: 15px; padding: 10px 22px; border: 0; border-radius: 999px; background: #111111; color: #ffffff; cursor: pointer; }
+.tool-button:hover { background: #333333; }
+.tool-button:disabled { opacity: 0.6; cursor: wait; }
+.tool-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 48px; margin-top: 56px; }
+.tool-figure { margin: 0; font-size: clamp(56px, 7vw, 96px); font-weight: 500; letter-spacing: -0.05em; line-height: 1; }
+.tool-meta { margin: 12px 0 0; font-size: 13px; color: #9a9a9a; }
+.tool-missing { margin: 0; font-size: 16px; }
+.tool-error { margin: 20px 0 0; color: #b3261e; }
+
+/* the shared explainer, quietened to match the white page */
+.tool-page .explainer { display: grid; gap: 48px; margin: 0; }
+.tool-page .explainer h2 { font-size: 14px; font-weight: 400; letter-spacing: 0; text-transform: uppercase; color: #9a9a9a; }
+.tool-page .explainer h3 { font-family: inherit; font-weight: 500; color: #111111; }
+.tool-page .explainer section { border-top: 1px solid #e4e4e4; }
+.tool-page .explainer .note, .tool-page .explainer .refs li { font-family: inherit; color: #555555; }
+/* guide page: the tool explainers as chapters on one white page */
+.guide .tool-intro { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.guide-title { margin: 0 0 20px; font-size: clamp(40px, 5vw, 64px); font-weight: 500; letter-spacing: -0.04em; line-height: 1; }
+.guide-toc { margin: 0; padding-left: 1.2em; display: grid; gap: 10px; font-size: 15px; }
+.guide-toc a, .guide-chapter-head a { color: #111111; text-decoration: underline; text-underline-offset: 0.2em; }
+.guide .explainer { scroll-margin-top: 64px; } /* chapter links land below the fixed top bar */
+.guide .explainer [id] { scroll-margin-top: 64px; }
+.guide-chapter-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; border-top: 1px solid #111111; padding-top: 20px; }
+.tool-page.guide .explainer h2 { margin: 0; font-size: clamp(28px, 3.2vw, 40px); font-weight: 500; letter-spacing: -0.03em; text-transform: none; color: #111111; }
+.guide-chapter-head a { font-size: 14px; }
+.tool-foot { margin: 0; font-size: 14px; }
+.tool-foot a { color: #111111; }
+.tool-foot a:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+@media (max-width: 1000px) {
+  .tool-body { padding: 72px 20px 64px; gap: 64px; }
+  .tool-intro { grid-template-columns: 1fr 1fr; }
+  .tool-intro > :first-child { grid-column: 1 / -1; }
+  .tool-hero h1 { left: 20px; bottom: 84px; }
+  .tool-hero-kind { left: 20px; bottom: 28px; font-size: 17px; }
+  .tool-hero-tag { right: 20px; bottom: 28px; font-size: 17px; }
+}
+
+/* --- home box -> tool page, measured on eugenewan.art: the whole page (photo and title together) slides up ~200px
+   and fades in over a still home page; fast start, long settle (~1.4s) --- */
+/* home stays visible underneath; held via root because cacheComponents keeps home mounted (hidden), so it never "exits" */
+html:active-view-transition-type(open-tool)::view-transition-old(root) { animation: none; }
+/* the new page's own root layer is the black canvas + top bar; by default it fades in within 0.25s and blacks out the
+   home page, so the photo would blend into black. Keep it back until the hero is nearly opaque. */
+html:active-view-transition-type(open-tool)::view-transition-new(root) { animation: tool-root-in 300ms ease 1100ms both; }
+@keyframes tool-root-in { from { opacity: 0; } }
+::view-transition-new(.tool-in) { animation: tool-enter 1400ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes tool-enter { from { opacity: 0.4; transform: translateY(200px); } }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(*), ::view-transition-new(*), ::view-transition-group(*) { animation-duration: 0s !important; animation-delay: 0s !important; }
+}
+
 /* --- small screens --- */
 @media (max-width: 1000px) {
-  /* wordmark fills the first screen */
-  .stage { display: block; place-items: normal; padding: 0 16px 64px; } /* reset: Chrome applies justify-items to block layout too */
-  .centre { min-height: 100svh; display: grid; place-content: center; }
-  .centre-below { position: static; margin-top: 8px; }
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .news { grid-template-columns: minmax(0, 1fr); padding: 80px 16px 64px; }
+  .topbar { justify-content: flex-start; }
+  .topbar-links { overflow-x: auto; scrollbar-width: none; padding-right: 16px; }
+  .news-latest { padding-left: 0; border-left: 0; }
   .form { grid-template-columns: 1fr 1fr; }
   .panel { padding: 20px; }
   .sheet { margin: 56px 12px 24px; padding: 24px 18px 20px; }
 }
 @media (max-width: 520px) {
-  .wordmark-xl { filter: url(#ink-sm); }
-  .topbar { padding: 0 16px; }
+  .topbar { padding: 0 0 0 16px; }
   .cards { grid-template-columns: minmax(0, 1fr); }
+  .lead, .news-cols { grid-template-columns: minmax(0, 1fr); }
+  .news-col { padding: 24px 0 0; border-left: 0; }
 }
+

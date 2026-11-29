@@ -7,7 +7,9 @@ import { getPosts } from "@/lib/content";
 export const instant = false;
 
 export function generateStaticParams() {
-  return getPosts().map((p) => ({ slug: p.slug }));
+  const params = getPosts().map((p) => ({ slug: p.slug }));
+  // The build needs at least one entry; with no posts yet, this one just renders the 404 page.
+  return params.length ? params : [{ slug: "none" }];
 }
 
 export default async function PostPage({ params }: PageProps<"/blog/[slug]">) {
@@ -19,7 +21,7 @@ export default async function PostPage({ params }: PageProps<"/blog/[slug]">) {
       <p className="meta"><Link href="/blog">← Blog</Link></p>
       <header className="page-header">
         <h1>{post.title}</h1>
-        <p className="meta">{post.date}</p>
+        <p className="meta">{post.category} · {post.date}</p>
       </header>
       <Prose>{post.body}</Prose>
     </main>

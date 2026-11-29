@@ -1,18 +1,19 @@
 import Link from "next/link";
 
-// "What is this?" section for the company valuation page: where each input comes from, and what can mislead.
+// Guide chapter: valuing a listed company. Where each input comes from, and what can mislead.
 
-export default function Explainer() {
+export default function CompanyValuation() {
   return (
-    <article className="sheet tone-valuation explainer" aria-labelledby="explainer-title">
-      <header className="sheet-head">
-        <h2 id="explainer-title">What is this?</h2>
+    <article className="explainer" id="company-valuation" aria-labelledby="company-valuation-title">
+      <header className="guide-chapter-head">
+        <h2 id="company-valuation-title">Valuing a listed company</h2>
+        <Link href="/valuation/company">Open the company valuation →</Link>
       </header>
 
       <section>
         <h3>What it does</h3>
         <p>
-          The same discounted cash flow as the <Link href="/valuation">manual DCF page</Link>, but the inputs are filled from
+          The same <a href="#dcf">discounted cash flow as above</a>, but the inputs are filled from
           real filings. Fetching a ticker loads the company&apos;s annual 10-K figures from <b>SEC EDGAR</b>, its latest
           closing price and five years of weekly prices from <b>Yahoo Finance</b>, and the 10-year yield from the{" "}
           <b>US Treasury</b>. From those it rebuilds past free cash flow, averages the last three years into forecast

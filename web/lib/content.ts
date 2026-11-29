@@ -11,7 +11,20 @@ export const NOTE_STATUSES = ["learning", "revised", "confident"] as const;
 export type NoteStatus = (typeof NOTE_STATUSES)[number];
 
 export type Note = { course: string; slug: string; title: string; date: string; status: NoteStatus; body: string };
-export type Post = { slug: string; title: string; date: string; summary: string; body: string };
+
+// Each category reuses a section colour (tone-<tone> in globals.css) for its picture tiles.
+export const BLOG_CATEGORIES = [
+  { name: "Markets", tone: "portfolio" },
+  { name: "Macro", tone: "macro" },
+  { name: "Valuation", tone: "valuation" },
+] as const;
+export type BlogCategory = (typeof BLOG_CATEGORIES)[number]["name"];
+
+// image is optional: a path under web/public, e.g. /blog/yield-curve.png
+// placeholder: yes marks filler articles, so the page labels them
+export type Post = {
+  slug: string; title: string; date: string; summary: string; category: BlogCategory; image?: string; placeholder: boolean; body: string;
+};
 
 // shortcut: only flat `key: value` lines, no YAML lists or nesting; switch to a YAML parser if notes need them.
 export function parseFrontmatter(text: string): { data: Record<string, string>; body: string } {
@@ -66,8 +79,12 @@ export function getPosts(): Post[] {
     .map((f) => {
       const file = path.join("blog", f);
       const { data, body } = parseFrontmatter(fs.readFileSync(path.join(ROOT, file), "utf8"));
+      const category = need(data, "category", file);
+      if (!BLOG_CATEGORIES.some((c) => c.name === category)) {
+        throw new Error(`${file}: category must be one of ${BLOG_CATEGORIES.map((c) => c.name).join(", ")}, got "${category}"`);
+      }
       return {
-        slug: f.slice(0, -3), body,
+        slug: f.slice(0, -3), body, category: category as BlogCategory, image: data.image || undefined, placeholder: data.placeholder === "yes",
         title: need(data, "title", file), date: need(data, "date", file), summary: need(data, "summary", file),
       };
     })

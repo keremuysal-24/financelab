@@ -1,4 +1,6 @@
-// "What is this?" section for the Valuation page. Article DOIs were checked on Crossref;
+import Link from "next/link";
+
+// Guide chapter: discounted cash flow. Article DOIs were checked on Crossref;
 // the books link to their Open Library ISBN record (checked: title, edition, publisher, year).
 
 const REFS = [
@@ -32,16 +34,17 @@ const REFS = [
 function Cite({ n }: { n: number }) {
   return (
     <sup>
-      <a href={`#ref-${n}`} className="cite">[{n}]</a>
+      <a href={`#dcf-ref-${n}`} className="cite">[{n}]</a>
     </sup>
   );
 }
 
-export default function Explainer() {
+export default function Dcf() {
   return (
-    <article className="sheet tone-valuation explainer" aria-labelledby="explainer-title">
-      <header className="sheet-head">
-        <h2 id="explainer-title">What is this?</h2>
+    <article className="explainer" id="dcf" aria-labelledby="dcf-title">
+      <header className="guide-chapter-head">
+        <h2 id="dcf-title">Discounted cash flow (DCF)</h2>
+        <Link href="/valuation">Open the manual DCF →</Link>
       </header>
 
       <section>
@@ -142,7 +145,7 @@ export default function Explainer() {
         <h3>Sources</h3>
         <ol className="refs">
           {REFS.map((r) => (
-            <li key={r.id} id={`ref-${r.id}`}>
+            <li key={r.id} id={`dcf-ref-${r.id}`}>
               {r.text}{" "}
               <a href={r.href} target="_blank" rel="noreferrer">{r.href.includes("doi.org") ? "DOI" : "Open Library"} ↗</a>
             </li>

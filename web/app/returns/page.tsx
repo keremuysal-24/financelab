@@ -1,12 +1,15 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
-import Explainer from "./Explainer";
-import { useState, type FormEvent } from "react";
+import { SECTIONS } from "@/lib/sections";
+import { useState, ViewTransition, type FormEvent } from "react";
 
 // Values arrive as strings from the API so they are never turned into floats.
 type Tagged = { value: string | null; display: string | null; provenance: string; missing_reason: string | null };
 type Result = { simple_return: Tagged; cagr: Tagged };
+
+const HERO = SECTIONS.find((s) => s.slug === "returns")!.hero!;
 
 const FIELDS = [
   { name: "start", label: "Start value", placeholder: "e.g. 100" },
@@ -46,49 +49,83 @@ export default function ReturnsPage() {
   }
 
   return (
-    <>
-    <main className="sheet tone-returns">
-      <header className="sheet-head">
-        <h1>(1) Returns</h1>
-      </header>
-      <form className="panel form" onSubmit={onSubmit}>
-        {FIELDS.map((f) => (
-          <label key={f.name} className="field">
-            {f.label}
-            <input name={f.name} placeholder={f.placeholder} defaultValue={f.defaultValue} maxLength={f.maxLength} inputMode={f.name === "currency" ? "text" : "decimal"} autoComplete="off" required />
-          </label>
-        ))}
-        <div className="form-actions">
-          <button className="button" disabled={busy}>{busy ? "Calculating…" : "Calculate"}</button>
+    // slides up and fades in over the home page when opened from a home box (CSS: .tool-in in globals.css)
+    <ViewTransition enter={{ "open-tool": "tool-in", default: "none" }} default="none">
+    <div className="tool-page">
+    {/* full-screen cover, after eugenewan.art project pages */}
+    <header className="tool-hero">
+      {/* Photo: Will Chen on Pexels (pexels.com/photo/33414459), free under the Pexels licence */}
+      <Image src={HERO} alt="" fill priority sizes="100vw" className="tool-hero-img" />
+      {/* same corner links as the home page; the top bar is hidden on hero pages */}
+      <nav className="home-links" aria-label="More">
+        <Link href="/" className="home-mark" aria-label="Finlab home">F.</Link>
+        <Link href="/guide">Guide</Link>
+        <Link href="/notes">IBEB</Link>
+        <Link href="/blog">Blog</Link>
+      </nav>
+      <h1>returns</h1>
+      <p className="tool-hero-kind">Performance measurement</p>
+      <p className="tool-hero-tag">2026</p>
+    </header>
+
+    <main className="tool-body">
+      <section className="tool-intro">
+        <div>
+          <p className="tool-label">What it answers:</p>
+          <p className="tool-summary">
+            How much did an investment grow in total, and at what steady yearly rate would it have grown to get
+            there? The simple return gives the total change; CAGR turns it into one rate per year, so holdings of
+            different lengths can be compared.
+          </p>
         </div>
-      </form>
+        <div>
+          <p className="tool-label">Inputs:</p>
+          <p className="tool-list">Start value<br />End value<br />Years held<br />Currency</p>
+        </div>
+        <div>
+          <p className="tool-label">Output:</p>
+          <p className="tool-list">Simple return<br />CAGR</p>
+        </div>
+      </section>
 
-      {error && <p className="error" role="alert">{error}</p>}
+      <section className="tool-calc" aria-labelledby="calc-title">
+        <p className="tool-label" id="calc-title">Calculate:</p>
+        <form className="tool-form" onSubmit={onSubmit}>
+          {FIELDS.map((f) => (
+            <label key={f.name} className="tool-field">
+              {f.label}
+              <input name={f.name} placeholder={f.placeholder} defaultValue={f.defaultValue} maxLength={f.maxLength} inputMode={f.name === "currency" ? "text" : "decimal"} autoComplete="off" required />
+            </label>
+          ))}
+          <button className="tool-button" disabled={busy}>{busy ? "Calculating…" : "Calculate"}</button>
+        </form>
 
-      {result && (
-        <section className="results" aria-live="polite">
-          <Figure label="Simple return" formula="(V_end − V_start) / V_start" t={result.simple_return} />
-          <Figure label="CAGR" formula="(V_end / V_start)^(1/n) − 1" t={result.cagr} />
-        </section>
-      )}
+        {error && <p className="tool-error" role="alert">{error}</p>}
 
-      <p className="sheet-foot"><Link href="/">← All sections</Link></p>
+        {result && (
+          <div className="tool-results" aria-live="polite">
+            <Figure label="Simple return" formula="(V_end − V_start) / V_start" t={result.simple_return} />
+            <Figure label="CAGR" formula="(V_end / V_start)^(1/n) − 1" t={result.cagr} />
+          </div>
+        )}
+      </section>
+      <p className="tool-foot"><Link href="/guide#returns">How this works: read the Guide →</Link> · <Link href="/tools">All tools</Link></p>
     </main>
-    <Explainer />
-    </>
+    </div>
+    </ViewTransition>
   );
 }
 
 function Figure({ label, formula, t }: { label: string; formula: string; t: Tagged }) {
   return (
-    <div className="panel">
-      <p className="eyebrow">{label}</p>
+    <div>
+      <p className="tool-label">{label}</p>
       {t.display === null ? (
-        <p className="missing">Not available: {t.missing_reason}</p>
+        <p className="tool-missing">Not available: {t.missing_reason}</p>
       ) : (
-        <p className="figure">{t.display}</p>
+        <p className="tool-figure">{t.display}</p>
       )}
-      <p className="meta">{formula} · {t.provenance.toLowerCase()} · rounded for display</p>
+      <p className="tool-meta">{formula} · {t.provenance.toLowerCase()} · rounded for display</p>
     </div>
   );
 }

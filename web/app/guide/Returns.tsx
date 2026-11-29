@@ -1,4 +1,6 @@
-// "What is this?" section for the Returns page. Every source below was checked on Google Scholar;
+import Link from "next/link";
+
+// Guide chapter: Returns (simple return and CAGR). Every source below was checked on Google Scholar;
 // articles link to their DOI, books to the publisher or Google Books record (not a Scholar search:
 // Scholar lists a 1998 review of Campbell, Lo & MacKinlay before the 1997 book itself).
 
@@ -33,16 +35,17 @@ const REFS = [
 function Cite({ n }: { n: number }) {
   return (
     <sup>
-      <a href={`#ref-${n}`} className="cite">[{n}]</a>
+      <a href={`#returns-ref-${n}`} className="cite">[{n}]</a>
     </sup>
   );
 }
 
-export default function Explainer() {
+export default function Returns() {
   return (
-    <article className="sheet tone-returns explainer" aria-labelledby="explainer-title">
-      <header className="sheet-head">
-        <h2 id="explainer-title">What is this?</h2>
+    <article className="explainer" id="returns" aria-labelledby="returns-title">
+      <header className="guide-chapter-head">
+        <h2 id="returns-title">Returns: simple return and CAGR</h2>
+        <Link href="/returns">Open the Returns tool →</Link>
       </header>
 
       <section>
@@ -127,7 +130,7 @@ export default function Explainer() {
         <h3>Sources</h3>
         <ol className="refs">
           {REFS.map((r) => (
-            <li key={r.id} id={`ref-${r.id}`}>
+            <li key={r.id} id={`returns-ref-${r.id}`}>
               {r.text}{" "}
               <a href={r.href} target="_blank" rel="noreferrer">{r.href.includes("doi.org") ? "DOI" : r.href.includes("princeton") ? "Publisher" : "Google Books"} ↗</a>
             </li>
