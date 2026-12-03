@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from financelab.core.returns import cagr, simple_return, xirr
+from financelab.core.returns import cagr, real_return, simple_return, xirr
 from financelab.core.values import Money, Tagged, parse_decimal
 
 
@@ -43,3 +43,17 @@ def compute_xirr(rows: list[tuple[str, str]], currency: str) -> Tagged[Decimal]:
             raise ValueError(f"Row {n}: {amount_text!r} is not a number (use digits and '.', no commas)")
         flows.append((d, Money(amount, currency)))  # raises ValueError on a bad currency code
     return xirr(flows)
+
+
+def compute_real_return(nominal_pct: str, inflation_pct: str) -> Tagged[Decimal]:
+    """Both typed as percentages over the same period ("10.25" = 10.25%).
+
+    Raises ValueError with a user-readable message if an input can't be parsed.
+    """
+    rates = []
+    for label, text in [("Nominal return", nominal_pct), ("Inflation", inflation_pct)]:
+        value = parse_decimal(text)
+        if value is None:
+            raise ValueError(f"{label}: {text!r} is not a number (use digits and '.', no commas)")
+        rates.append(value / 100)
+    return real_return(*rates)

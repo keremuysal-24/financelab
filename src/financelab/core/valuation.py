@@ -3,6 +3,7 @@
 Rates are Decimal fractions (0.25 = 25%). Money values must share one currency.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -77,13 +78,15 @@ def dcf(
     diluted_shares: Decimal,
     mid_year: bool = False,
     elapsed_years: Decimal = Decimal(0),
+    associates: Money | None = None,
 ) -> Tagged[DCFResult]:
-    """FCFF DCF: EV = Σ FCFF_t / (1 + WACC)^t + TV_N / (1 + WACC)^N; equity = EV - net debt - minorities.
+    """FCFF DCF: EV = Σ FCFF_t / (1 + WACC)^t + TV_N / (1 + WACC)^N; equity = EV - net debt - minorities + associates.
 
     mid_year discounts year t at t - 0.5 (cash arrives through the year); TV stays at N.
     If FCFF is after IFRS 16 (lease payments excluded), include lease liabilities in net_debt.
     elapsed_years: time already passed since the start of year 1 (valuing today, not at the last year-end);
     every cash flow and the TV are discounted that much less. Past 1, year 1's exponent is negative.
+    associates: equity-method investments; their profit sits below EBIT, so FCFF leaves them out and they're added back.
     """
     if not forecast_fcff:
         return _missing("no forecast years given")
@@ -108,6 +111,8 @@ def dcf(
     if ev.amount <= 0:
         return _missing("enterprise value is not positive; check the forecast")
     equity = ev - net_debt - minority_interest
+    if associates is not None:
+        equity = equity + associates
     per_share = Money(equity.amount / diluted_shares, equity.currency)
     return Tagged(
         DCFResult(pv_fcffs, tv.value, pv_tv, ev, equity, per_share, pv_tv.amount / ev.amount),
@@ -128,6 +133,7 @@ def sensitivity(
     diluted_shares: Decimal,
     mid_year: bool = False,
     elapsed_years: Decimal = Decimal(0),
+    associates: Money | None = None,
 ) -> list[list[Tagged[Money]]]:
     """Value per share re-run over WACC (rows) x terminal growth (columns); impossible cells keep dcf's reason."""
     grid = []
@@ -135,7 +141,7 @@ def sensitivity(
         row = []
         for dg in GROWTH_STEPS:
             r = dcf(forecast_fcff, discount_rate + dw, terminal_growth + dg, net_debt, minority_interest,
-                    diluted_shares, mid_year, elapsed_years)
+                    diluted_shares, mid_year, elapsed_years, associates)
             row.append(Tagged(r.value.value_per_share, Provenance.CALCULATED) if r.value else r)
         grid.append(row)
     return grid
@@ -156,3 +162,82 @@ def value_range(grid: list[list[Tagged[Money]]]) -> Tagged[ValueRange]:
         return _missing("no valid values in the inner sensitivity grid")
     return Tagged(ValueRange(min(values, key=lambda m: m.amount), max(values, key=lambda m: m.amount),
                              len(cells) - len(values)), Provenance.CALCULATED)
+
+
+# --- EV-to-equity bridge ---
+
+
+@dataclass(frozen=True)
+class BridgeLine:
+    label: str
+    amount: Tagged[Money]  # signed effect on equity: claims (debt, minorities) negative, cash and associates positive
+
+
+def claim(label: str, t: Tagged[Money]) -> BridgeLine:
+    """A claim on the business ahead of shareholders (debt, lease, minority): subtracted from EV."""
+    if t.value is None:
+        return BridgeLine(label, t)
+    return BridgeLine(label, Tagged(Money(-t.value.amount, t.value.currency), t.provenance, t.source))
+
+
+@dataclass(frozen=True)
+class EquityBridge:
+    enterprise_value: Money
+    lines: list[BridgeLine]
+    equity_value: Money
+    value_per_share: Money
+    reconciles: bool  # the lines land exactly on the DCF's own equity value
+
+
+def equity_bridge(enterprise_value: Money, lines: list[BridgeLine], diluted_shares: Decimal,
+                  dcf_equity: Money) -> Tagged[EquityBridge]:
+    """Walk from EV to equity value line by line: equity = EV + Σ lines; per share = equity / diluted shares.
+
+    dcf_equity is the equity value dcf() computed; reconciles checks the itemised lines add up to it.
+    """
+    for line in lines:
+        if line.amount.value is None:
+            return _missing(f"{line.label}: {line.amount.missing_reason}")
+    if diluted_shares <= 0:
+        return _missing("diluted share count must be positive")
+    equity = sum((line.amount.value for line in lines), enterprise_value)  # Money + Money checks currencies
+    per_share = Money(equity.amount / diluted_shares, equity.currency)
+    return Tagged(EquityBridge(enterprise_value, lines, equity, per_share, equity == dcf_equity),
+                  Provenance.CALCULATED)
+
+
+# --- reverse DCF ---
+
+SOLVE_TOLERANCE = Decimal("0.000001")  # stop once the bracket is narrower than 0.0001 percentage points
+
+
+def implied(value_at: Callable[[Decimal], Tagged[DCFResult]], price: Money, lo: Decimal, hi: Decimal) -> Tagged[Decimal]:
+    """Reverse DCF: the input x in [lo, hi] at which the DCF value per share equals the price.
+
+    value_at(x) re-runs the DCF with one input set to x (e.g. WACC, or starting growth), everything else fixed.
+    Bisection: keep the half of the bracket where value - price changes sign. It needs the two ends to
+    straddle the price; if they don't, no answer is forced.
+    """
+    def gap(x: Decimal) -> Tagged[Decimal]:
+        r = value_at(x)
+        if r.value is None:
+            return r
+        return Tagged((r.value.value_per_share - price).amount, Provenance.CALCULATED)  # Money - checks currency
+
+    a, b = gap(lo), gap(hi)
+    for end in (a, b):
+        if end.value is None:
+            return _missing(f"no DCF value at the end of the search range: {end.missing_reason}")
+    if (a.value > 0) == (b.value > 0) and a.value != 0 and b.value != 0:
+        return _missing(f"no value between {lo:.2%} and {hi:.2%} gives the price {price.amount:,.2f}")
+    a_positive = a.value > 0
+    while hi - lo > SOLVE_TOLERANCE:
+        mid = (lo + hi) / 2
+        m = gap(mid)
+        if m.value is None:
+            return _missing(f"no DCF value at {mid:.2%}: {m.missing_reason}")
+        if (m.value > 0) == a_positive:
+            lo = mid
+        else:
+            hi = mid
+    return Tagged((lo + hi) / 2, Provenance.CALCULATED, source=f"solved so the DCF value per share = {price.amount:,.2f}")

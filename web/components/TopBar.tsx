@@ -5,22 +5,20 @@ import { usePathname } from "next/navigation";
 import { SECTIONS } from "@/lib/sections";
 
 const LINKS = [
-  { href: "/tools", label: "Tools" },
   { href: "/guide", label: "Guide" },
   { href: "/notes", label: "IBEB" },
   { href: "/blog", label: "Blog" },
 ];
 
-// Is the link for this page? Tools also covers each tool's own page (/returns, /valuation, …).
+// Is the link for this page (or one under it)?
 function isCurrent(href: string, path: string) {
-  if (path === href || path.startsWith(`${href}/`)) return true;
-  return href === "/tools" && SECTIONS.some((s) => path === `/${s.slug}`);
+  return path === href || path.startsWith(`${href}/`);
 }
 
 export default function TopBar() {
   const path = usePathname();
   // the homepage and tool pages with a full-screen hero carry their own corner links instead
-  if (path === "/" || SECTIONS.some((s) => s.hero && path === `/${s.slug}`)) return null;
+  if (path === "/" || SECTIONS.some((s) => s.hero && (path === `/${s.slug}` || path.startsWith(`/${s.slug}/`)))) return null;
   return (
     <header className="topbar">
       <nav className="topbar-links" aria-label="Sections">

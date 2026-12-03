@@ -9,6 +9,7 @@ import { useState, ViewTransition, type FormEvent } from "react";
 type Tagged = { value: string | null; display: string | null; provenance: string; missing_reason: string | null };
 type Result = { simple_return: Tagged; cagr: Tagged };
 type XirrResult = { xirr: Tagged };
+type RealResult = { real_return: Tagged };
 
 const HERO = SECTIONS.find((s) => s.slug === "returns")!.hero!;
 
@@ -77,16 +78,17 @@ export default function ReturnsPage() {
             How much did an investment grow in total, and at what steady yearly rate would it have grown to get
             there? The simple return gives the total change; CAGR turns it into one rate per year, so holdings of
             different lengths can be compared. If money went in or out along the way, the money-weighted return
-            (XIRR) gives the yearly rate your own money earned, timing included.
+            (XIRR) gives the yearly rate your own money earned, timing included. The real return takes out
+            inflation, so it shows how much more you can actually buy.
           </p>
         </div>
         <div>
           <p className="tool-label">Inputs:</p>
-          <p className="tool-list">Start value<br />End value<br />Years held<br />Dated cash flows<br />Currency</p>
+          <p className="tool-list">Start value<br />End value<br />Years held<br />Dated cash flows<br />Inflation<br />Currency</p>
         </div>
         <div>
           <p className="tool-label">Output:</p>
-          <p className="tool-list">Simple return<br />CAGR<br />XIRR</p>
+          <p className="tool-list">Simple return<br />CAGR<br />XIRR<br />Real return</p>
         </div>
       </section>
 
@@ -113,7 +115,8 @@ export default function ReturnsPage() {
       </section>
 
       <XirrCalc />
-      <p className="tool-foot"><Link href="/guide#returns">How this works: read the Guide →</Link> · <Link href="/tools">All tools</Link></p>
+      <RealCalc />
+      <p className="tool-foot"><Link href="/guide#returns">How this works: read the Guide →</Link> · <Link href="/">All tools</Link></p>
     </main>
     </div>
     </ViewTransition>
@@ -208,6 +211,65 @@ function XirrCalc() {
       {result && (
         <div className="tool-results" aria-live="polite">
           <Figure label="XIRR, per year" formula="Σ CF / (1 + r)^(days/365) = 0" t={result.xirr} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+function RealCalc() {
+  const [result, setResult] = useState<RealResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/returns/real", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(Object.fromEntries(new FormData(e.currentTarget))),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setResult(null);
+        setError(typeof data.detail === "string" ? data.detail : "Please fill in both fields.");
+      } else {
+        setResult(data);
+      }
+    } catch {
+      setError("Can't reach the finlab API. Is it running on port 8010?");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="tool-calc" aria-labelledby="real-title">
+      <p className="tool-label" id="real-title">Real return (after inflation):</p>
+      <p className="tool-hint">
+        Both in percent and over the same period: a yearly return (e.g. the CAGR above) with yearly inflation, or a
+        total return with total inflation. Use inflation for the currency the return is in (Dutch CPI for euros).
+      </p>
+      <form className="tool-form" onSubmit={onSubmit}>
+        <label className="tool-field">
+          Nominal return (%)
+          <input name="nominal" placeholder="e.g. 10.25" inputMode="decimal" autoComplete="off" required />
+        </label>
+        <label className="tool-field">
+          Inflation (%)
+          <input name="inflation" placeholder="e.g. 5" inputMode="decimal" autoComplete="off" required />
+        </label>
+        <button className="tool-button" disabled={busy}>{busy ? "Calculating…" : "Calculate real return"}</button>
+      </form>
+
+      {error && <p className="tool-error" role="alert">{error}</p>}
+
+      {result && (
+        <div className="tool-results" aria-live="polite">
+          <Figure label="Real return" formula="(1 + r_nominal) / (1 + π) − 1" t={result.real_return} />
         </div>
       )}
     </section>

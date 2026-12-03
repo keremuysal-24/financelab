@@ -1,21 +1,29 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import ToolHero from "@/components/ToolHero";
+import { SECTIONS } from "@/lib/sections";
+import { useState, ViewTransition, type FormEvent } from "react";
+
+const HERO = SECTIONS.find((s) => s.slug === "valuation")!.hero!;
 
 // Every number arrives from the API as a string (never a float); this page only displays them.
 type Tag = { value: unknown; display: string | null; provenance: string; source: string | null; missing_reason: string | null };
 type MoneyOut = { value: string; display: string; currency: string };
 type Shown = { value: string; display: string };
 type Year = { period_end: string; figures: Record<string, Tag>; change_in_nwc: Tag; tax_rate: Tag; fcff: Tag };
+type Range = { low: MoneyOut; high: MoneyOut; missing: number };
+type BridgeOut = { enterprise_value: MoneyOut; lines: { label: string; amount: Tag }[]; equity_value: MoneyOut; value_per_share: MoneyOut; reconciles: boolean };
 type Dcf = { enterprise_value: MoneyOut; equity_value: MoneyOut; value_per_share: MoneyOut; terminal_share_of_ev: Shown };
 type Valuation = {
   ticker: string; name: string; as_of: string; history: Year[]; drivers: Record<string, Tag>;
   growth_warning: string | null; date_warning: string | null; needs_input: string[];
   erp: Tag; terminal_growth: Tag; beta_used: Tag; risk_free: Tag; price: Tag; cost_of_equity: Tag;
   cost_of_debt: Tag; wacc: Tag; gross_debt: Tag; net_debt: Tag; minority_interest: Tag; diluted_shares: Tag;
+  associates: Tag; operating_lease: Tag; bridge: Tag & { value: BridgeOut | null };
   beta: Tag & { value: { beta: Shown; r_squared: Shown; observations: number } | null };
   forecast: Tag; dcf: Tag & { value: Dcf | null };
+  value_range: (Tag & { value: Range | null }) | null; upside: Tag; implied_growth: Tag; implied_wacc: Tag;
   sensitivity: Tag[][] | null; sensitivity_axes: { wacc: string[]; growth: string[] } | null;
 };
 type FetchSummary = { edgar: { name: string; cik: string; facts_inserted: number; facts_skipped: number }; market: Record<string, string> };
@@ -30,10 +38,12 @@ const ROWS: [string, string][] = [
   ["revenue", "Revenue"], ["ebit", "Operating income (EBIT)"], ["pretax_income", "Pretax income"],
   ["income_tax", "Income tax"], ["d_and_a", "D&A"], ["capex", "CapEx"], ["long_term_debt", "Long-term debt"],
   ["commercial_paper", "Commercial paper"], ["short_term_borrowings", "Short-term borrowings"],
-  ["finance_lease", "Finance leases"], ["cash", "Cash"], ["marketable_securities", "Marketable securities"],
-  ["minority_interest", "Minority interest"], ["interest_expense", "Interest expense"],
+  ["finance_lease", "Finance leases"], ["operating_lease", "Operating lease liabilities"], ["cash", "Cash"], ["marketable_securities", "Marketable securities"],
+  ["minority_interest", "Minority interest"], ["associates", "Equity-method investments (associates)"], ["interest_expense", "Interest expense"],
   ["diluted_shares", "Diluted shares (millions)"],
 ];
+// Bridge lines are keyed by line item; "net_debt" appears only when the user typed net debt in.
+const LABEL: Record<string, string> = { ...Object.fromEntries(ROWS), net_debt: "Net debt (your input)" };
 const COMPUTED: [keyof Year, string][] = [["change_in_nwc", "ΔNWC"], ["tax_rate", "Effective tax rate"], ["fcff", "FCFF"]];
 
 const DRIVERS: [string, string][] = [
@@ -120,13 +130,32 @@ export default function CompanyValuationPage() {
 
   const dcf = v?.dcf.value;
   const beta = v?.beta.value;
+  const bridge = v?.bridge.value;
+  const range = v?.value_range?.value;
+  const up = !String(v?.upside?.value ?? "").startsWith("-");
 
   return (
     <>
-    <main className="sheet tone-valuation">
-      <header className="sheet-head">
-        <h1>(2) Company DCF</h1>
-      </header>
+    {/* slides up and fades in over the home page when opened from a home box (CSS: .tool-in in globals.css) */}
+    <ViewTransition enter={{ "open-tool": "tool-in", default: "none" }} default="none">
+    <div className="tool-page">
+    {/* Photo: Markus Spiske on Pexels (pexels.com/photo/4651145), free under the Pexels licence */}
+    <ToolHero src={HERO} title="company dcf" kind="Valuing a listed company" tag="10-K" />
+    <main className="tool-body tool-sheet">
+      <section className="tool-intro">
+        <div>
+          <p className="tool-label">What it answers:</p>
+          <p className="tool-summary">The full DCF for a real US company. The page fetches its 10-K history, builds free cash flow from EBIT, tax, D&A, capex and working capital, estimates the discount rate from beta, the Treasury yield and the equity risk premium, then values the equity. You can override any assumption and see the effect.</p>
+        </div>
+        <div>
+          <p className="tool-label">Inputs:</p>
+          <p className="tool-list">US ticker<br />10-K history<br />Beta and rates<br />Your assumptions</p>
+        </div>
+        <div>
+          <p className="tool-label">Output:</p>
+          <p className="tool-list">WACC build-up<br />Forecast FCFF<br />Value per share</p>
+        </div>
+      </section>
 
       <form className="panel form" onSubmit={onFetch}>
         <label className="field">
@@ -203,13 +232,51 @@ export default function CompanyValuationPage() {
           ) : (
             <>
               {v.date_warning && <p className="meta"><b>⚠ {v.date_warning}</b></p>}
+              <p className="lede" role="status">
+                <b>{v.ticker}: DCF value ${dcf.value_per_share.display} per share vs price ${v.price.display}, {up ? "upside" : "downside"} {v.upside.display ?? "—"}.</b>
+                {range && <> Range ${range.low.display}–${range.high.display} (WACC ±1pp, terminal growth ±0.5pp{range.missing > 0 && `; ${range.missing} cells left out where growth ≥ WACC`}).</>}
+              </p>
               <section className="results" aria-live="polite">
                 <Figure label="Value per share (USD)" value={dcf.value_per_share.display}
                   formula={`vs. price ${v.price.display} (${v.price.source ?? "your input"})`} />
                 <Figure label="Enterprise value (USD millions)" value={millions(dcf.enterprise_value.value)} formula="Σ PV(FCFF) + PV(terminal value)" />
-                <Figure label="Equity value (USD millions)" value={millions(dcf.equity_value.value)} formula="EV − net debt − minority interest" />
+                <Figure label="Equity value (USD millions)" value={millions(dcf.equity_value.value)} formula="EV − net debt − minority interest + associates" />
                 <Figure label="Terminal value share of EV" value={dcf.terminal_share_of_ev.display} formula="PV(TV) / EV" />
               </section>
+
+              <div className="panel">
+                <p className="eyebrow">Reverse DCF: what today&apos;s price assumes (other inputs unchanged)</p>
+                <table className="ledger">
+                  <tbody>
+                    <Line label="Implied starting revenue growth" t={v.implied_growth} />
+                    <Line label="  vs. your starting growth" t={v.drivers.start_growth} />
+                    <Line label="Implied WACC (return if bought at this price)" t={v.implied_wacc} />
+                    <Line label="  vs. your WACC" t={v.wacc} />
+                  </tbody>
+                </table>
+                <p className="meta">Each figure is solved by bisection so the DCF value per share equals the price ${v.price.display}. It holds only if every other driver is right; if no value in the search range reaches the price, the line says so.</p>
+              </div>
+
+              {bridge && (
+                <div className="panel">
+                  <p className="eyebrow">From enterprise value to equity value (USD millions, latest 10-K balance sheet; negative = subtracted)</p>
+                  <table className="ledger">
+                    <tbody>
+                      <tr><th scope="row">Enterprise value (DCF)</th><td style={NUM}>{millions(bridge.enterprise_value.value)} <sup>C</sup></td></tr>
+                      {bridge.lines.map((l) => <Line key={l.label} label={LABEL[l.label] ?? l.label} t={l.amount} m />)}
+                      <tr className="ledger-total"><th scope="row">= Equity value</th><td style={NUM}>{millions(bridge.equity_value.value)}</td></tr>
+                      <tr><th scope="row">÷ Diluted shares (millions)</th><td style={NUM}>{v.diluted_shares.value !== null ? millions(raw(v.diluted_shares)) : "—"}</td></tr>
+                      <tr className="ledger-total"><th scope="row">= Value per share (USD)</th><td style={NUM}>{bridge.value_per_share.display}</td></tr>
+                      <Line label="Memo: operating lease liabilities (not deducted)" t={v.operating_lease} m />
+                    </tbody>
+                  </table>
+                  <p className="meta">
+                    {bridge.reconciles ? "✓ Bridge reconciles to the DCF equity value." : <b>⚠ Bridge does not reconcile to the DCF equity value.</b>}{" "}
+                    Operating leases are not deducted: under US GAAP (ASC 842) their cost is already inside operating income, so FCFF has paid them.
+                    Under IFRS 16 FCFF is before lease payments and the lease liability would be deducted here. Associates and minorities are at book value.
+                  </p>
+                </div>
+              )}
 
               <div className="panel">
                 <p className="eyebrow">How the discount rate was built</p>
@@ -258,8 +325,10 @@ export default function CompanyValuationPage() {
         </>
       )}
 
-      <p className="sheet-foot"><Link href="/valuation">← Manual DCF</Link> · <Link href="/tools">All tools</Link> · <Link href="/guide#company-valuation">How this works: read the Guide →</Link></p>
+      <p className="sheet-foot"><Link href="/valuation">← Manual DCF</Link> · <Link href="/">All tools</Link> · <Link href="/guide#company-valuation">How this works: read the Guide →</Link></p>
     </main>
+    </div>
+    </ViewTransition>
     </>
   );
 }

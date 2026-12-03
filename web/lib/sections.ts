@@ -9,10 +9,10 @@ export type Section = {
 };
 
 export const SECTIONS: Section[] = [
-  { slug: "company", name: "Company", about: "Pick a ticker: returns, business, debt and value in one page", status: "Live", built: true },
+  { slug: "company", name: "Company", about: "Pick a ticker: returns, business, debt and value in one page", status: "Live", built: true, hero: "/covers/company-hero.jpg" },
   { slug: "returns", name: "Returns", about: "Simple return and CAGR between two values", status: "Live", built: true, hero: "/covers/returns-hero.jpg" },
-  { slug: "valuation", name: "Valuation", about: "DCF from free cash flow to value per share", status: "Live", built: true },
-  { slug: "macro", name: "Macro", about: "Official statistics, labelled and comparable", status: "Planned", built: false },
+  { slug: "valuation", name: "Valuation", about: "DCF from free cash flow to value per share", status: "Live", built: true, hero: "/covers/valuation-hero.jpg" },
+  { slug: "macro", name: "Macro", about: "Dutch inflation from CBS, checked against the index", status: "Live", built: true, hero: "/covers/macro-hero.jpg" },
   { slug: "portfolio", name: "Portfolio", about: "Risk, return and the efficient frontier", status: "Planned", built: false },
   { slug: "data", name: "Data", about: "Import prices from a CSV, checked row by row", status: "Command line", built: false },
   { slug: "reports", name: "Reports", about: "Research write-ups built from the numbers", status: "Planned", built: false },

@@ -1,7 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import ToolHero from "@/components/ToolHero";
+import { SECTIONS } from "@/lib/sections";
+import { useState, ViewTransition, type FormEvent } from "react";
+
+const HERO = SECTIONS.find((s) => s.slug === "valuation")!.hero!;
 
 // Values arrive as strings from the API so they are never turned into floats.
 type Amount = { value: string; display: string };
@@ -65,10 +69,26 @@ export default function ValuationPage() {
 
   return (
     <>
-    <main className="sheet tone-valuation">
-      <header className="sheet-head">
-        <h1>(2) Valuation</h1>
-      </header>
+    {/* slides up and fades in over the home page when opened from a home box (CSS: .tool-in in globals.css) */}
+    <ViewTransition enter={{ "open-tool": "tool-in", default: "none" }} default="none">
+    <div className="tool-page">
+    {/* Photo: Markus Spiske on Pexels (pexels.com/photo/4651145), free under the Pexels licence */}
+    <ToolHero src={HERO} title="valuation" kind="Discounted cash flow" tag="DCF" />
+    <main className="tool-body tool-sheet">
+      <section className="tool-intro">
+        <div>
+          <p className="tool-label">What it answers:</p>
+          <p className="tool-summary">What is a business worth today? A DCF adds up the free cash flows it is expected to produce, each discounted back at the WACC, plus a terminal value for everything after the forecast. Subtracting net debt and minorities gives the value of the equity, and dividing by diluted shares gives a value per share.</p>
+        </div>
+        <div>
+          <p className="tool-label">Inputs:</p>
+          <p className="tool-list">Forecast FCFF<br />WACC<br />Terminal growth<br />Net debt<br />Diluted shares</p>
+        </div>
+        <div>
+          <p className="tool-label">Output:</p>
+          <p className="tool-list">Enterprise value<br />Equity value<br />Value per share</p>
+        </div>
+      </section>
       <form className="panel form" onSubmit={onSubmit}>
         {FIELDS.map((f) => (
           <label key={f.name} className={`field${f.wide ? " field-wide" : ""}`}>
@@ -120,8 +140,10 @@ export default function ValuationPage() {
         </>
       )}
 
-      <p className="sheet-foot"><Link href="/tools">← All tools</Link> · <Link href="/valuation/company">Value a listed company →</Link> · <Link href="/guide#dcf">How this works: read the Guide →</Link></p>
+      <p className="sheet-foot"><Link href="/">← All tools</Link> · <Link href="/valuation/company">Value a listed company →</Link> · <Link href="/guide#dcf">How this works: read the Guide →</Link></p>
     </main>
+    </div>
+    </ViewTransition>
     </>
   );
 }

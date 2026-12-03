@@ -19,7 +19,8 @@ from financelab.core.values import Money, Tagged
 from financelab.db.session import get_sessionmaker
 from financelab.services.company_snapshot import company_snapshot
 from financelab.services.company_valuation import fetch_company, overrides_from_text, value_company
-from financelab.services.returns import compute_returns, compute_xirr
+from financelab.services.macro import dutch_inflation
+from financelab.services.returns import compute_real_return, compute_returns, compute_xirr
 from financelab.services.valuation import compute_dcf
 
 app = FastAPI(title="FinanceLab API")
@@ -83,6 +84,24 @@ def returns_xirr(body: XirrIn) -> XirrOut:
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     return XirrOut(xirr=_percent(r))
+
+
+class RealReturnIn(BaseModel):
+    nominal: str  # percent, e.g. "10.25"
+    inflation: str  # percent, same period as nominal
+
+
+class RealReturnOut(BaseModel):
+    real_return: TaggedOut
+
+
+@app.post("/api/returns/real")
+def returns_real(body: RealReturnIn) -> RealReturnOut:
+    try:
+        r = compute_real_return(body.nominal, body.inflation)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    return RealReturnOut(real_return=_percent(r))
 
 
 class AmountOut(BaseModel):
@@ -159,7 +178,7 @@ def get_session() -> Iterator[Session]:
 # Rates get a percent display, beta three decimals, everything else money-style.
 RATE_KEYS = {"erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
              "nwc_pct_of_change", "risk_free", "cost_of_equity", "cost_of_debt", "wacc", "r_squared",
-             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr"}
+             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc"}
 BETA_KEYS = {"beta", "beta_used"}
 MULTIPLE_KEYS = {"net_debt_to_ebitda"}
 
@@ -278,3 +297,27 @@ def company_snapshot_endpoint(ticker: str, body: OverridesIn,
         return _jsonable(company_snapshot(session, ticker, overrides, body.today or date.today()))
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+# --- macro -------------------------------------------------------------------
+
+
+def _one_decimal(t: Tagged) -> TaggedOut:
+    """Inflation shown as CBS publishes it, to 0.1 point; the exact value travels in `value`."""
+    return _percent(t).model_copy(update={"display": None if t.value is None else f"{t.value:.1%}"})
+
+
+@app.get("/api/macro/inflation")
+def macro_inflation(session: Session = Depends(get_session, scope="function")) -> dict:
+    try:
+        r = dutch_inflation(session)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return {
+        "source": r.source, "unit": r.unit, "loaded_at": r.loaded_at.isoformat(),
+        "months": [{
+            "month": m.month.isoformat()[:7],
+            "cpi": _percent(m.cpi).model_copy(update={"display": None if m.cpi.value is None else f"{m.cpi.value:.2f}"}),
+            "published": _one_decimal(m.published), "ours": _one_decimal(m.ours), "agrees": m.agrees,
+        } for m in r.months],
+    }

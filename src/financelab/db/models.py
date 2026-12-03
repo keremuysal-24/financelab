@@ -94,3 +94,28 @@ class Rate(Base):
     provenance: Mapped[str] = mapped_column(String(10))
     source: Mapped[str | None] = mapped_column(String(200))
     loaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class MacroObservation(Base):
+    """One value of an official statistic for one period, e.g. the Dutch CPI for October 2026.
+
+    `unit` says how to read `value` (an index like '2025=100', or 'fraction' for rates such as inflation),
+    so an index level is never mistaken for a percentage. CBS sometimes changes a base year: the unit shows it.
+    """
+
+    __tablename__ = "macro_observations"
+    __table_args__ = (
+        UniqueConstraint("series", "period", "source", name="uq_macro_series_period_source",
+                         postgresql_nulls_not_distinct=True),
+        CheckConstraint(f"provenance IN {PROVENANCE_VALUES}", name="ck_macro_provenance"),
+        CheckConstraint("provenance <> 'SOURCED' OR (source IS NOT NULL AND source <> '')", name="ck_macro_sourced_has_source"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    series: Mapped[str] = mapped_column(String(32))  # e.g. "NL_CPI"
+    period: Mapped[date]  # first day of the period (a month here)
+    value: Mapped[Decimal] = mapped_column(Numeric(20, 8))
+    unit: Mapped[str] = mapped_column(String(32))
+    provenance: Mapped[str] = mapped_column(String(10))
+    source: Mapped[str | None] = mapped_column(String(200))
+    loaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

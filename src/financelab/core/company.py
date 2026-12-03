@@ -8,7 +8,7 @@ from datetime import date
 from decimal import Decimal
 
 from financelab.core.returns import cagr
-from financelab.core.valuation import fcff
+from financelab.core.valuation import BridgeLine, claim, fcff
 from financelab.core.values import Money, Provenance, Tagged
 
 USD = "USD"  # ingestion refuses non-USD filers, so every amount here is USD
@@ -24,6 +24,9 @@ LINE_ITEMS: dict[str, tuple[str, ...]] = {
     "income_tax": ("IncomeTaxExpenseBenefit",),
     "d_and_a": ("DepreciationDepletionAndAmortization", "DepreciationAndAmortization",
                 "DepreciationAmortizationAndAccretionNet"),
+    # parts, for filers with no total D&A tag (e.g. MSFT tags its cash-flow total in its own taxonomy)
+    "depreciation": ("Depreciation",),
+    "amortization": ("AmortizationOfIntangibleAssets",),
     "capex": ("PaymentsToAcquirePropertyPlantAndEquipment",),
     "change_in_nwc": ("IncreaseDecreaseInOperatingCapital",),
     "long_term_debt": ("LongTermDebt",),
@@ -32,12 +35,14 @@ LINE_ITEMS: dict[str, tuple[str, ...]] = {
     "short_term_borrowings": ("ShortTermBorrowings",),
     "commercial_paper": ("CommercialPaper",),
     "finance_lease": ("FinanceLeaseLiability",),
+    "operating_lease": ("OperatingLeaseLiability",),  # memo only under US GAAP: see net_debt_lines
     "cash": ("CashAndCashEquivalentsAtCarryingValue",),
     "marketable_securities": ("MarketableSecuritiesCurrent",),
     "minority_interest": ("MinorityInterest",),
+    "associates": ("EquityMethodInvestments",),  # carrying (book) value of 20-50% stakes
     "diluted_shares": ("WeightedAverageNumberOfDilutedSharesOutstanding",
                        "WeightedAverageNumberOfShareOutstandingBasicAndDiluted"),  # filers with no dilution
-    "interest_expense": ("InterestExpense",),
+    "interest_expense": ("InterestExpense", "InterestExpenseNonoperating"),  # MSFT switched tags after FY2024
     "assets_current": ("AssetsCurrent",),
     "liabilities_current": ("LiabilitiesCurrent",),
 }
@@ -45,7 +50,8 @@ LINE_ITEMS: dict[str, tuple[str, ...]] = {
 # Balance-sheet items are measured at one date (no period_start); everything else is a flow over a year.
 INSTANT_ITEMS = frozenset({
     "long_term_debt", "long_term_debt_noncurrent", "long_term_debt_current", "short_term_borrowings",
-    "commercial_paper", "finance_lease", "cash", "marketable_securities", "minority_interest",
+    "commercial_paper", "finance_lease", "operating_lease", "cash", "marketable_securities", "minority_interest",
+    "associates",
     "assets_current", "liabilities_current",
 })
 ANNUAL_DAYS = range(350, 381)  # 52/53-week fiscal years land in here; quarters don't
@@ -106,6 +112,15 @@ class YearFigures:
         return self.figures[item]
 
 
+def _d_and_a(f: dict[str, Tagged]) -> Tagged[Decimal]:
+    """Reported total D&A, else depreciation + amortisation of intangibles; both parts needed, absent isn't 0."""
+    if f["d_and_a"].value is not None or f["depreciation"].value is None or f["amortization"].value is None:
+        return f["d_and_a"]
+    return Tagged(f["depreciation"].value + f["amortization"].value, Provenance.CALCULATED,
+                  source="Depreciation + AmortizationOfIntangibleAssets (no total D&A tag); "
+                         "may miss other non-cash items in the cash-flow line")
+
+
 def _operating_wc(f: dict[str, Tagged]) -> Decimal | None:
     """(current assets - cash - securities) - (current liabilities - debt inside them). Optional pieces may be absent."""
     if any(f[k].value is None for k in ("assets_current", "cash", "liabilities_current")):
@@ -155,6 +170,7 @@ def history(facts: list[dict], years: int = 5) -> list[YearFigures]:
     out = []
     for i, end in enumerate(ends):
         f = per_year[end]
+        f["d_and_a"] = _d_and_a(f)
         nwc = _change_in_nwc(f, per_year[ends[i - 1]] if i else None)
         tax = _tax_rate(f)
         out.append(YearFigures(end, f, nwc, tax, _fcff(f, tax, nwc)))
@@ -263,6 +279,18 @@ def net_debt(y: YearFigures) -> Tagged[Money]:
     amount = sum(y[k].value for k in debt) - sum(y[k].value for k in cash)
     source = " + ".join(debt) if debt else "no debt reported"
     return Tagged(Money(Decimal(amount), USD), Provenance.CALCULATED, source=source + "".join(f" - {k}" for k in cash))
+
+
+def net_debt_lines(y: YearFigures) -> list[BridgeLine]:
+    """net_debt as bridge lines: each debt piece subtracted, each cash piece added.
+
+    Operating leases are left out on purpose: under US GAAP (ASC 842) their cost is already inside
+    operating income, so FCFF has paid them; deducting the liability too would count them twice.
+    (Under IFRS 16 FCFF is before lease payments, and lease liabilities would belong here.)
+    """
+    sourced = lambda k: Tagged(Money(y[k].value, USD), Provenance.SOURCED, source=y[k].source)
+    return ([claim(k, sourced(k)) for k in _debt_parts(y)]
+            + [BridgeLine(k, sourced(k)) for k in CASH_ITEMS if y[k].value is not None])
 
 
 def cost_of_debt(interest: Tagged, debt_start: Tagged[Money], debt_end: Tagged[Money]) -> Tagged[Decimal]:

@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from financelab.core.returns import cagr, simple_return, xirr
+from financelab.core.returns import cagr, real_return, simple_return, xirr
 from financelab.core.values import CurrencyMismatchError, Money, Provenance
 
 # All values below are illustrative, not real market data.
@@ -159,3 +159,19 @@ def test_xirr_missing_cases_give_reasons_not_zero():
 def test_xirr_refuses_mixed_currencies():
     with pytest.raises(CurrencyMismatchError):
         xirr([(Y0, usd("-100")), (Y2, Money(Decimal("121"), "EUR"))])
+
+
+def test_real_return_hand_checkable():
+    # 10.25% nominal, 5% inflation: 1.1025 / 1.05 = 1.05, so 5% real (subtracting would say 5.25%)
+    r = real_return(Decimal("0.1025"), Decimal("0.05"))
+    assert r.value == Decimal("0.05")
+    assert r.provenance is Provenance.CALCULATED
+
+
+def test_real_return_deflation_raises_real_return():
+    # 0% nominal, -2% inflation: 1 / 0.98 - 1 = 0.0204 (4 dp): prices fell, so the same money buys more
+    assert real_return(Decimal("0"), Decimal("-0.02")).value.quantize(Decimal("0.0001")) == Decimal("0.0204")
+
+
+def test_real_return_rejects_inflation_at_minus_100_percent():
+    assert real_return(Decimal("0.1"), Decimal("-1")).missing_reason == "inflation must be above -100%"

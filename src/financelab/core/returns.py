@@ -125,3 +125,13 @@ def xirr(flows: list[tuple[date, Money]]) -> Tagged[Decimal]:
             hi = mid
     # round to the precision bisection guarantees, so 10% comes out as 0.1 rather than 0.09999999999995
     return Tagged(((lo + hi) / 2).quantize(Decimal("1e-10")), Provenance.CALCULATED)
+
+
+def real_return(nominal: Decimal, inflation: Decimal) -> Tagged[Decimal]:
+    """Fisher: r_real = (1 + r_nominal) / (1 + inflation) - 1, all fractions over the same period.
+
+    Not r_nominal - inflation: that shortcut overstates the real return, more so as rates rise.
+    """
+    if inflation <= -1:
+        return Tagged(None, Provenance.CALCULATED, missing_reason="inflation must be above -100%")
+    return Tagged((1 + nominal) / (1 + inflation) - 1, Provenance.CALCULATED)

@@ -4,7 +4,10 @@ from decimal import Decimal as D
 
 import pytest
 
-from financelab.core.valuation import capm_cost_of_equity, dcf, fcff, gordon_terminal_value, wacc
+from financelab.core.valuation import (
+    BridgeLine, capm_cost_of_equity, claim, dcf, equity_bridge, fcff, gordon_terminal_value, implied, wacc,
+)
+from financelab.core.values import Tagged
 from financelab.core.values import CurrencyMismatchError, Money, Provenance
 
 
@@ -121,6 +124,11 @@ def test_dcf_minority_interest_reduces_equity():
     assert run_dcf(minority_interest=eur("100")).value.value_per_share == eur("9")
 
 
+def test_dcf_associates_add_to_equity():
+    # 1200 - 200 - 0 + 100 = 1100 -> 11 per share
+    assert run_dcf(associates=eur("100")).value.value_per_share == eur("11")
+
+
 def test_dcf_mid_year_discounts_half_a_year_less():
     # 1.1025 = 1.05², so year 1 at t = 0.5: 105 / 1.1025^0.5 = 105 / 1.05 = 100
     r = run_dcf(forecast_fcff=[eur("105")], discount_rate=D("0.1025"), mid_year=True).value
@@ -221,3 +229,54 @@ def test_value_range_all_missing():
     gap = Tagged(None, Provenance.CALCULATED, missing_reason="growth >= WACC")
     r = value_range([[gap] * 5 for _ in range(5)])
     assert r.value is None and r.missing_reason
+
+
+# --- EV-to-equity bridge -------------------------------------------------
+
+def sourced(x: str) -> Tagged:
+    return Tagged(eur(x), Provenance.SOURCED, source="illustrative")
+
+
+BRIDGE = [claim("long_term_debt", sourced("300")), claim("finance_lease", sourced("20")),
+          BridgeLine("cash", sourced("100")), claim("minority_interest", sourced("50")),
+          BridgeLine("associates", sourced("30"))]
+
+
+def test_equity_bridge_hand_checkable():
+    # 1000 - 300 - 20 + 100 - 50 + 30 = 760; 760 / 10 shares = 76
+    b = equity_bridge(eur("1000"), BRIDGE, D("10"), dcf_equity=eur("760")).value
+    assert [line.amount.value for line in b.lines][:2] == [eur("-300"), eur("-20")]  # claims are subtracted
+    assert b.equity_value == eur("760")
+    assert b.value_per_share == eur("76")
+    assert b.reconciles
+
+
+def test_equity_bridge_flags_mismatch():
+    assert not equity_bridge(eur("1000"), BRIDGE, D("10"), dcf_equity=eur("700")).value.reconciles
+
+
+def test_equity_bridge_missing_line():
+    gap = BridgeLine("associates", Tagged(None, Provenance.SOURCED, source="x", missing_reason="not reported"))
+    r = equity_bridge(eur("1000"), [gap], D("10"), dcf_equity=eur("1000"))
+    assert r.value is None and "associates" in r.missing_reason
+
+
+# --- reverse DCF -----------------------------------------------------------
+
+def test_implied_wacc_hand_checkable():
+    # run_dcf() is worth exactly 10 per share at a 10% WACC, so a price of 10 implies 10%
+    r = implied(lambda w: run_dcf(discount_rate=w), eur("10"), D("0.01"), D("0.50"))
+    assert r.provenance is Provenance.CALCULATED
+    assert abs(r.value - D("0.10")) < D("0.000001")
+
+
+def test_implied_out_of_range():
+    # even at a 1% WACC the value doesn't reach 10,000 per share
+    r = implied(lambda w: run_dcf(discount_rate=w), eur("10000"), D("0.01"), D("0.50"))
+    assert r.value is None and "between 1.00% and 50.00%" in r.missing_reason
+
+
+def test_implied_undefined_end():
+    # growth >= WACC at the top of the range: dcf has no value there, and the reason is passed on
+    r = implied(lambda g: run_dcf(terminal_growth=g), eur("10"), D("-0.05"), D("0.20"))
+    assert r.value is None and "growth must be below" in r.missing_reason

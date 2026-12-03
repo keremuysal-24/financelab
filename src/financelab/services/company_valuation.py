@@ -4,7 +4,7 @@ Every input the user gives becomes an ASSUMPTION; anything still missing is list
 instead of being guessed.
 """
 
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from datetime import date
 from decimal import Decimal
 
@@ -12,12 +12,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from financelab.core.beta import BetaResult, blume, regression_beta
-from financelab.core.returns import years_before
+from financelab.core.returns import simple_return, years_before
 from financelab.core.company import (
     USD, Drivers, YearFigures, cost_of_debt, forecast, gross_debt, growth_warning, historical_drivers, history,
-    net_debt,
+    net_debt, net_debt_lines,
 )
-from financelab.core.valuation import DCFResult, capm_cost_of_equity, dcf, sensitivity, wacc
+from financelab.core.valuation import (
+    BridgeLine, DCFResult, EquityBridge, ValueRange, capm_cost_of_equity, claim, dcf, equity_bridge, implied,
+    sensitivity, value_range, wacc,
+)
 from financelab.core.values import Money, Provenance, Tagged
 from financelab.db.models import Company, FinancialFact, Price, Rate
 from financelab.ingestion.edgar import ingest_company, normalize_ticker
@@ -26,6 +29,11 @@ from financelab.ingestion.market import (
 )
 from financelab.services.parsing import number
 
+
+# Reverse-DCF search ranges: wide enough for any plausible answer, narrow enough to stay meaningful.
+GROWTH_SEARCH = (Decimal("-0.5"), Decimal("1"))  # starting revenue growth, -50% to +100%
+WACC_CEILING = Decimal("0.5")
+WACC_FLOOR_GAP = Decimal("0.0001")  # WACC must stay above terminal growth, or the terminal value has no finite value
 
 # The one judgment figure FinanceLab supplies itself: long-run nominal growth a mature company can keep forever.
 HOUSE_TERMINAL_GROWTH = Decimal("0.025")
@@ -77,10 +85,17 @@ class CompanyValuation:
     gross_debt: Tagged[Money]
     net_debt: Tagged[Money]
     minority_interest: Tagged[Money]
+    associates: Tagged[Money]
+    operating_lease: Tagged[Money]  # memo only: not deducted, FCFF already pays it (ASC 842)
     diluted_shares: Tagged[Decimal]
     forecast: Tagged[list[Money]]
     dcf: Tagged[DCFResult]
+    bridge: Tagged[EquityBridge]
     sensitivity: list[list[Tagged[Money]]] | None
+    value_range: Tagged[ValueRange] | None  # None when there is no sensitivity grid
+    upside: Tagged[Decimal]  # value per share / price - 1
+    implied_growth: Tagged[Decimal]  # starting revenue growth the price assumes, other drivers fixed
+    implied_wacc: Tagged[Decimal]  # discount rate at which the forecast is worth the price (the buyer's IRR)
     needs_input: list[str]
 
 
@@ -145,6 +160,10 @@ def _beta_used(beta: Tagged[BetaResult], ov: Overrides) -> Tagged[Decimal]:
     return Tagged(beta.value.beta, Provenance.CALCULATED, source="raw regression beta")
 
 
+def _reported(year: YearFigures, item: str) -> Tagged[Money]:
+    return Tagged(Money(year[item].value, USD), Provenance.SOURCED, source=year[item].source)
+
+
 def _assumed_none(what: str) -> Tagged[Money]:
     return Tagged(Money(Decimal(0), USD), Provenance.ASSUMPTION,
                   source=f"no {what} reported in the latest 10-K; assumed none (override if wrong)")
@@ -182,6 +201,10 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
                           source=last["minority_interest"].source)
     else:
         minority = _assumed_none("minority interest")
+    associates = _reported(last, "associates") if last["associates"].value is not None else _assumed_none(
+        "equity-method investments")
+    operating_lease = _reported(last, "operating_lease") if last["operating_lease"].value is not None else (
+        last["operating_lease"])
 
     debt = gross_debt(last)
     if debt.value is None:
@@ -220,6 +243,9 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
         f"the latest 10-K's fiscal year ended {last.period_end}, over a year ago: forecast year 1 is already over "
         "and debt, cash and shares are from that year-end. Fetch again once the next 10-K is filed.")
     grid = None
+    bridge = Tagged(None, Provenance.CALCULATED, missing_reason="no DCF value to bridge from")
+    no_value = Tagged(None, Provenance.CALCULATED, missing_reason="needs a DCF value and a share price")
+    upside = implied_growth = implied_wacc = no_value
     if needs_input:
         result = Tagged(None, Provenance.CALCULATED, missing_reason=f"needs input: {', '.join(needs_input)}")
     elif elapsed >= 2:
@@ -228,16 +254,33 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
     elif w.value is None or fc.value is None:
         result = Tagged(None, Provenance.CALCULATED, missing_reason=w.missing_reason or fc.missing_reason)
     else:
-        args = (fc.value, w.value, growth.value, nd.value, minority.value, shares.value, ov.mid_year, elapsed)
+        args = (fc.value, w.value, growth.value, nd.value, minority.value, shares.value, ov.mid_year, elapsed,
+                associates.value)
         result = dcf(*args)
         if result.value is not None:
             grid = sensitivity(*args)
+            debt_lines = [claim("net_debt", nd)] if ov.net_debt is not None else net_debt_lines(last)
+            lines = debt_lines + [claim("minority_interest", minority), BridgeLine("associates", associates)]
+            bridge = equity_bridge(result.value.enterprise_value, lines, shares.value, result.value.equity_value)
+            upside = simple_return(price.value, result.value.value_per_share)
+            rest = args[2:]  # everything after the forecast and WACC
+
+            def at_growth(gr: Decimal) -> Tagged[DCFResult]:
+                f = forecast(Money(last["revenue"].value, USD), replace(drivers, start_growth=_yours(gr)),
+                             growth.value, ov.years)
+                return dcf(f.value, w.value, *rest) if f.value is not None else f
+
+            implied_growth = implied(at_growth, price.value, *GROWTH_SEARCH)
+            implied_wacc = implied(lambda r: dcf(fc.value, r, *rest), price.value,
+                                   growth.value + WACC_FLOOR_GAP, WACC_CEILING)
 
     return CompanyValuation(
         ticker=ticker, name=company.name, as_of=today, history=hist, drivers=drivers, growth_warning=warning, date_warning=date_warning,
         erp=erp, terminal_growth=growth, beta=beta, beta_used=beta_used, risk_free=rf, price=price,
         cost_of_equity=coe, cost_of_debt=rd, wacc=w, gross_debt=debt, net_debt=nd, minority_interest=minority,
-        diluted_shares=shares, forecast=fc, dcf=result, sensitivity=grid, needs_input=needs_input,
+        associates=associates, operating_lease=operating_lease, diluted_shares=shares, forecast=fc, dcf=result,
+        bridge=bridge, sensitivity=grid, value_range=None if grid is None else value_range(grid), upside=upside,
+        implied_growth=implied_growth, implied_wacc=implied_wacc, needs_input=needs_input,
     )
 
 

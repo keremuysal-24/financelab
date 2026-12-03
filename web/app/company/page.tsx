@@ -1,7 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import ToolHero from "@/components/ToolHero";
+import { SECTIONS } from "@/lib/sections";
+import { useState, ViewTransition, type FormEvent } from "react";
+
+const HERO = SECTIONS.find((s) => s.slug === "company")!.hero!;
 
 // Quick screen: one ticker in, one page out. Every number arrives from the API as a string; nothing is calculated here.
 type Tag = { value: unknown; display: string | null; provenance: string; source: string | null; missing_reason: string | null };
@@ -114,10 +118,26 @@ export default function CompanySnapshotPage() {
   const range = s?.value_range?.value;
 
   return (
-    <main className="sheet tone-valuation">
-      <header className="sheet-head">
-        <h1>Company snapshot</h1>
-      </header>
+    // slides up and fades in over the home page when opened from a home box (CSS: .tool-in in globals.css)
+    <ViewTransition enter={{ "open-tool": "tool-in", default: "none" }} default="none">
+    <div className="tool-page">
+    {/* Photo: Igor Passchier on Pexels (pexels.com/photo/28785366), free under the Pexels licence */}
+    <ToolHero src={HERO} title="company" kind="Company snapshot" tag="SEC EDGAR" />
+    <main className="tool-body tool-sheet">
+      <section className="tool-intro">
+        <div>
+          <p className="tool-label">What it answers:</p>
+          <p className="tool-summary">Is this company worth a closer look? Type a US ticker and the page pulls the latest 10-K filings and prices, then lays out returns, the business, its debt and a first DCF value on one page. Every figure is tagged with where it came from, so you can see what is sourced, what is calculated and what is an assumption.</p>
+        </div>
+        <div>
+          <p className="tool-label">Inputs:</p>
+          <p className="tool-list">US ticker<br />10-K financials<br />Prices<br />Equity risk premium</p>
+        </div>
+        <div>
+          <p className="tool-label">Output:</p>
+          <p className="tool-list">Returns<br />Margins and debt<br />DCF value per share</p>
+        </div>
+      </section>
       <form className="panel form" onSubmit={onTicker}>
         <label className="field">
           US ticker
@@ -209,7 +229,9 @@ export default function CompanySnapshotPage() {
           <p className="meta">S sourced · C calculated · E estimated · A assumption · — missing (reason shown). Illustrative model output, not investment advice. Full model: <Link href="/valuation/company">company DCF</Link> · how returns work: <Link href="/returns">returns</Link>.</p>
         </>
       )}
-      <p className="sheet-foot"><Link href="/tools">← All tools</Link></p>
+      <p className="sheet-foot"><Link href="/">← All tools</Link></p>
     </main>
+    </div>
+    </ViewTransition>
   );
 }

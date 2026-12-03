@@ -84,6 +84,7 @@ import pytest  # noqa: E402
 
 from financelab.core.company import (  # noqa: E402
     INSTANT_ITEMS, cost_of_debt, gross_debt, growth_warning, historical_drivers, history, net_debt,
+    net_debt_lines,
 )
 from financelab.core.values import Money, Tagged  # noqa: E402
 
@@ -158,9 +159,45 @@ def test_net_debt():
     assert "finance_lease" in nd.source and "commercial_paper" not in nd.source  # absent pieces aren't 0
 
 
+def test_net_debt_lines_match_net_debt():
+    # bridge lines: -100 debt, -10 finance lease, +30 cash; they sum to minus net debt (80)
+    (y,) = history(year_facts(2024, long_term_debt=100, finance_lease=10, cash=30, operating_lease=40))
+    lines = net_debt_lines(y)
+    assert [(l.label, l.amount.value.amount) for l in lines] == [
+        ("long_term_debt", -100), ("finance_lease", -10), ("cash", 30)]  # operating lease is not a line
+    assert sum(l.amount.value.amount for l in lines) == -net_debt(y).value.amount
+
+
 def test_net_debt_uses_noncurrent_plus_current():
     (y,) = history(year_facts(2024, long_term_debt_noncurrent=70, long_term_debt_current=20, cash=10))
     assert net_debt(y).value == Money(Decimal(80), "USD")
+
+
+def test_interest_falls_back_to_nonoperating_tag():
+    # filers like MSFT moved from InterestExpense to InterestExpenseNonoperating; 3 on debt 50 -> 6%
+    facts = year_facts(2024, long_term_debt=50) + [fact("InterestExpenseNonoperating", 3)]
+    (y,) = history(facts)
+    assert y["interest_expense"].value == 3 and "InterestExpenseNonoperating" in y["interest_expense"].source
+    assert cost_of_debt(y["interest_expense"], gross_debt(y), gross_debt(y)).value == Decimal("0.06")
+
+
+def test_d_and_a_from_parts_when_no_total():
+    # no total D&A tag: depreciation 4 + amortisation of intangibles 1 = 5, so FCFF stays 20 x 0.75 + 5 - 6 - 1 = 13
+    no_da = {k: v for k, v in BASE.items() if k != "d_and_a"}
+    (y,) = history(year_facts(2024, depreciation=4, amortization=1, **no_da))
+    assert y["d_and_a"].value == 5 and y["d_and_a"].provenance is Provenance.CALCULATED
+    assert y.fcff.value == Money(Decimal(13), "USD")
+
+
+def test_d_and_a_parts_need_both():
+    no_da = {k: v for k, v in BASE.items() if k != "d_and_a"}
+    (y,) = history(year_facts(2024, depreciation=4, **no_da))  # amortisation unknown: not treated as 0
+    assert y["d_and_a"].value is None and y.fcff.value is None
+
+
+def test_reported_d_and_a_beats_parts():
+    (y,) = history(year_facts(2024, depreciation=4, amortization=1, **BASE))
+    assert y["d_and_a"].value == 5 and y["d_and_a"].provenance is Provenance.SOURCED
 
 
 def test_cost_of_debt():
@@ -249,3 +286,20 @@ def test_net_debt_to_ebitda_negative_ebitda():
     (y,) = history(year_facts(2024, ebit=-30, d_and_a=10, long_term_debt=200, cash=50))
     r = net_debt_to_ebitda(y)
     assert r.value is None and "not positive" in r.missing_reason
+
+
+def test_implied_start_growth_hand_checkable():
+    # FCFF = 10% of revenue, 2 years, terminal growth 0, WACC 10%, no debt, 1 share:
+    # revenue 100(1+g) both years -> EV = 10(1+g)/1.1 + 10(1+g)/1.21 + 100(1+g)/1.21 = 100(1+g)
+    # so a price of 110 implies g = 10%
+    from dataclasses import replace
+    from financelab.core.valuation import dcf, implied
+    usd = lambda x: Money(Decimal(x), "USD")
+    d = drivers(ebit_margin="0.1", tax_rate="0", d_and_a_pct="0", capex_pct="0", nwc_pct_of_change="0")
+
+    def value_at(g):
+        fc = forecast(usd(100), replace(d, start_growth=Tagged(g, Provenance.ASSUMPTION)), Decimal(0), years=2)
+        return dcf(fc.value, Decimal("0.10"), Decimal(0), usd(0), usd(0), Decimal(1))
+
+    r = implied(value_at, usd(110), Decimal("-0.5"), Decimal("1"))
+    assert abs(r.value - Decimal("0.10")) < Decimal("0.000001")

@@ -46,6 +46,19 @@ def test_xirr_bad_row_is_422_naming_the_row():
     assert r.status_code == 422
     assert r.json()["detail"].startswith("Row 2:")
 
+def test_real_return_hand_checkable_as_strings():
+    # illustrative: 10.25% nominal, 5% inflation -> 1.1025 / 1.05 - 1 = 5%
+    r = client.post("/api/returns/real", json={"nominal": "10.25", "inflation": "5"})
+    assert r.status_code == 200
+    assert r.json()["real_return"] == {"value": "0.05", "display": "5.00%", "provenance": "CALCULATED", "missing_reason": None}
+
+
+def test_real_return_bad_input_is_422_naming_the_field():
+    r = client.post("/api/returns/real", json={"nominal": "10,25", "inflation": "5"})
+    assert r.status_code == 422
+    assert r.json()["detail"].startswith("Nominal return:")
+
+
 DCF = {"fcffs": "110 121", "wacc": "10", "growth": "0", "net_debt": "200", "minority_interest": "0", "diluted_shares": "100", "currency": "EUR"}
 
 
@@ -67,3 +80,18 @@ def test_dcf_missing_keeps_reason():
 def test_dcf_bad_input_is_422_with_message():
     r = client.post("/api/valuation/dcf", json=DCF | {"wacc": "ten"})
     assert r.status_code == 422 and "WACC" in r.json()["detail"]
+
+
+def test_macro_inflation_without_db_session_is_404(monkeypatch):
+    from financelab.api import app as api
+
+    def none_loaded(session):
+        raise LookupError("no Dutch CPI loaded yet")
+
+    monkeypatch.setattr(api, "dutch_inflation", none_loaded)
+    app.dependency_overrides[api.get_session] = lambda: None
+    try:
+        r = client.get("/api/macro/inflation")
+    finally:
+        app.dependency_overrides.clear()
+    assert r.status_code == 404 and "no Dutch CPI" in r.json()["detail"]

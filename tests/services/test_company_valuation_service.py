@@ -22,11 +22,11 @@ YEAR = dict(revenue=100, ebit=20, income_tax=5, pretax_income=20, d_and_a=5, cap
 INPUTS = Overrides(erp=D("0.05"), terminal_growth=D("0.02"))
 
 
-def seed(session, *, ebit=20, with_price=True, skip=()):
+def seed(session, *, ebit=20, with_price=True, skip=(), extra=None):
     session.add(Company(cik=CIK, ticker=TICKER, name="Example Corp", source="illustrative"))
     session.flush()
     for year, revenue in ((1997, 100), (1998, 110), (1999, 121)):
-        for item, value in (YEAR | dict(revenue=revenue, ebit=ebit)).items():
+        for item, value in (YEAR | dict(revenue=revenue, ebit=ebit) | (extra or {})).items():
             if item in skip:
                 continue
             start = None if item in INSTANT_ITEMS else date(year, 1, 1)
@@ -113,6 +113,38 @@ def test_full_valuation_tags(session):
     assert v.beta.value.beta == pytest.approx(D(2))
     assert v.cost_of_equity.value == pytest.approx(D("0.14"))  # 4% + 2 x 5%
     assert v.minority_interest.provenance is Provenance.ASSUMPTION  # not reported -> stated, not hidden
+
+
+def test_bridge_reconciles_with_associates_and_lease_memo(session):
+    seed(session, extra=dict(associates=8, operating_lease=40))
+    v = value_company(session, TICKER, INPUTS, TODAY)
+    b, d = v.bridge.value, v.dcf.value
+    # EV - debt 50 + cash 10 - minority 0 + associates 8; the 40 of operating leases is shown, not deducted
+    assert [(l.label, l.amount.value.amount) for l in b.lines] == [
+        ("long_term_debt", -50), ("cash", 10), ("minority_interest", 0), ("associates", 8)]
+    assert b.equity_value == d.equity_value and b.reconciles
+    assert d.equity_value.amount == d.enterprise_value.amount - 50 + 10 + 8
+    assert v.associates.provenance is Provenance.SOURCED
+    assert v.operating_lease.value.amount == 40
+
+
+def test_net_debt_override_is_one_bridge_line(session):
+    seed(session)
+    v = value_company(session, TICKER, replace(INPUTS, net_debt=D(30)), TODAY)
+    assert [l.label for l in v.bridge.value.lines] == ["net_debt", "minority_interest", "associates"]
+    assert v.bridge.value.reconciles and v.associates.provenance is Provenance.ASSUMPTION
+
+
+def test_upside_and_reverse_dcf_round_trip(session):
+    seed(session)
+    v = value_company(session, TICKER, INPUTS, TODAY)
+    vps, price = v.dcf.value.value_per_share.amount, v.price.value.amount
+    assert v.upside.value == vps / price - 1
+    assert v.value_range.value.low.amount <= vps <= v.value_range.value.high.amount
+    # feeding each implied rate back in must give a value per share equal to the price
+    again = value_company(session, TICKER, replace(INPUTS, start_growth=v.implied_growth.value), TODAY)
+    assert abs(again.dcf.value.value_per_share.amount - price) < D("0.001")
+    assert (v.implied_wacc.value < v.wacc.value) == (vps < price)  # price above value -> market discounts at a lower rate
 
 
 def test_override_becomes_assumption(session):
