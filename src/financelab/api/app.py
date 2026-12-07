@@ -19,6 +19,7 @@ from financelab.core.values import Money, Tagged
 from financelab.db.session import get_sessionmaker
 from financelab.services.company_snapshot import company_snapshot
 from financelab.services.comps import compute_comps
+from financelab.services.football_field import football_field
 from financelab.services.company_valuation import fetch_company, overrides_from_text, value_company
 from financelab.services.macro import dutch_inflation, dutch_period_inflation
 from financelab.services.parsing import number
@@ -309,14 +310,37 @@ class CompsIn(BaseModel):
     net_debt: dict[str, str] = {}  # ticker -> net debt in USD millions, as the page shows it; replaces the 10-K's
 
 
-@app.post("/api/companies/{ticker}/comps")
-def company_comps(ticker: str, body: CompsIn, session: Session = Depends(get_session, scope="function")) -> dict:
+def _typed_net_debt(text: dict[str, str]) -> dict[str, Decimal]:
+    """ticker -> net debt typed in USD millions, as USD; blank entries are dropped."""
     try:
-        typed = {t: number(f"Net debt for {t.upper()}", v) * 1_000_000 for t, v in body.net_debt.items() if v.strip()}
+        return {t: number(f"Net debt for {t.upper()}", v) * 1_000_000 for t, v in text.items() if v.strip()}
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
+
+
+@app.post("/api/companies/{ticker}/comps")
+def company_comps(ticker: str, body: CompsIn, session: Session = Depends(get_session, scope="function")) -> dict:
+    typed = _typed_net_debt(body.net_debt)
     try:
         return _jsonable(compute_comps(session, ticker, body.peers, body.today or date.today(), typed))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+class FootballFieldIn(OverridesIn):
+    """The DCF inputs as on the company DCF form, plus the comps peer set."""
+
+    peers: list[str] = []
+    peer_net_debt: dict[str, str] = {}  # as CompsIn.net_debt: USD millions per ticker
+
+
+@app.post("/api/companies/{ticker}/football-field")
+def company_football_field(ticker: str, body: FootballFieldIn,
+                           session: Session = Depends(get_session, scope="function")) -> dict:
+    overrides = _overrides(body)
+    typed = _typed_net_debt(body.peer_net_debt)
+    try:
+        return _jsonable(football_field(session, ticker, overrides, body.peers, typed, body.today or date.today()))
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
 

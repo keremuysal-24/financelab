@@ -45,3 +45,15 @@ def test_net_debt_override_in_millions(seeded):  # noqa: F811
         api.app.dependency_overrides.clear()
     assert ok.json()["peers"][0]["multiples"]["ev_ebitda"]["value"] == "10"  # same as the reported 40
     assert bad.status_code == 422 and "PRX1" in bad.json()["detail"]
+
+
+def test_football_field_as_strings(seeded):  # noqa: F811
+    api.app.dependency_overrides[api.get_session] = lambda: seeded
+    try:
+        r = client.post("/api/companies/TGTX/football-field",
+                        json={"peers": ["PRX1", "PRX2", "PRX3"], "today": "2000-02-01"})
+    finally:
+        api.app.dependency_overrides.clear()
+    bars = {b["label"]: b["band"] for b in r.json()["bars"]}
+    assert bars["EV/EBITDA comps"]["value"]["mid"] == {"value": "20", "display": "20.00", "currency": "USD"}
+    assert bars["DCF"]["value"] is None and bars["DCF"]["missing_reason"]

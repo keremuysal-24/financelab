@@ -175,3 +175,34 @@ def test_real_return_deflation_raises_real_return():
 
 def test_real_return_rejects_inflation_at_minus_100_percent():
     assert real_return(Decimal("0.1"), Decimal("-1")).missing_reason == "inflation must be above -100%"
+
+
+# --- 52-week trading range (illustrative closes) ---
+
+from financelab.core.returns import fifty_two_week_range  # noqa: E402
+
+CLOSES = {date(2024, 1, 2): Decimal(5),  # over a year before the last close: outside the window
+          date(2024, 6, 3): Decimal(10), date(2024, 9, 2): Decimal(8), date(2024, 12, 2): Decimal(12),
+          date(2025, 3, 3): Decimal(11)}
+
+
+def test_52_week_range_hand_checkable():
+    r = fifty_two_week_range(CLOSES, date(2025, 3, 5), "USD").value
+    assert (r.low, r.low_date) == (Money(Decimal(8), "USD"), date(2024, 9, 2))  # the 5 in Jan 2024 is too old
+    assert (r.high, r.high_date) == (Money(Decimal(12), "USD"), date(2024, 12, 2))
+    assert (r.start, r.end) == (date(2024, 3, 3), date(2025, 3, 3))  # one year back from the last close
+
+
+def test_52_week_range_stale():
+    r = fifty_two_week_range(CLOSES, date(2025, 4, 1), "USD")
+    assert r.value is None and "fetch prices again" in r.missing_reason
+
+
+def test_52_week_range_needs_a_full_year():
+    short = {d: v for d, v in CLOSES.items() if d >= date(2024, 12, 1)}
+    r = fifty_two_week_range(short, date(2025, 3, 5), "USD")
+    assert r.value is None and "a full year" in r.missing_reason
+
+
+def test_52_week_range_no_prices():
+    assert fifty_two_week_range({}, date(2025, 3, 5), "USD").value is None

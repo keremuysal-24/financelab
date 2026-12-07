@@ -80,6 +80,42 @@ def period_return(series: dict[date, Decimal], end: date, years: int) -> Tagged[
     return Tagged(PeriodReturn(start_d, end_d, simple.value, growth.value), Provenance.CALCULATED)
 
 
+DAILY_STALE_DAYS = 7  # daily closes: a long weekend plus a holiday still leaves one under a week old
+FULL_YEAR_SLACK_DAYS = 7  # history may start a few trading days after the window opens
+
+
+@dataclass(frozen=True)
+class TradingRange:
+    low: Money
+    low_date: date
+    high: Money
+    high_date: date
+    start: date  # window: the year up to the last close
+    end: date  # the last close used
+
+
+def fifty_two_week_range(closes: dict[date, Decimal], end: date, currency: str) -> Tagged[TradingRange]:
+    """Lowest and highest close in the year up to the last close on or before `end`.
+
+    Uses closes, not intraday highs and lows, so it is slightly narrower than a broker's 52-week range.
+    Closes must be real traded prices (not dividend-adjusted), or the old end of the year reads too low.
+    """
+    end_d = _on_or_before(closes, end)
+    if end_d is None:
+        return Tagged(None, Provenance.CALCULATED, missing_reason=f"no closing price on or before {end}")
+    if (end - end_d).days > DAILY_STALE_DAYS:
+        return Tagged(None, Provenance.CALCULATED,
+                      missing_reason=f"latest close is {end_d}, {(end - end_d).days} days before {end}; fetch prices again")
+    start = years_before(end_d, 1)
+    if (min(closes) - start).days > FULL_YEAR_SLACK_DAYS:
+        return Tagged(None, Provenance.CALCULATED,
+                      missing_reason=f"prices start {min(closes)}; a 52-week range needs a full year from {start}")
+    window = {d: v for d, v in closes.items() if start < d <= end_d}
+    low_d, high_d = min(window, key=window.__getitem__), max(window, key=window.__getitem__)
+    return Tagged(TradingRange(Money(window[low_d], currency), low_d, Money(window[high_d], currency), high_d,
+                               start, end_d), Provenance.CALCULATED)
+
+
 XIRR_DAYS_PER_YEAR = Decimal(365)  # actual/365, as Excel's XIRR, so results match a spreadsheet
 XIRR_TOLERANCE = Decimal("1e-12")
 

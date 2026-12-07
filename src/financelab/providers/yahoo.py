@@ -9,13 +9,16 @@ from datetime import date
 import yfinance as yf
 
 
-def latest_close(symbol: str) -> tuple[date, float, str]:
-    """(date, real closing price, currency) of the most recent trading day."""
+def daily_closes(symbol: str) -> tuple[list[tuple[date, float]], str]:
+    """The last year of daily closes, oldest first, plus their currency.
+
+    Real traded prices: Yahoo's "Close" with auto_adjust=False is split-adjusted but not dividend-adjusted.
+    """
     t = yf.Ticker(symbol)
-    h = t.history(period="5d", auto_adjust=False)
+    h = t.history(period="1y", auto_adjust=False)
     if h.empty:
         raise LookupError(f"Yahoo returned no prices for {symbol}")
-    return h.index[-1].date(), float(h["Close"].iloc[-1]), t.fast_info.currency
+    return [(ts.date(), float(c)) for ts, c in h["Close"].items()], t.fast_info.currency
 
 
 def weekly_adjusted(symbol: str, years: int = 5) -> tuple[list[tuple[date, float]], str]:

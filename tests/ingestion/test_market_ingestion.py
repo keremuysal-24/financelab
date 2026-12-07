@@ -40,7 +40,7 @@ def erp_workbook(header=ERP_HEADER) -> bytes:
 def fakes(close=None, weekly=None, erp_xlsx=None):
     return dict(
         erp_xlsx=erp_xlsx or erp_workbook,
-        close=close or (lambda s: (date(1999, 11, 26), 101.23456789, "USD")),
+        close=close or (lambda s: ([(date(1999, 11, 26), 101.23456789)], "USD")),
         weekly=weekly or (lambda s, years=5: ([(date(1999, 11, 19), 100.0), (date(1999, 11, 26), 101.0)], "USD")),
         treasury_csv=lambda year: CSV,
         today=TODAY,
@@ -70,7 +70,7 @@ def test_yahoo_failure_reported(session):
 
 @needs_db
 def test_non_usd_close_is_missing(session):
-    r = ingest_market(session, "EXA", **fakes(close=lambda s: (date(1999, 11, 26), 10.0, "EUR")))
+    r = ingest_market(session, "EXA", **fakes(close=lambda s: ([(date(1999, 11, 26), 10.0)], "EUR")))
     assert r.price == "missing (currency is EUR, not USD)"
 
 
@@ -101,10 +101,19 @@ def test_real_close_and_rate_idempotent(session):
 @needs_db
 def test_later_close_same_day_replaces_intraday(session):
     """Fetching while the market is open stores a not-yet-final price; a later fetch must correct it."""
-    ingest_market(session, "EXA", **fakes(close=lambda s: (date(1999, 11, 26), 100.0, "USD")))  # midday
-    ingest_market(session, "EXA", **fakes(close=lambda s: (date(1999, 11, 26), 102.5, "USD")))  # after close
+    ingest_market(session, "EXA", **fakes(close=lambda s: ([(date(1999, 11, 26), 100.0)], "USD")))  # midday
+    ingest_market(session, "EXA", **fakes(close=lambda s: ([(date(1999, 11, 26), 102.5)], "USD")))  # after close
     closes = session.scalars(select(Price.close).where(Price.symbol == "EXA", Price.source == REAL_SOURCE)).all()
     assert closes == [Decimal("102.5")]
+
+
+@needs_db
+def test_year_of_closes_stored(session):
+    year = lambda s: ([(date(1999, 11, 24), 99.0), (date(1999, 11, 25), float("nan")), (date(1999, 11, 26), 101.0)], "USD")
+    ingest_market(session, "EXA", **fakes(close=year))
+    rows = session.execute(select(Price.price_date, Price.close).where(
+        Price.symbol == "EXA", Price.source == REAL_SOURCE).order_by(Price.price_date)).all()
+    assert rows == [(date(1999, 11, 24), Decimal("99")), (date(1999, 11, 26), Decimal("101"))]  # NaN day dropped
 
 
 def test_parse_erp_by_month():

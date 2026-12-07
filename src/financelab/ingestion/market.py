@@ -70,13 +70,16 @@ def _require_usd(currency: str) -> None:
 
 
 def _load_close(session: Session, ticker: str, close: Callable) -> None:
-    day, value, currency = close(ticker)
+    """A year of real daily closes: the latest is the share price, the year gives the 52-week range."""
+    series, currency = close(ticker)
     _require_usd(currency)
-    amount = to_decimal(value)
-    if amount is None:
-        raise ValueError(f"Yahoo gave an unusable close ({value})")
-    # Update, not skip: a fetch during trading hours stores today's unfinished bar; a later fetch corrects it.
-    stmt = insert(Price).values(_price_row(ticker, day, amount, currency, REAL_SOURCE))
+    rows = [_price_row(ticker, day, amount, currency, REAL_SOURCE)
+            for day, value in series if (amount := to_decimal(value)) is not None]
+    if not rows:
+        raise ValueError("Yahoo gave no usable closing prices")
+    # Update, not skip: a fetch during trading hours stores today's unfinished bar, and a split rewrites the
+    # past year; a later fetch corrects both.
+    stmt = insert(Price).values(rows)
     session.execute(stmt.on_conflict_do_update(constraint="uq_prices_symbol_date_source",
                                                set_={"close": stmt.excluded.close, "loaded_at": func.now()}))
 
@@ -146,7 +149,7 @@ def _attempt(session: Session, load: Callable[[], None]) -> str:
         return f"missing ({e})"
 
 
-def ingest_market(session: Session, ticker: str, *, close: Callable = yahoo.latest_close,
+def ingest_market(session: Session, ticker: str, *, close: Callable = yahoo.daily_closes,
                   weekly: Callable = yahoo.weekly_adjusted, treasury_csv: Callable = treasury.daily_csv,
                   erp_xlsx: Callable = damodaran.erp_xlsx, today: date) -> MarketResult:
     ticker = normalize_ticker(ticker)  # Yahoo also writes class shares as BRK-B

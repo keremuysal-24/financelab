@@ -2,6 +2,7 @@
 
 import GuideLink from "@/components/GuideLink";
 import { NUM, TAG, millions, post, raw, type MoneyOut, type Tag } from "./CompanyDcf";
+import FootballField from "./FootballField";
 import { useState, type FormEvent } from "react";
 
 // Every number arrives from the API as a string; this section only displays them.
@@ -208,6 +209,7 @@ export default function TradingComps() {
               not last twelve months. Illustrative model output, not investment advice.
             </p>
           </div>
+          {asked && <FootballField ticker={asked.target} peers={asked.peers} netDebt={typed} />}
         </>
       )}
       <GuideLink to="company-valuation" />
