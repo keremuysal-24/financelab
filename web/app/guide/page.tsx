@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import CompanyValuation from "./CompanyValuation";
 import Dcf from "./Dcf";
+import Macro from "./Macro";
+import Portfolio from "./Portfolio";
 import Returns from "./Returns";
 
 export const metadata: Metadata = {
@@ -10,9 +12,11 @@ export const metadata: Metadata = {
 
 // One place for the theory behind the tools; the tool pages link here instead of carrying their own explainers.
 const CHAPTERS = [
-  { id: "returns", name: "Returns: simple return and CAGR" },
+  { id: "returns", name: "Returns: simple return, CAGR, XIRR and real return" },
   { id: "dcf", name: "Discounted cash flow (DCF)" },
   { id: "company-valuation", name: "Valuing a listed company" },
+  { id: "dutch-inflation", name: "Macro: Dutch inflation" },
+  { id: "risk-metrics", name: "Portfolio: volatility, Sharpe, drawdown, VaR and ES" },
 ];
 
 export default function GuidePage() {
@@ -42,6 +46,8 @@ export default function GuidePage() {
         <Returns />
         <Dcf />
         <CompanyValuation />
+        <Macro />
+        <Portfolio />
       </main>
     </div>
   );

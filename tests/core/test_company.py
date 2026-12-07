@@ -303,3 +303,38 @@ def test_implied_start_growth_hand_checkable():
 
     r = implied(value_at, usd(110), Decimal("-0.5"), Decimal("1"))
     assert abs(r.value - Decimal("0.10")) < Decimal("0.000001")
+
+
+# --- debt tag changes (illustrative; KO moved to the "...AndCapitalLeaseObligations" tags from FY2024) ---
+
+def lease_inclusive_debt(year: int, noncurrent, current) -> list[dict]:
+    end = date(year, 12, 31)
+    return [fact("LongTermDebtAndCapitalLeaseObligations", noncurrent, start=None, end=end),
+            fact("LongTermDebtAndCapitalLeaseObligationsCurrent", current, start=None, end=end)]
+
+
+def test_lease_inclusive_debt_tags_are_read_without_double_counting_leases():
+    # 70 + 20 already includes finance leases, so the separately tagged lease (10) must not be added again
+    (y,) = history(lease_inclusive_debt(2024, 70, 20) + year_facts(2024, finance_lease=10, cash=10))
+    assert gross_debt(y).value == Money(Decimal(90), "USD")
+    assert net_debt(y).value == Money(Decimal(80), "USD")  # 90 - 10 cash
+    assert [l.label for l in net_debt_lines(y)] == ["long_term_debt_noncurrent", "long_term_debt_current", "cash"]
+
+
+def test_long_term_debt_that_vanishes_is_missing_not_zero():
+    # 2023 reports 100 of long-term debt; 2024 reports none: repaid or re-tagged? The data can't say.
+    *_, y = history(year_facts(2023, long_term_debt=100, cash=10) + year_facts(2024, cash=10))
+    for t in (net_debt(y), gross_debt(y)):
+        assert t.value is None and "2023-12-31" in t.missing_reason and "enter net debt" in t.missing_reason
+    assert any(l.amount.value is None for l in net_debt_lines(y))
+
+
+def test_long_term_debt_switching_to_noncurrent_plus_current_is_not_vanishing():
+    *_, y = history(year_facts(2023, long_term_debt=100) + year_facts(2024, long_term_debt_noncurrent=90))
+    assert net_debt(y).value == Money(Decimal(90), "USD")
+
+
+def test_net_income_falls_back_to_available_to_common():
+    (y,) = history([fact("NetIncomeLossAvailableToCommonStockholdersBasic", 7, start=date(2024, 1, 1),
+                         end=date(2024, 12, 31))])
+    assert y["net_income"].value == Decimal(7)

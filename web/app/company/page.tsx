@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import GuideLink from "@/components/GuideLink";
 import ToolHero from "@/components/ToolHero";
 import { SECTIONS } from "@/lib/sections";
 import { useState, ViewTransition, type FormEvent } from "react";
@@ -226,9 +227,10 @@ export default function CompanySnapshotPage() {
               </div>
             </form>
           </div>
-          <p className="meta">S sourced · C calculated · E estimated · A assumption · — missing (reason shown). Illustrative model output, not investment advice. Full model: <Link href="/valuation/company">company DCF</Link> · how returns work: <Link href="/returns">returns</Link>.</p>
+          <p className="meta">S sourced · C calculated · E estimated · A assumption · — missing (reason shown). Illustrative model output, not investment advice. Full model: <Link href="/valuation#company-dcf">company DCF</Link> · how returns work: <Link href="/returns">returns</Link>.</p>
         </>
       )}
+      <GuideLink to="company-valuation" />
       <p className="sheet-foot"><Link href="/">← All tools</Link></p>
     </main>
     </div>

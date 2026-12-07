@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import GuideLink from "@/components/GuideLink";
 import { SECTIONS } from "@/lib/sections";
 import { useEffect, useState, ViewTransition } from "react";
 
@@ -115,6 +116,7 @@ export default function MacroPage() {
           </section>
         )}
 
+        <GuideLink to="dutch-inflation" />
         <p className="tool-foot"><Link href="/">All tools</Link></p>
       </main>
     </div>

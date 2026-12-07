@@ -18,8 +18,11 @@ from financelab.core.valuation import GROWTH_STEPS, WACC_STEPS
 from financelab.core.values import Money, Tagged
 from financelab.db.session import get_sessionmaker
 from financelab.services.company_snapshot import company_snapshot
+from financelab.services.comps import compute_comps
 from financelab.services.company_valuation import fetch_company, overrides_from_text, value_company
-from financelab.services.macro import dutch_inflation
+from financelab.services.macro import dutch_inflation, dutch_period_inflation
+from financelab.services.parsing import number
+from financelab.services.risk import risk_metrics
 from financelab.services.returns import compute_real_return, compute_returns, compute_xirr
 from financelab.services.valuation import compute_dcf
 
@@ -178,9 +181,10 @@ def get_session() -> Iterator[Session]:
 # Rates get a percent display, beta three decimals, everything else money-style.
 RATE_KEYS = {"erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
              "nwc_pct_of_change", "risk_free", "cost_of_equity", "cost_of_debt", "wacc", "r_squared",
-             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc"}
+             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "volatility", "depth", "var", "expected_shortfall", "confidence"}
 BETA_KEYS = {"beta", "beta_used"}
-MULTIPLE_KEYS = {"net_debt_to_ebitda"}
+MULTIPLE_KEYS = {"net_debt_to_ebitda", "ev_ebitda", "ev_ebit", "pe",
+                 "low", "q1", "median", "q3", "high"}  # the last five: PeerStats fields (ValueRange low/high are Money)
 
 
 def _display(x: Decimal, key: str | None) -> str:
@@ -216,7 +220,7 @@ def _jsonable(obj, key: str | None = None):
 
 def _field(value, name: str):
     """A bare rate or beta inside a result (R², terminal share of EV) still gets a display string."""
-    if isinstance(value, Decimal) and name in RATE_KEYS | BETA_KEYS:
+    if isinstance(value, Decimal) and name in RATE_KEYS | BETA_KEYS | MULTIPLE_KEYS:
         return {"value": _jsonable(value), "display": _display(value, name)}
     return _jsonable(value, name)
 
@@ -299,6 +303,24 @@ def company_snapshot_endpoint(ticker: str, body: OverridesIn,
         raise HTTPException(status_code=404, detail=str(e))
 
 
+class CompsIn(BaseModel):
+    peers: list[str]
+    today: date | None = None  # price date; defaults to today
+    net_debt: dict[str, str] = {}  # ticker -> net debt in USD millions, as the page shows it; replaces the 10-K's
+
+
+@app.post("/api/companies/{ticker}/comps")
+def company_comps(ticker: str, body: CompsIn, session: Session = Depends(get_session, scope="function")) -> dict:
+    try:
+        typed = {t: number(f"Net debt for {t.upper()}", v) * 1_000_000 for t, v in body.net_debt.items() if v.strip()}
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    try:
+        return _jsonable(compute_comps(session, ticker, body.peers, body.today or date.today(), typed))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
 # --- macro -------------------------------------------------------------------
 
 
@@ -321,3 +343,40 @@ def macro_inflation(session: Session = Depends(get_session, scope="function")) -
             "published": _one_decimal(m.published), "ours": _one_decimal(m.ours), "agrees": m.agrees,
         } for m in r.months],
     }
+
+
+@app.get("/api/macro/inflation/period")
+def macro_period_inflation(start: str, end: str, session: Session = Depends(get_session, scope="function")) -> dict:
+    """Dutch CPI inflation between two months (YYYY-MM), in total and per year."""
+    try:
+        source, r = dutch_period_inflation(session, start, end)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    if r.value is None:
+        missing = _percent(r)
+        return {"source": source, "months": None, "total": missing, "per_year": missing}
+    tagged = lambda x: _percent(Tagged(x, r.provenance))
+    return {"source": source, "months": r.value.months, "total": tagged(r.value.total), "per_year": tagged(r.value.per_year)}
+
+
+# --- portfolio ---------------------------------------------------------------
+
+
+@app.get("/api/portfolio/risk")
+def portfolio_risk(symbol: str, years: int = 5, risk_free: str = "", confidence: str = "95", today: date | None = None,
+                   session: Session = Depends(get_session, scope="function")) -> dict:
+    """Risk metrics from stored weekly closes. risk_free and confidence are typed in percent; blank uses the stored 10y yield."""
+    if not 1 <= years <= 20:
+        raise HTTPException(status_code=422, detail="Years: must be between 1 and 20")
+    try:
+        rf = number("Risk-free rate", risk_free) / 100 if risk_free.strip() else None
+        c = number("Confidence", confidence) / 100
+        if not Decimal("0.5") <= c < 1:
+            raise ValueError("Confidence: must be at least 50 and below 100")
+        return _jsonable(risk_metrics(session, symbol, today or date.today(), years, rf, c))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))

@@ -1,0 +1,216 @@
+"use client";
+
+import GuideLink from "@/components/GuideLink";
+import { NUM, TAG, millions, post, raw, type MoneyOut, type Tag } from "./CompanyDcf";
+import { useState, type FormEvent } from "react";
+
+// Every number arrives from the API as a string; this section only displays them.
+type Row = {
+  ticker: string; name: string; period_end: string; price: Tag; shares: Tag; claims: Tag;
+  values: Record<string, Tag>; multiples: Record<string, Tag>;
+};
+type Shown = { value: string; display: string };
+type Stats = { count: number; excluded: string[]; low: Shown; q1: Shown; median: Shown; q3: Shown; high: Shown };
+type Implied = { low: MoneyOut; mid: MoneyOut; high: MoneyOut };
+type Comps = {
+  as_of: string; target: Row; peers: Row[];
+  stats: Record<string, Tag & { value: Stats | null }>;
+  implied_per_share: Record<string, Tag & { value: Implied | null }>;
+};
+
+const MULTIPLES: [string, string][] = [["ev_ebitda", "EV/EBITDA"], ["ev_ebit", "EV/EBIT"], ["pe", "P/E"]];
+const AMOUNTS: [string, string][] = [["market_cap", "Mkt cap"], ["enterprise_value", "EV"], ["ebitda", "EBITDA"]];
+const STATS: (keyof Stats)[] = ["low", "q1", "median", "q3", "high"];
+const STAT_LABEL: Record<string, string> = { low: "Low", q1: "Q1", median: "Median", q3: "Q3", high: "High" };
+
+const tickers = (text: string) => text.split(/[\s,;]+/).map((t) => t.trim()).filter(Boolean);
+
+// One cell: the figure (amounts in millions), its provenance letter, and its source or missing reason on hover.
+function Cell({ t, m, bold }: { t: Tag; m?: boolean; bold?: boolean }) {
+  if (t.value === null) return <td style={NUM} title={t.missing_reason ?? undefined}>—</td>;
+  const text = m ? millions(raw(t)) : t.display;
+  return <td style={NUM} title={t.source ?? t.provenance.toLowerCase()}>{bold ? <b>{text}</b> : text} <sup>{TAG[t.provenance]}</sup></td>;
+}
+
+function CompanyRow({ r, target }: { r: Row; target?: boolean }) {
+  return (
+    <tr className={target ? "ledger-total" : undefined}>
+      <th scope="row" title={r.name}>{target ? <b>{r.ticker} (target)</b> : r.ticker}</th>
+      <td style={NUM}>{r.period_end}</td>
+      <Cell t={r.price} />
+      {AMOUNTS.map(([k]) => <Cell key={k} t={r.values[k]} m />)}
+      {MULTIPLES.map(([k]) => <Cell key={k} t={r.multiples[k]} bold={target} />)}
+    </tr>
+  );
+}
+
+// The trading comps section of the Valuation page: value a fetched company at its peers' multiples.
+export default function TradingComps() {
+  const [c, setC] = useState<Comps | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [asked, setAsked] = useState<{ target: string; peers: string[] } | null>(null);
+  const [typed, setTyped] = useState<Record<string, string>>({}); // ticker -> net debt you entered, USD millions
+
+  async function compare(target: string, peers: string[], netDebt: Record<string, string>) {
+    setBusy("Comparing…");
+    setC(await post(`/api/companies/${encodeURIComponent(target)}/comps`, { peers, net_debt: netDebt }));
+    setAsked({ target, peers });
+  }
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const target = String(form.get("target")).trim().toUpperCase();
+    const peers = tickers(String(form.get("peers")));
+    setError(null);
+    setC(null);
+    setTyped({});
+    try {
+      if (form.has("refresh")) {
+        for (const t of [target, ...peers]) {  // one at a time: the SEC asks for a gentle request rate
+          setBusy(`Fetching ${t}…`);
+          await post(`/api/companies/${encodeURIComponent(t)}/fetch`);
+        }
+      }
+      await compare(target, peers, {});
+    } catch (err) {
+      setError(err instanceof TypeError ? "Can't reach the finlab API. Is it running on port 8010?" : (err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function onRecalculate(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const entered = Object.fromEntries([...new FormData(e.currentTarget)].map(([k, v]) => [k, String(v).trim()]));
+    setError(null);
+    try {
+      await compare(asked!.target, asked!.peers, entered);
+      setTyped(entered);
+    } catch (err) {
+      setError(err instanceof TypeError ? "Can't reach the finlab API. Is it running on port 8010?" : (err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // Companies whose 10-K net debt can't be read, plus any you already overrode.
+  const needDebt = c ? [c.target, ...c.peers].filter((r) => r.claims.value === null || typed[r.ticker]) : [];
+
+  const excluded = c ? [...new Set(MULTIPLES.flatMap(([k, l]) => (c.stats[k].value?.excluded ?? []).map((x) => `${l} · ${x}`)))] : [];
+  const price = c?.target.price;
+
+  return (
+    <section className="tool-calc" id="trading-comps" aria-labelledby="trading-comps-title">
+      <p className="tool-label" id="trading-comps-title">Trading comparables (peer multiples):</p>
+      <p className="tool-hint">
+        What would the market pay for this company, judging by what it pays for similar ones? Pick a target and at
+        least three peers in the same business. Each peer&apos;s EV/EBITDA, EV/EBIT and P/E come from its latest 10-K
+        and share price. The target is then valued at the peers&apos; Q1, median and Q3 multiples.
+      </p>
+      <form className="panel form" onSubmit={onSubmit} aria-labelledby="trading-comps-title">
+        <label className="field">
+          Target ticker
+          <input name="target" placeholder="e.g. KO" autoComplete="off" required />
+        </label>
+        <label className="field field-wide">
+          Peer tickers (space or comma separated)
+          <input name="peers" placeholder="e.g. PEP KDP MNST" autoComplete="off" required />
+        </label>
+        <label className="field field-check">
+          <input type="checkbox" name="refresh" defaultChecked />
+          Fetch the latest 10-K and prices first (one SEC request per company)
+        </label>
+        <div className="form-actions">
+          <button className="button" disabled={!!busy}>{busy ?? "Compare"}</button>
+        </div>
+      </form>
+
+      {error && <p className="error" role="alert">{error}</p>}
+
+      {c && (
+        <>
+          <div className="panel" style={{ overflowX: "auto" }} aria-live="polite">
+            <p className="eyebrow">Peer multiples (amounts in USD millions, last fiscal year)</p>
+            <table className="ledger">
+              <thead>
+                <tr>
+                  <th scope="col">Ticker</th><td style={NUM}><b>FY end</b></td><td style={NUM}><b>Price</b></td>
+                  {AMOUNTS.map(([k, l]) => <td style={NUM} key={k}><b>{l}</b></td>)}
+                  {MULTIPLES.map(([k, l]) => <td style={NUM} key={k}><b>{l}</b></td>)}
+                </tr>
+              </thead>
+              <tbody>
+                {c.peers.map((r) => <CompanyRow key={r.ticker} r={r} />)}
+                {STATS.map((s) => (
+                  <tr key={s}>
+                    <th scope="row">{s === "median" ? <b>Peer median</b> : `Peer ${STAT_LABEL[s]}`}</th>
+                    <td colSpan={2 + AMOUNTS.length} />
+                    {MULTIPLES.map(([k]) => {
+                      const st = c.stats[k];
+                      const v = st.value?.[s] as Shown | undefined;
+                      return <td style={NUM} key={k} title={st.missing_reason ?? undefined}>{v ? (s === "median" ? <b>{v.display}</b> : v.display) : "—"}</td>;
+                    })}
+                  </tr>
+                ))}
+                <CompanyRow r={c.target} target />
+              </tbody>
+            </table>
+            <p className="meta">
+              Hover a cell for its source or why it is missing · S sourced, C calculated, A assumption ·
+              peer statistics leave the target out
+            </p>
+            {excluded.length > 0 && <p className="meta">Left out: {excluded.join("; ")}</p>}
+          </div>
+
+          {needDebt.length > 0 && (
+            <form className="panel form" onSubmit={onRecalculate} aria-label="Net debt you enter">
+              <p className="eyebrow">Net debt you enter (USD millions)</p>
+              {needDebt.map((r) => (
+                <label className="field" key={r.ticker}>
+                  {r.ticker}
+                  <input name={r.ticker} inputMode="decimal" autoComplete="off" defaultValue={typed[r.ticker] ?? ""} placeholder="from the 10-K balance sheet" />
+                  <span className="meta" style={{ overflowWrap: "anywhere" }}>{r.claims.value === null ? r.claims.missing_reason : `your input: ${r.claims.source}`}</span>
+                </label>
+              ))}
+              <p className="meta">Debt (bonds, loans, commercial paper, finance leases) minus cash and short-term securities. Negative means net cash. Leave blank to use the 10-K.</p>
+              <div className="form-actions">
+                <button className="button" disabled={!!busy}>{busy ?? "Recalculate"}</button>
+              </div>
+            </form>
+          )}
+
+          <div className="panel" style={{ overflowX: "auto" }}>
+            <p className="eyebrow">
+              Implied value per share for {c.target.ticker} (USD)
+              {price?.value != null && <> · share price {price.display}</>}
+            </p>
+            <table className="ledger">
+              <thead><tr><th scope="col">At the peers&apos;</th><td style={NUM}><b>Q1</b></td><td style={NUM}><b>Median</b></td><td style={NUM}><b>Q3</b></td></tr></thead>
+              <tbody>
+                {MULTIPLES.map(([k, l]) => {
+                  const t = c.implied_per_share[k];
+                  return (
+                    <tr key={k}>
+                      <th scope="row">{l}</th>
+                      {t.value
+                        ? [t.value.low, t.value.mid, t.value.high].map((m, i) => <td style={NUM} key={i}>{i === 1 ? <b>{m.display}</b> : m.display}</td>)
+                        : <td style={NUM} colSpan={3} title={t.missing_reason ?? undefined}>— {t.missing_reason}</td>}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            <p className="meta">
+              EV multiples: (multiple × target metric − net debt − minorities + associates) / diluted shares.
+              P/E: multiple × net income / diluted shares. Prices as of {c.as_of}; figures are the last fiscal year,
+              not last twelve months. Illustrative model output, not investment advice.
+            </p>
+          </div>
+        </>
+      )}
+      <GuideLink to="company-valuation" />
+    </section>
+  );
+}

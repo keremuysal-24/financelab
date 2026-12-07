@@ -21,7 +21,7 @@ WANTED_CONCEPTS: dict[str, tuple[str, ...]] = {
     "us-gaap": (
         "Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet",
         "OperatingIncomeLoss",
-        "IncomeTaxExpenseBenefit",
+        "IncomeTaxExpenseBenefit", "NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic",
         "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
         "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
         "DepreciationDepletionAndAmortization", "DepreciationAndAmortization",
@@ -29,6 +29,8 @@ WANTED_CONCEPTS: dict[str, tuple[str, ...]] = {
         "PaymentsToAcquirePropertyPlantAndEquipment",
         "IncreaseDecreaseInOperatingCapital",
         "LongTermDebt", "LongTermDebtNoncurrent", "LongTermDebtCurrent",
+        "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities", "LongTermDebtAndCapitalLeaseObligations",
+        "LongTermDebtAndCapitalLeaseObligationsCurrent",
         "ShortTermBorrowings", "CommercialPaper", "FinanceLeaseLiability", "OperatingLeaseLiability",
         "CashAndCashEquivalentsAtCarryingValue", "MarketableSecuritiesCurrent",
         "MinorityInterest", "EquityMethodInvestments",

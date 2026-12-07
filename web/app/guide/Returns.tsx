@@ -44,7 +44,7 @@ export default function Returns() {
   return (
     <article className="explainer" id="returns" aria-labelledby="returns-title">
       <header className="guide-chapter-head">
-        <h2 id="returns-title">Returns: simple return and CAGR</h2>
+        <h2 id="returns-title">Returns: simple return, CAGR, XIRR and real return</h2>
         <Link href="/returns">Open the Returns tool →</Link>
       </header>
 
@@ -126,7 +126,7 @@ export default function Returns() {
         </ul>
       </section>
 
-      <section>
+      <section id="xirr">
         <h3>Money-weighted return (XIRR)</h3>
         <p>
           Simple return and CAGR assume one amount was invested once and left alone. Real investors add and withdraw
@@ -167,6 +167,34 @@ export default function Returns() {
             <b>Short periods exaggerate.</b> Like CAGR, it is a yearly rate: a 5% gain over one month shows as about
             80% a year.
           </li>
+        </ul>
+      </section>
+
+      <section id="real-return">
+        <h3>Real return (after inflation)</h3>
+        <p>
+          A nominal return says how much more money you have; the <b>real return</b> says how much more you can buy
+          with it. It strips out inflation over the same period, using the Fisher relation:
+        </p>
+        <p className="formula">r<sub>real</sub> = (1 + r<sub>nominal</sub>) / (1 + π) − 1</p>
+        <ul>
+          <li><b>r<sub>nominal</sub></b>: the return in money terms, e.g. a CAGR or a total return</li>
+          <li><b>π</b>: inflation over the same period, yearly with a yearly return, total with a total return</li>
+        </ul>
+        <p>
+          <b>Worked example.</b> A 10.25% return with 5% inflation: 1.1025 / 1.05 − 1 = 5% real. The shortcut
+          10.25% − 5% = 5.25% overstates it, and the gap grows as rates rise.
+        </p>
+        <p>
+          <b>Fill from CBS CPI</b> takes inflation between two months from the Dutch CPI: total = P<sub>end</sub> /
+          P<sub>start</sub> − 1, and per year = (1 + total)<sup>12 / months</sup> − 1. Index 100 to 121 over 24 months
+          is 21% in total and 10% a year.
+        </p>
+        <p className="note">Illustrative numbers, not market or CBS data.</p>
+        <ul>
+          <li><b>Match the currency.</b> Use Dutch (or euro-area) inflation for a euro return; a dollar return needs US inflation.</li>
+          <li><b>Match the period.</b> Mixing a yearly return with total inflation, or different date ranges, gives a meaningless number.</li>
+          <li><b>Realised, not expected.</b> This uses inflation that happened; for a forecast you need expected inflation, which is itself an assumption.</li>
         </ul>
       </section>
 

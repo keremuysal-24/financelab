@@ -4,7 +4,7 @@ from decimal import Decimal
 import pytest
 
 from financelab.ingestion.cbs import load_cpi
-from financelab.services.macro import dutch_inflation
+from financelab.services.macro import dutch_inflation, dutch_period_inflation
 from tests.conftest import needs_db
 
 # Illustrative rows in CBS's shape, not real CBS data. Far-future dates sort first so the test sees its own rows
@@ -24,3 +24,16 @@ def test_recomputes_and_compares(session):
     assert jan.ours.value == Decimal("0.03") and jan.published.value == Decimal("0.03") and jan.agrees is True
     assert feb.ours.value is None and feb.agrees is None  # missing stays missing, never 0
     assert feb.cpi.missing_reason == "CBS has not published the index yet"
+
+
+@needs_db
+def test_period_inflation_from_stored_cpi(session):
+    load_cpi(session, fetch=lambda: ROWS)
+    source, r = dutch_period_inflation(session, "2998-01", "2999-01")
+    assert r.value.total == Decimal("0.03") and r.value.months == 12  # 103 / 100 - 1
+    assert "CBS" in source
+
+
+def test_period_inflation_bad_month_is_value_error():
+    with pytest.raises(ValueError, match="From: 'jan' is not a month"):
+        dutch_period_inflation(None, "jan", "2999-01")

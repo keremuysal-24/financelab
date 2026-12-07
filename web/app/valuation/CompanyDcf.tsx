@@ -1,15 +1,11 @@
 "use client";
 
-import Link from "next/link";
-import ToolHero from "@/components/ToolHero";
-import { SECTIONS } from "@/lib/sections";
-import { useState, ViewTransition, type FormEvent } from "react";
-
-const HERO = SECTIONS.find((s) => s.slug === "valuation")!.hero!;
+import GuideLink from "@/components/GuideLink";
+import { useState, type FormEvent } from "react";
 
 // Every number arrives from the API as a string (never a float); this page only displays them.
-type Tag = { value: unknown; display: string | null; provenance: string; source: string | null; missing_reason: string | null };
-type MoneyOut = { value: string; display: string; currency: string };
+export type Tag = { value: unknown; display: string | null; provenance: string; source: string | null; missing_reason: string | null };
+export type MoneyOut = { value: string; display: string; currency: string };
 type Shown = { value: string; display: string };
 type Year = { period_end: string; figures: Record<string, Tag>; change_in_nwc: Tag; tax_rate: Tag; fcff: Tag };
 type Range = { low: MoneyOut; high: MoneyOut; missing: number };
@@ -29,9 +25,9 @@ type Valuation = {
 type FetchSummary = { edgar: { name: string; cik: string; facts_inserted: number; facts_skipped: number }; market: Record<string, string> };
 
 // Number cells never wrap (a figure and its tag stay together); the panel scrolls sideways instead.
-const NUM = { whiteSpace: "nowrap", paddingLeft: 16 } as const;
+export const NUM = { whiteSpace: "nowrap", paddingLeft: 16 } as const;
 
-const TAG = { SOURCED: "S", CALCULATED: "C", ESTIMATED: "E", ASSUMPTION: "A" } as Record<string, string>;
+export const TAG = { SOURCED: "S", CALCULATED: "C", ESTIMATED: "E", ASSUMPTION: "A" } as Record<string, string>;
 
 // History rows: [key, label]; the last three are computed per year, the rest are 10-K figures.
 const ROWS: [string, string][] = [
@@ -68,7 +64,7 @@ const NEEDS: Record<string, string> = {
 };
 
 // Display only: a whole-dollar string to millions with exact integer (BigInt) rounding, never a float.
-function millions(value: string): string {
+export function millions(value: string): string {
   const n = BigInt(value.split(".")[0]);
   const million = BigInt(1000000); // BigInt() not 1000000n: tsconfig targets below ES2020
   const half = n < BigInt(0) ? -million / BigInt(2) : million / BigInt(2);
@@ -81,14 +77,15 @@ function Cell({ t, k: key }: { t: Tag | undefined; k: string }) {
   return <td style={NUM} title={t.source ?? t.provenance.toLowerCase()}>{text} <sup>{TAG[t.provenance]}</sup></td>;
 }
 
-async function post(url: string, body?: object) {
+export async function post(url: string, body?: object) {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : `The API answered ${res.status}.`);
   return data;
 }
 
-export default function CompanyValuationPage() {
+// The company DCF section of the Valuation page: fetch a 10-K, then value it with overridable assumptions.
+export default function CompanyDcf() {
   const [fetched, setFetched] = useState<FetchSummary | null>(null);
   const [v, setV] = useState<Valuation | null>(null);
   const [base, setBase] = useState<Valuation | null>(null); // the no-input run: its defaults and their reasoning
@@ -135,27 +132,13 @@ export default function CompanyValuationPage() {
   const up = !String(v?.upside?.value ?? "").startsWith("-");
 
   return (
-    <>
-    {/* slides up and fades in over the home page when opened from a home box (CSS: .tool-in in globals.css) */}
-    <ViewTransition enter={{ "open-tool": "tool-in", default: "none" }} default="none">
-    <div className="tool-page">
-    {/* Photo: Markus Spiske on Pexels (pexels.com/photo/4651145), free under the Pexels licence */}
-    <ToolHero src={HERO} title="company dcf" kind="Valuing a listed company" tag="10-K" />
-    <main className="tool-body tool-sheet">
-      <section className="tool-intro">
-        <div>
-          <p className="tool-label">What it answers:</p>
-          <p className="tool-summary">The full DCF for a real US company. The page fetches its 10-K history, builds free cash flow from EBIT, tax, D&A, capex and working capital, estimates the discount rate from beta, the Treasury yield and the equity risk premium, then values the equity. You can override any assumption and see the effect.</p>
-        </div>
-        <div>
-          <p className="tool-label">Inputs:</p>
-          <p className="tool-list">US ticker<br />10-K history<br />Beta and rates<br />Your assumptions</p>
-        </div>
-        <div>
-          <p className="tool-label">Output:</p>
-          <p className="tool-list">WACC build-up<br />Forecast FCFF<br />Value per share</p>
-        </div>
-      </section>
+    <section className="tool-calc" id="company-dcf" aria-labelledby="company-dcf-title">
+      <p className="tool-label" id="company-dcf-title">Value a listed company (10-K DCF):</p>
+      <p className="tool-hint">
+        The same DCF on a real US company. It fetches the 10-K history, builds free cash flow from EBIT, tax, D&amp;A,
+        capex and working capital, builds the WACC from beta, the Treasury yield and the equity risk premium, then
+        bridges to equity and compares the value with the share price. Override any assumption to see its effect.
+      </p>
 
       <form className="panel form" onSubmit={onFetch}>
         <label className="field">
@@ -236,6 +219,7 @@ export default function CompanyValuationPage() {
                 <b>{v.ticker}: DCF value ${dcf.value_per_share.display} per share vs price ${v.price.display}, {up ? "upside" : "downside"} {v.upside.display ?? "—"}.</b>
                 {range && <> Range ${range.low.display}–${range.high.display} (WACC ±1pp, terminal growth ±0.5pp{range.missing > 0 && `; ${range.missing} cells left out where growth ≥ WACC`}).</>}
               </p>
+              <GuideLink to="upside-and-range" />
               <section className="results" aria-live="polite">
                 <Figure label="Value per share (USD)" value={dcf.value_per_share.display}
                   formula={`vs. price ${v.price.display} (${v.price.source ?? "your input"})`} />
@@ -255,6 +239,7 @@ export default function CompanyValuationPage() {
                   </tbody>
                 </table>
                 <p className="meta">Each figure is solved by bisection so the DCF value per share equals the price ${v.price.display}. It holds only if every other driver is right; if no value in the search range reaches the price, the line says so.</p>
+                <GuideLink to="reverse-dcf" />
               </div>
 
               {bridge && (
@@ -275,6 +260,7 @@ export default function CompanyValuationPage() {
                     Operating leases are not deducted: under US GAAP (ASC 842) their cost is already inside operating income, so FCFF has paid them.
                     Under IFRS 16 FCFF is before lease payments and the lease liability would be deducted here. Associates and minorities are at book value.
                   </p>
+                  <GuideLink to="ev-to-equity-bridge" />
                 </div>
               )}
 
@@ -324,12 +310,8 @@ export default function CompanyValuationPage() {
           )}
         </>
       )}
-
-      <p className="sheet-foot"><Link href="/valuation">← Manual DCF</Link> · <Link href="/">All tools</Link> · <Link href="/guide#company-valuation">How this works: read the Guide →</Link></p>
-    </main>
-    </div>
-    </ViewTransition>
-    </>
+      <GuideLink to="company-valuation" />
+    </section>
   );
 }
 
@@ -345,7 +327,7 @@ function Override({ name, label, t, m }: { name: string; label: string; t: Tag; 
 }
 
 // The plain string value of a Tag, whether it holds a number or a Money.
-function raw(t: Tag): string {
+export function raw(t: Tag): string {
   return typeof t.value === "object" ? (t.value as MoneyOut).value : (t.value as string);
 }
 

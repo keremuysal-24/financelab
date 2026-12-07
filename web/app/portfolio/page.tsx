@@ -1,0 +1,184 @@
+"use client";
+
+import Link from "next/link";
+import GuideLink from "@/components/GuideLink";
+import { useState, type FormEvent } from "react";
+
+// Values arrive as strings from the API so they are never turned into floats.
+type Tagged = { value: string | null; display: string | null; provenance: string; source: string | null; missing_reason: string | null };
+type Drawdown = { depth: { value: string; display: string }; peak_date: string | null; trough_date: string | null; recovery_date: string | null };
+type Risk = {
+  symbol: string; start_date: string; end_date: string; observations: number;
+  volatility: Tagged; risk_free: Tagged; sharpe: Tagged;
+  max_drawdown: Omit<Tagged, "value"> & { value: Drawdown | null };
+  confidence: { value: string; display: string };
+  tail: Omit<Tagged, "value"> & { value: TailRisk | null };
+};
+type Rate = { value: string; display: string };
+type TailRisk = { var: Rate; expected_shortfall: Rate; tail_observations: number };
+
+export default function PortfolioPage() {
+  const [result, setResult] = useState<Risk | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams(Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>);
+      const res = await fetch(`/api/portfolio/risk?${params}`);
+      const data = await res.json();
+      if (!res.ok) {
+        setResult(null);
+        setError(typeof data.detail === "string" ? data.detail : "Please check the inputs.");
+      } else {
+        setResult(data);
+      }
+    } catch {
+      setError("Can't reach the finlab API. Is it running on port 8010?");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="tool-page">
+      {/* no cover photo yet: a plain dark cover */}
+      <header className="tool-hero tool-hero-plain">
+        <nav className="home-links" aria-label="More">
+          <Link href="/" className="home-mark" aria-label="Finlab home">F.</Link>
+          <Link href="/guide">Guide</Link>
+          <Link href="/notes">IBEB</Link>
+          <Link href="/blog">Blog</Link>
+        </nav>
+        <h1>portfolio</h1>
+        <p className="tool-hero-kind">Risk metrics</p>
+        <p className="tool-hero-tag">2026</p>
+      </header>
+
+      <main className="tool-body">
+        <section className="tool-intro">
+          <div>
+            <p className="tool-label">What it answers:</p>
+            <p className="tool-summary">
+              How bumpy was the ride, how bad did it get, and was the return worth it? Volatility is how widely the weekly returns swung
+              around their average, scaled to a year. The Sharpe ratio divides the return above a risk-free rate by
+              that volatility: the extra return earned per unit of risk taken. Both use weekly total returns
+              (dividends included) from the prices stored for a ticker.
+            </p>
+          </div>
+          <div>
+            <p className="tool-label">Inputs:</p>
+            <p className="tool-list">Ticker (stored prices)<br />Years of history<br />Risk-free rate<br />Confidence level</p>
+          </div>
+          <div>
+            <p className="tool-label">Output:</p>
+            <p className="tool-list">Volatility, per year<br />Sharpe ratio<br />Max drawdown<br />VaR and expected shortfall</p>
+          </div>
+        </section>
+
+        <section className="tool-calc" aria-labelledby="risk-title">
+          <p className="tool-label" id="risk-title">Risk metrics:</p>
+          <p className="tool-hint">
+            Works for tickers already stored (fetch a new one on the Company page; the S&amp;P 500 is ^GSPC). Leave the
+            risk-free rate blank to use the latest stored 10-year Treasury yield.
+          </p>
+          <form className="tool-form" onSubmit={onSubmit}>
+            <label className="tool-field">
+              Ticker
+              <input name="symbol" placeholder="e.g. MSFT" autoComplete="off" required />
+            </label>
+            <label className="tool-field">
+              Years
+              <input name="years" defaultValue="5" inputMode="numeric" autoComplete="off" required />
+            </label>
+            <label className="tool-field">
+              Risk-free rate (%)
+              <input name="risk_free" placeholder="stored 10y yield" inputMode="decimal" autoComplete="off" />
+            </label>
+            <label className="tool-field">
+              Confidence (%)
+              <input name="confidence" defaultValue="95" inputMode="decimal" autoComplete="off" required />
+            </label>
+            <button className="tool-button" disabled={busy}>{busy ? "Calculating…" : "Calculate"}</button>
+          </form>
+
+          {error && <p className="tool-error" role="alert">{error}</p>}
+
+          {result && (
+            <>
+              <div className="tool-results" aria-live="polite">
+                <Figure label="Volatility, per year" formula="sd(weekly R) × √52" t={result.volatility} />
+                <Figure label="Sharpe ratio" formula="mean(R − r_f/52) / sd(R) × √52" t={result.sharpe} />
+                <DrawdownFigure t={result.max_drawdown} />
+                <TailFigure label="Value at risk, 1 week" r={result} pick={(v) => v.var}
+                  formula={(v) => `loss not exceeded in ${result.confidence.display} of weeks · ${v.tail_observations} worst of ${result.observations}`} />
+                <TailFigure label="Expected shortfall, 1 week" r={result} pick={(v) => v.expected_shortfall}
+                  formula={(v) => `average loss of the ${v.tail_observations} worst weeks`} />
+                <Figure label="Risk-free rate" formula={(result.risk_free.source ?? "").split(": http")[0] /* label only; the URL is in the API response */} t={result.risk_free} />
+              </div>
+              <p className="tool-meta">
+                {result.symbol}: {result.observations} weekly returns, closes {result.start_date} to {result.end_date}
+              </p>
+            </>
+          )}
+          <GuideLink to="risk-metrics" />
+        </section>
+        <p className="tool-foot"><Link href="/">All tools</Link></p>
+      </main>
+    </div>
+  );
+}
+
+function Figure({ label, formula, t }: { label: string; formula: string; t: Tagged }) {
+  return (
+    <div>
+      <p className="tool-label">{label}</p>
+      {t.display === null ? (
+        <p className="tool-missing">Not available: {t.missing_reason}</p>
+      ) : (
+        <p className="tool-figure">{t.display}</p>
+      )}
+      <p className="tool-meta">{formula} · {t.provenance.toLowerCase()} · rounded for display</p>
+    </div>
+  );
+}
+
+function DrawdownFigure({ t }: { t: Risk["max_drawdown"] }) {
+  const d = t.value;
+  return (
+    <div>
+      <p className="tool-label">Max drawdown</p>
+      {d === null ? (
+        <p className="tool-missing">Not available: {t.missing_reason}</p>
+      ) : (
+        <p className="tool-figure">{d.depth.display}</p>
+      )}
+      <p className="tool-meta">
+        {d?.peak_date
+          ? `peak ${d.peak_date} → trough ${d.trough_date} · ${d.recovery_date ? `back to the peak ${d.recovery_date}` : "not yet recovered"} · `
+          : d ? "prices never fell below an earlier close · " : ""}
+        min(P / running peak − 1) · {t.provenance.toLowerCase()}
+      </p>
+    </div>
+  );
+}
+
+function TailFigure({ label, r, pick, formula }: {
+  label: string; r: Risk; pick: (v: TailRisk) => Rate; formula: (v: TailRisk) => string;
+}) {
+  const v = r.tail.value;
+  return (
+    <div>
+      <p className="tool-label">{label}</p>
+      {v === null ? (
+        <p className="tool-missing">Not available: {r.tail.missing_reason}</p>
+      ) : (
+        <p className="tool-figure">{pick(v).display}</p>
+      )}
+      {v && <p className="tool-meta">{formula(v)} · historical · {r.tail.provenance.toLowerCase()}</p>}
+    </div>
+  );
+}

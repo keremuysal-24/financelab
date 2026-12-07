@@ -2,6 +2,9 @@
 
 import Link from "next/link";
 import ToolHero from "@/components/ToolHero";
+import GuideLink from "@/components/GuideLink";
+import CompanyDcf from "./CompanyDcf";
+import TradingComps from "./Comps";
 import { SECTIONS } from "@/lib/sections";
 import { useState, ViewTransition, type FormEvent } from "react";
 
@@ -78,18 +81,19 @@ export default function ValuationPage() {
       <section className="tool-intro">
         <div>
           <p className="tool-label">What it answers:</p>
-          <p className="tool-summary">What is a business worth today? A DCF adds up the free cash flows it is expected to produce, each discounted back at the WACC, plus a terminal value for everything after the forecast. Subtracting net debt and minorities gives the value of the equity, and dividing by diluted shares gives a value per share.</p>
+          <p className="tool-summary">What is a business worth today? A DCF adds up the free cash flows it is expected to produce, each discounted back at the WACC, plus a terminal value for everything after the forecast. The bridge from enterprise value to equity, divided by diluted shares, gives a value per share. Try the mechanics on your own numbers first, then run the same model on a listed company.</p>
         </div>
         <div>
           <p className="tool-label">Inputs:</p>
-          <p className="tool-list">Forecast FCFF<br />WACC<br />Terminal growth<br />Net debt<br />Diluted shares</p>
+          <p className="tool-list">Your FCFF, WACC and growth<br />or a US ticker (10-K, beta, rates)</p>
         </div>
         <div>
           <p className="tool-label">Output:</p>
-          <p className="tool-list">Enterprise value<br />Equity value<br />Value per share</p>
+          <p className="tool-list">Value per share vs price<br />EV-to-equity bridge<br />Sensitivity and reverse DCF<br />Trading comps vs peers</p>
         </div>
       </section>
-      <form className="panel form" onSubmit={onSubmit}>
+      <p className="tool-label" id="manual-dcf-title">Manual DCF (your own cash flows):</p>
+      <form className="panel form" onSubmit={onSubmit} aria-labelledby="manual-dcf-title">
         {FIELDS.map((f) => (
           <label key={f.name} className={`field${f.wide ? " field-wide" : ""}`}>
             {f.label}
@@ -140,7 +144,13 @@ export default function ValuationPage() {
         </>
       )}
 
-      <p className="sheet-foot"><Link href="/">← All tools</Link> · <Link href="/valuation/company">Value a listed company →</Link> · <Link href="/guide#dcf">How this works: read the Guide →</Link></p>
+      <GuideLink to="dcf" />
+
+      <CompanyDcf />
+
+      <TradingComps />
+
+      <p className="sheet-foot"><Link href="/">← All tools</Link></p>
     </main>
     </div>
     </ViewTransition>

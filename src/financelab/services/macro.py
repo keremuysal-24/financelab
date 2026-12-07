@@ -7,7 +7,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from financelab.core.macro import year_on_year
+from financelab.core.macro import PeriodInflation, period_inflation, year_on_year
 from financelab.core.values import Provenance, Tagged
 from financelab.db.models import MacroObservation
 from financelab.ingestion.cbs import CPI_SERIES, CPI_UNIT, INFLATION_SERIES, SOURCE
@@ -53,3 +53,22 @@ def dutch_inflation(session: Session, months: int = 13) -> Inflation:
         agrees = None if ours.value is None else abs(ours.value - published[m]) <= TOLERANCE
         out.append(InflationMonth(m, cpi, Tagged(published[m], Provenance.SOURCED, SOURCE), ours, agrees))
     return Inflation(SOURCE, CPI_UNIT, loaded_at, out)
+
+
+def _month(label: str, text: str) -> date:
+    try:
+        return date.fromisoformat(text.strip() + "-01")
+    except ValueError:
+        raise ValueError(f"{label}: {text!r} is not a month (use YYYY-MM)") from None
+
+
+def dutch_period_inflation(session: Session, start_text: str, end_text: str) -> tuple[str, Tagged[PeriodInflation]]:
+    """Dutch CPI inflation between two months typed as YYYY-MM, with its source.
+
+    Raises ValueError on a bad month and LookupError if no CPI has been loaded yet.
+    """
+    start, end = _month("From", start_text), _month("To", end_text)
+    index = _series(session, CPI_SERIES)  # one series, one base year (CPI_UNIT)
+    if not index:
+        raise LookupError("no Dutch CPI loaded yet: run python -m financelab.ingestion.cbs")
+    return SOURCE, period_inflation(index, start, end)

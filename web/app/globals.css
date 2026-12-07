@@ -269,6 +269,9 @@ a { color: var(--link); text-decoration: none; }
 
 /* corner links: plain black text, as on the home page; reads on the light-grey top of the photo */
 .tool-hero .home-links { top: 16px; }
+/* a cover with no photo yet: dark ground, white corner links */
+.tool-hero-plain { background: #1c1c1c; }
+.tool-hero-plain .home-links a { color: #ffffff; }
 .home-links .home-mark { margin-right: auto; font-family: var(--font-display); font-size: 26px; letter-spacing: -0.04em; text-transform: none; }
 .tool-body { max-width: 1560px; margin: 0 auto; padding: 120px 11% 96px; display: grid; gap: 96px; }
 .tool-label { margin: 0 0 14px; color: #9a9a9a; font-size: 14px; text-transform: uppercase; }
@@ -279,6 +282,8 @@ a { color: var(--link); text-decoration: none; }
 .tool-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 20px 32px; }
 .tool-field { display: grid; gap: 6px; font-size: 13px; color: #9a9a9a; }
 .tool-field input { width: 150px; font: inherit; font-size: 18px; color: #111111; background: transparent; border: 0; border-bottom: 1px solid #111111; border-radius: 0; padding: 6px 0; }
+.tool-field input[type="month"] { width: 180px; }
+.tool-form + .tool-meta, .tool-form + .tool-form, .tool-meta + .tool-form { margin-top: 20px; }
 .tool-field input:focus { outline: none; border-bottom-width: 2px; }
 .tool-field input::placeholder { color: #c4c4c4; }
 .tool-button { font: inherit; font-size: 15px; padding: 10px 22px; border: 0; border-radius: 999px; background: #111111; color: #ffffff; cursor: pointer; }

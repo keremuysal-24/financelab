@@ -2,14 +2,16 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import GuideLink from "@/components/GuideLink";
 import { SECTIONS } from "@/lib/sections";
-import { useState, ViewTransition, type FormEvent } from "react";
+import { useRef, useState, ViewTransition, type FormEvent } from "react";
 
 // Values arrive as strings from the API so they are never turned into floats.
 type Tagged = { value: string | null; display: string | null; provenance: string; missing_reason: string | null };
 type Result = { simple_return: Tagged; cagr: Tagged };
 type XirrResult = { xirr: Tagged };
 type RealResult = { real_return: Tagged };
+type PeriodInflation = { source: string; months: number | null; total: Tagged; per_year: Tagged };
 
 const HERO = SECTIONS.find((s) => s.slug === "returns")!.hero!;
 
@@ -112,11 +114,12 @@ export default function ReturnsPage() {
             <Figure label="CAGR" formula="(V_end / V_start)^(1/n) − 1" t={result.cagr} />
           </div>
         )}
+        <GuideLink to="returns" />
       </section>
 
       <XirrCalc />
       <RealCalc />
-      <p className="tool-foot"><Link href="/guide#returns">How this works: read the Guide →</Link> · <Link href="/">All tools</Link></p>
+      <p className="tool-foot"><Link href="/">All tools</Link></p>
     </main>
     </div>
     </ViewTransition>
@@ -213,11 +216,14 @@ function XirrCalc() {
           <Figure label="XIRR, per year" formula="Σ CF / (1 + r)^(days/365) = 0" t={result.xirr} />
         </div>
       )}
+      <GuideLink to="xirr" />
     </section>
   );
 }
 
 function RealCalc() {
+  const inflation = useRef<HTMLInputElement>(null);
+  const [cpiNote, setCpiNote] = useState<string | null>(null);
   const [result, setResult] = useState<RealResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -246,6 +252,31 @@ function RealCalc() {
     }
   }
 
+  async function fillFromCpi(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setError(null);
+    setCpiNote(null);
+    const form = new FormData(e.currentTarget);
+    try {
+      const params = new URLSearchParams({ start: String(form.get("from")), end: String(form.get("to")) });
+      const res = await fetch(`/api/macro/inflation/period?${params}`);
+      const data = await res.json();
+      if (!res.ok) {
+        setError(typeof data.detail === "string" ? data.detail : "Pick both months.");
+      } else {
+        const p = data as PeriodInflation;
+        if (p.per_year.display === null) {
+          setError(`No CBS CPI figure: ${p.per_year.missing_reason}`);
+        } else {
+          inflation.current!.value = p.per_year.display.replace("%", ""); // rounded to 0.01 point, as shown
+          setCpiNote(`${p.per_year.display} a year (${p.total.display} in total over ${p.months} months) · sourced from ${p.source}, calculated from the index`);
+        }
+      }
+    } catch {
+      setError("Can't reach the finlab API. Is it running on port 8010?");
+    }
+  }
+
   return (
     <section className="tool-calc" aria-labelledby="real-title">
       <p className="tool-label" id="real-title">Real return (after inflation):</p>
@@ -253,6 +284,18 @@ function RealCalc() {
         Both in percent and over the same period: a yearly return (e.g. the CAGR above) with yearly inflation, or a
         total return with total inflation. Use inflation for the currency the return is in (Dutch CPI for euros).
       </p>
+      <form className="tool-form" onSubmit={fillFromCpi}>
+        <label className="tool-field">
+          From month
+          <input type="month" name="from" required />
+        </label>
+        <label className="tool-field">
+          To month
+          <input type="month" name="to" required />
+        </label>
+        <button className="tool-button tool-button-quiet">Fill from CBS CPI</button>
+      </form>
+      {cpiNote && <p className="tool-meta">Dutch CPI inflation: {cpiNote}</p>}
       <form className="tool-form" onSubmit={onSubmit}>
         <label className="tool-field">
           Nominal return (%)
@@ -260,7 +303,7 @@ function RealCalc() {
         </label>
         <label className="tool-field">
           Inflation (%)
-          <input name="inflation" placeholder="e.g. 5" inputMode="decimal" autoComplete="off" required />
+          <input ref={inflation} name="inflation" placeholder="e.g. 5" inputMode="decimal" autoComplete="off" required />
         </label>
         <button className="tool-button" disabled={busy}>{busy ? "Calculating…" : "Calculate real return"}</button>
       </form>
@@ -272,6 +315,7 @@ function RealCalc() {
           <Figure label="Real return" formula="(1 + r_nominal) / (1 + π) − 1" t={result.real_return} />
         </div>
       )}
+      <GuideLink to="real-return" />
     </section>
   );
 }

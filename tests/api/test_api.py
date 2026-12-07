@@ -1,3 +1,6 @@
+from datetime import date
+from decimal import Decimal
+
 from fastapi.testclient import TestClient
 
 from financelab.api.app import app
@@ -95,3 +98,28 @@ def test_macro_inflation_without_db_session_is_404(monkeypatch):
     finally:
         app.dependency_overrides.clear()
     assert r.status_code == 404 and "no Dutch CPI" in r.json()["detail"]
+
+
+def test_macro_period_inflation_as_strings(monkeypatch):
+    from financelab.api import app as api
+    from financelab.core.macro import period_inflation
+
+    # illustrative index: 100 -> 121 over 24 months = 21% total, 10% a year
+    index = {date(2020, 1, 1): Decimal("100"), date(2022, 1, 1): Decimal("121")}
+    monkeypatch.setattr(api, "dutch_period_inflation",
+                        lambda session, s, e: ("CBS test", period_inflation(index, date(2020, 1, 1), date(2022, 1, 1))))
+    app.dependency_overrides[api.get_session] = lambda: None
+    try:
+        body = client.get("/api/macro/inflation/period", params={"start": "2020-01", "end": "2022-01"}).json()
+    finally:
+        app.dependency_overrides.clear()
+    assert body["months"] == 24 and body["source"] == "CBS test"
+    assert body["total"]["value"] == "0.21" and body["per_year"]["display"] == "10.00%"
+
+
+def test_portfolio_risk_rejects_bad_inputs():
+    assert client.get("/api/portfolio/risk", params={"symbol": "X", "years": 0}).status_code == 422
+    r = client.get("/api/portfolio/risk", params={"symbol": "X", "risk_free": "4,5"})
+    assert r.status_code == 422 and "Risk-free rate" in r.json()["detail"]
+    r = client.get("/api/portfolio/risk", params={"symbol": "X", "confidence": "100"})
+    assert r.status_code == 422 and "Confidence" in r.json()["detail"]

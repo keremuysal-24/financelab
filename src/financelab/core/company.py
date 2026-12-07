@@ -22,6 +22,7 @@ LINE_ITEMS: dict[str, tuple[str, ...]] = {
         "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments",
     ),
     "income_tax": ("IncomeTaxExpenseBenefit",),
+    "net_income": ("NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic"),  # attributable to the parent's shareholders, the P/E numerator's match
     "d_and_a": ("DepreciationDepletionAndAmortization", "DepreciationAndAmortization",
                 "DepreciationAmortizationAndAccretionNet"),
     # parts, for filers with no total D&A tag (e.g. MSFT tags its cash-flow total in its own taxonomy)
@@ -29,9 +30,10 @@ LINE_ITEMS: dict[str, tuple[str, ...]] = {
     "amortization": ("AmortizationOfIntangibleAssets",),
     "capex": ("PaymentsToAcquirePropertyPlantAndEquipment",),
     "change_in_nwc": ("IncreaseDecreaseInOperatingCapital",),
-    "long_term_debt": ("LongTermDebt",),
-    "long_term_debt_noncurrent": ("LongTermDebtNoncurrent",),
-    "long_term_debt_current": ("LongTermDebtCurrent",),
+    # the "...AndCapitalLeaseObligations" tags (KO from FY2024) include finance leases: see _debt_parts
+    "long_term_debt": ("LongTermDebt", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities"),
+    "long_term_debt_noncurrent": ("LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations"),
+    "long_term_debt_current": ("LongTermDebtCurrent", "LongTermDebtAndCapitalLeaseObligationsCurrent"),
     "short_term_borrowings": ("ShortTermBorrowings",),
     "commercial_paper": ("CommercialPaper",),
     "finance_lease": ("FinanceLeaseLiability",),
@@ -107,6 +109,7 @@ class YearFigures:
     change_in_nwc: Tagged[Decimal]  # reported, or rebuilt from the balance sheet
     tax_rate: Tagged[Decimal]
     fcff: Tagged[Money]
+    debt_warning: str | None = None  # set when long-term debt was reported the year before but not this year
 
     def __getitem__(self, item: str) -> Tagged[Decimal]:
         return self.figures[item]
@@ -173,7 +176,8 @@ def history(facts: list[dict], years: int = 5) -> list[YearFigures]:
         f["d_and_a"] = _d_and_a(f)
         nwc = _change_in_nwc(f, per_year[ends[i - 1]] if i else None)
         tax = _tax_rate(f)
-        out.append(YearFigures(end, f, nwc, tax, _fcff(f, tax, nwc)))
+        out.append(YearFigures(end, f, nwc, tax, _fcff(f, tax, nwc),
+                               _debt_warning(per_year[ends[i - 1]], f, ends[i - 1]) if i else None))
     return out[-years:]
 
 
@@ -256,15 +260,30 @@ DEBT_ITEMS = ("short_term_borrowings", "commercial_paper", "finance_lease")  # o
 CASH_ITEMS = ("cash", "marketable_securities")
 
 
+LONG_TERM = ("long_term_debt", "long_term_debt_noncurrent", "long_term_debt_current")
+
+
+def _debt_warning(prev: dict[str, Tagged], now: dict[str, Tagged], prev_end: date) -> str | None:
+    """Long-term debt reported last year but absent now: repaid or re-tagged, the data can't say. Never assume 0."""
+    if any(prev[k].value is not None for k in LONG_TERM) and all(now[k].value is None for k in LONG_TERM):
+        return (f"long-term debt was reported for {prev_end} but not for this year; it may have been repaid or "
+                "moved to a tag FinanceLab doesn't read. Check the 10-K and enter net debt yourself")
+    return None
+
+
 def _debt_parts(y: YearFigures) -> list[str]:
     if y["long_term_debt"].value is not None:
         long_term = ["long_term_debt"]  # already includes the current portion
     else:
         long_term = [k for k in ("long_term_debt_noncurrent", "long_term_debt_current") if y[k].value is not None]
-    return long_term + [k for k in DEBT_ITEMS if y[k].value is not None]
+    # sources start with the concept name; lease-inclusive debt tags already hold the finance leases
+    leases_inside = any("CapitalLease" in (y[k].source or "") for k in long_term)
+    return long_term + [k for k in DEBT_ITEMS if y[k].value is not None and not (leases_inside and k == "finance_lease")]
 
 
 def gross_debt(y: YearFigures) -> Tagged[Money]:
+    if y.debt_warning:
+        return _calc_missing(y.debt_warning)
     parts = _debt_parts(y)
     if not parts:
         return _calc_missing("no debt reported in the 10-K; if the company has none, enter 0")
@@ -273,6 +292,8 @@ def gross_debt(y: YearFigures) -> Tagged[Money]:
 
 def net_debt(y: YearFigures) -> Tagged[Money]:
     """Debt minus cash and securities. Only pieces the 10-K reports are used; the source names them."""
+    if y.debt_warning:
+        return _calc_missing(y.debt_warning)
     debt, cash = _debt_parts(y), [k for k in CASH_ITEMS if y[k].value is not None]
     if not debt and not cash:
         return _calc_missing("neither debt nor cash reported; enter net debt yourself")
@@ -288,6 +309,8 @@ def net_debt_lines(y: YearFigures) -> list[BridgeLine]:
     operating income, so FCFF has paid them; deducting the liability too would count them twice.
     (Under IFRS 16 FCFF is before lease payments, and lease liabilities would belong here.)
     """
+    if y.debt_warning:
+        return [claim("long_term_debt", _calc_missing(y.debt_warning))]
     sourced = lambda k: Tagged(Money(y[k].value, USD), Provenance.SOURCED, source=y[k].source)
     return ([claim(k, sourced(k)) for k in _debt_parts(y)]
             + [BridgeLine(k, sourced(k)) for k in CASH_ITEMS if y[k].value is not None])
