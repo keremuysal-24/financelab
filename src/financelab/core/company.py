@@ -49,6 +49,43 @@ LINE_ITEMS: dict[str, tuple[str, ...]] = {
     "liabilities_current": ("LiabilitiesCurrent",),
 }
 
+# The same line items in the IFRS taxonomy (ESEF filings). Tags checked against 24 Dutch 2024 filings.
+# An empty tuple means not mapped yet, so the item comes back missing with a reason, never 0.
+IFRS_LINE_ITEMS: dict[str, tuple[str, ...]] = {
+    "revenue": ("Revenue", "RevenueFromContractsWithCustomers"),
+    "ebit": ("ProfitLossFromOperatingActivities",),  # IFRS has no defined "operating profit"; this is the company's own subtotal
+    "pretax_income": ("ProfitLossBeforeTax",),
+    "income_tax": ("IncomeTaxExpenseContinuingOperations",),
+    "net_income": ("ProfitLossAttributableToOwnersOfParent", "ProfitLossAttributableToOrdinaryEquityHoldersOfParentEntity"),
+    # the last two include impairments, so they can overstate D&A in a write-down year
+    "d_and_a": ("DepreciationAndAmortisationExpense", "AdjustmentsForDepreciationAndAmortisationExpense",
+                "DepreciationAmortisationAndImpairmentLossReversalOfImpairmentLossRecognisedInProfitOrLoss",
+                "AdjustmentsForDepreciationAndAmortisationExpenseAndImpairmentLossReversalOfImpairmentLossRecognisedInProfitOrLoss"),
+    "depreciation": (),
+    "amortization": (),
+    # PP&E only, like the US map; capitalised software/development (PurchaseOfIntangibleAssets...) is left out
+    "capex": ("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
+              "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets"),
+    "change_in_nwc": (),  # IncreaseDecreaseInWorkingCapital uses the cash-flow sign (opposite of fcff's); rebuilt from the balance sheet instead
+    # Debt and leases wait for stage 3: IFRS splits debt into bonds/notes/other lines, and some totals
+    # (Wolters Kluwer's LongtermBorrowings) already include IFRS 16 lease liabilities.
+    "long_term_debt": (),
+    "long_term_debt_noncurrent": (),
+    "long_term_debt_current": (),
+    "short_term_borrowings": (),
+    "commercial_paper": (),
+    "finance_lease": (),
+    "operating_lease": (),
+    "cash": ("CashAndCashEquivalents",),
+    "marketable_securities": (),
+    "minority_interest": ("NoncontrollingInterests",),
+    "associates": ("InvestmentAccountedForUsingEquityMethod", "InvestmentsInAssociatesAccountedForUsingEquityMethod"),
+    "diluted_shares": ("AdjustedWeightedAverageShares",),  # IAS 33 diluted weighted average; few companies tag it
+    "interest_expense": ("InterestExpense", "FinanceCosts"),  # FinanceCosts also holds lease and pension interest
+    "assets_current": ("CurrentAssets",),
+    "liabilities_current": ("CurrentLiabilities",),
+}
+
 # Balance-sheet items are measured at one date (no period_start); everything else is a flow over a year.
 INSTANT_ITEMS = frozenset({
     "long_term_debt", "long_term_debt_noncurrent", "long_term_debt_current", "short_term_borrowings",
@@ -65,9 +102,12 @@ def _qualifies(f: dict, instant: bool) -> bool:
     return f["period_start"] is not None and (f["period_end"] - f["period_start"]).days in ANNUAL_DAYS
 
 
-def annual_series(facts: list[dict], item: str) -> dict[date, Tagged[Decimal]]:
-    """One SOURCED value per fiscal year-end for a line item; years with no fact are simply absent."""
-    concepts = LINE_ITEMS[item]
+def annual_series(facts: list[dict], item: str, line_items: dict = LINE_ITEMS) -> dict[date, Tagged[Decimal]]:
+    """One SOURCED value per fiscal year-end for a line item; years with no fact are simply absent.
+
+    `line_items` is LINE_ITEMS for US GAAP facts or IFRS_LINE_ITEMS for ESEF facts.
+    """
+    concepts = line_items[item]
     instant = item in INSTANT_ITEMS
     latest: dict[tuple[str, date], dict] = {}  # (concept, period_end) -> latest-filed fact
     for f in facts:
