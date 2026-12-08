@@ -181,7 +181,7 @@ def get_session() -> Iterator[Session]:
 
 # Rates get a percent display, beta three decimals, everything else money-style.
 RATE_KEYS = {"erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
-             "nwc_pct_of_change", "risk_free", "cost_of_equity", "cost_of_debt", "wacc", "r_squared",
+             "nwc_pct_of_change", "risk_free", "country_risk_premium", "cost_of_equity", "cost_of_debt", "wacc", "r_squared",
              "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "volatility", "depth", "var", "expected_shortfall", "confidence"}
 BETA_KEYS = {"beta", "beta_used"}
 MULTIPLE_KEYS = {"net_debt_to_ebitda", "ev_ebitda", "ev_ebit", "pe",
@@ -258,6 +258,8 @@ class OverridesIn(BaseModel):
     capex_pct: str | None = None
     nwc_pct_of_change: str | None = None
     cost_of_debt: str | None = None
+    credit_spread: str | None = None
+    country_risk_premium: str | None = None
     risk_free: str | None = None
     beta: str | None = None
     price: str | None = None

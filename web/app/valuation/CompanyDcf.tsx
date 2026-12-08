@@ -14,7 +14,7 @@ type Dcf = { enterprise_value: MoneyOut; equity_value: MoneyOut; value_per_share
 type Valuation = {
   ticker: string; name: string; as_of: string; history: Year[]; drivers: Record<string, Tag>;
   growth_warning: string | null; date_warning: string | null; needs_input: string[];
-  erp: Tag; terminal_growth: Tag; beta_used: Tag; risk_free: Tag; price: Tag; cost_of_equity: Tag;
+  erp: Tag; terminal_growth: Tag; beta_used: Tag; risk_free: Tag; country_risk_premium: Tag; price: Tag; cost_of_equity: Tag;
   cost_of_debt: Tag; wacc: Tag; gross_debt: Tag; net_debt: Tag; minority_interest: Tag; diluted_shares: Tag;
   associates: Tag; operating_lease: Tag; bridge: Tag & { value: BridgeOut | null };
   beta: Tag & { value: { beta: Shown; r_squared: Shown; observations: number } | null };
@@ -50,6 +50,7 @@ const DRIVERS: [string, string][] = [
 // The fourth element marks amounts typed in millions, as shown everywhere else on the page.
 const OTHERS: [keyof Valuation, string, string, boolean?][] = [
   ["beta_used", "beta", "Beta"], ["risk_free", "risk_free", "Risk-free rate (%)"],
+  ["country_risk_premium", "country_risk_premium", "Country risk premium (%)"],
   ["cost_of_debt", "cost_of_debt", "Pre-tax cost of debt (%)"], ["price", "price", "Share price (USD)"],
   ["net_debt", "net_debt", "Net debt (USD millions)", true],
   ["minority_interest", "minority_interest", "Minority interest (USD millions)", true],
@@ -197,6 +198,11 @@ export default function CompanyDcf() {
             {DRIVERS.map(([key, label]) => <Override key={key} name={key} label={label} t={base.drivers[key]} />)}
             {v.growth_warning && <p className="meta field-wide"><b>⚠ {v.growth_warning}</b></p>}
             {OTHERS.map(([field, name, label, m]) => <Override key={name} name={name} label={label} t={base[field] as Tag} m={m} />)}
+            <label className="field">
+              Credit spread (%)
+              <input name="credit_spread" inputMode="decimal" autoComplete="off" placeholder="optional" />
+              <span className="meta">Instead of a cost of debt: risk-free + spread, from the company&apos;s rating or bond yields.</span>
+            </label>
 
             <label className="field field-check"><input type="checkbox" name="adjusted_beta" /> Blume-adjusted beta (0.67 × raw + 0.33)</label>
             <label className="field field-check"><input type="checkbox" name="mid_year" /> Mid-year discounting</label>
@@ -271,7 +277,8 @@ export default function CompanyDcf() {
                     <Line label="Risk-free rate" t={v.risk_free} />
                     <Line label={`Beta (raw ${beta?.beta.display ?? "—"}, R² ${beta?.r_squared.display ?? "—"}, ${beta?.observations ?? 0} weeks)`} t={v.beta_used} />
                     <Line label="Equity risk premium" t={v.erp} />
-                    <Line label="Cost of equity = rf + β × ERP" t={v.cost_of_equity} />
+                    <Line label="Country risk premium" t={v.country_risk_premium} />
+                    <Line label="Cost of equity = rf + β × (ERP + CRP)" t={v.cost_of_equity} />
                     <Line label="Pre-tax cost of debt" t={v.cost_of_debt} />
                     <Line label="Tax rate" t={v.drivers.tax_rate} />
                     <Line label="Gross debt (USD millions)" t={v.gross_debt} m />

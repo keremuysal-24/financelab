@@ -5,7 +5,7 @@ from decimal import Decimal as D
 import pytest
 
 from financelab.core.valuation import (
-    BridgeLine, capm_cost_of_equity, claim, dcf, equity_bridge, fcff, gordon_terminal_value, implied, wacc,
+    BridgeLine, annual_from_continuous, capm_cost_of_equity, claim, cost_of_debt_from_spread, dcf, equity_bridge, fcff, gordon_terminal_value, implied, wacc,
 )
 from financelab.core.values import Tagged
 from financelab.core.values import CurrencyMismatchError, Money, Provenance
@@ -50,6 +50,31 @@ def test_capm_hand_checkable():
 def test_capm_beta_one_earns_market_return():
     # β = 1 → r_f + ERP = 0.03 + 0.05 = 0.08, the market's expected return
     assert capm_cost_of_equity(D("0.03"), D("1"), D("0.05")).value == D("0.08")
+
+
+def test_capm_with_country_risk_premium_hand_checkable():
+    # Illustrative inputs. 0.03 + 1.2 x (0.05 + 0.01) = 0.03 + 0.072 = 0.102
+    assert capm_cost_of_equity(D("0.03"), D("1.2"), D("0.05"), D("0.01")).value == D("0.102")
+
+
+def test_annual_from_continuous_hand_checkable():
+    # e^r - 1 = r + r²/2 + r³/6 + ... ; r = 0.03: 0.03 + 0.00045 + 0.0000045 = 0.0304545 (next term ~3e-8)
+    assert annual_from_continuous(D("0.03")).value.quantize(D("0.0000001")) == D("0.0304545")
+    assert annual_from_continuous(D("0")).value == D("0")
+
+
+def test_cost_of_debt_from_spread_hand_checkable():
+    # Illustrative inputs. 0.03 + 0.015 = 0.045
+    assert cost_of_debt_from_spread(D("0.03"), D("0.015")).value == D("0.045")
+
+
+def test_euro_wacc_chain_hand_checkable():
+    # Illustrative inputs: r_f 3%, β 1.2, ERP 5%, CRP 1%, spread 1.5%, E 600 / D 400, tax 25%.
+    # r_e = 0.102, r_d = 0.045
+    # WACC = 0.6 x 0.102 + 0.4 x 0.045 x 0.75 = 0.0612 + 0.0135 = 0.0747
+    re = capm_cost_of_equity(D("0.03"), D("1.2"), D("0.05"), D("0.01")).value
+    rd = cost_of_debt_from_spread(D("0.03"), D("0.015")).value
+    assert wacc(eur("600"), eur("400"), re, rd, D("0.25")).value == D("0.0747")
 
 
 # --- WACC ---------------------------------------------------------------

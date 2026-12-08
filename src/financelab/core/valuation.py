@@ -29,9 +29,31 @@ def fcff(ebit: Money, tax_rate: Decimal, d_and_a: Money, capex: Money, change_in
     return Tagged(nopat + d_and_a - capex - change_in_nwc, Provenance.CALCULATED)  # + / - check currencies
 
 
-def capm_cost_of_equity(risk_free: Decimal, beta: Decimal, equity_risk_premium: Decimal) -> Tagged[Decimal]:
-    """r_e = r_f + β x ERP, where ERP = E[R_m] - r_f."""
-    return Tagged(risk_free + beta * equity_risk_premium, Provenance.CALCULATED)
+def capm_cost_of_equity(
+    risk_free: Decimal, beta: Decimal, equity_risk_premium: Decimal, country_risk_premium: Decimal = Decimal(0)
+) -> Tagged[Decimal]:
+    """r_e = r_f + β x (ERP + CRP), where ERP = E[R_m] - r_f in a mature market.
+
+    CRP scales with beta (Damodaran's "beta approach"): a company more exposed to the market
+    is assumed to be more exposed to its country's risk too. CRP = 0 for a mature market.
+    """
+    return Tagged(risk_free + beta * (equity_risk_premium + country_risk_premium), Provenance.CALCULATED)
+
+
+def annual_from_continuous(rate: Decimal) -> Tagged[Decimal]:
+    """r_annual = e^r_cc - 1: the annually compounded rate that grows money as fast as r_cc compounded continuously.
+
+    The DCF discounts with (1 + r)^t, so a continuously compounded yield (the ECB curve) must be converted first.
+    """
+    return Tagged(rate.exp() - 1, Provenance.CALCULATED)
+
+
+def cost_of_debt_from_spread(risk_free: Decimal, credit_spread: Decimal) -> Tagged[Decimal]:
+    """r_d = r_f + credit spread. Pre-tax; WACC applies the tax shield.
+
+    Use the same currency and maturity for r_f as the debt (e.g. EUR debt over a euro 10y yield).
+    """
+    return Tagged(risk_free + credit_spread, Provenance.CALCULATED)
 
 
 def wacc(

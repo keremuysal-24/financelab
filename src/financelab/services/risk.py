@@ -10,6 +10,7 @@ from financelab.core.beta import simple_returns
 from financelab.core.returns import STALE_DAYS, years_before
 from financelab.core.risk import Drawdown, TailRisk, historical_tail_risk, max_drawdown, sharpe, volatility
 from financelab.core.values import Provenance, Tagged
+from financelab.core.company import USD
 from financelab.services.company_valuation import _adjusted, _risk_free
 
 WEEKS_PER_YEAR = 52  # the stored adjusted closes are weekly bars
@@ -41,7 +42,7 @@ def risk_metrics(session: Session, symbol: str, today: date, years: int = 5,
         raise LookupError(f"no close for {symbol} within {STALE_DAYS} days before {today}; fetch prices again")
     window = sorted(d for d in closes if years_before(end, years) <= d <= end)
     returns = simple_returns([closes[d] for d in window])
-    rf = _risk_free(session, today, risk_free)
+    rf = _risk_free(session, today, risk_free, USD)  # prices are stored only after a USD check
     return RiskMetrics(
         symbol=symbol, start_date=window[0], end_date=end, observations=len(returns),
         volatility=volatility(returns, WEEKS_PER_YEAR),

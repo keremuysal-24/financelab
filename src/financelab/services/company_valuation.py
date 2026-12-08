@@ -18,11 +18,12 @@ from financelab.core.company import (
     net_debt, net_debt_lines,
 )
 from financelab.core.valuation import (
-    BridgeLine, DCFResult, EquityBridge, ValueRange, capm_cost_of_equity, claim, dcf, equity_bridge, implied,
-    sensitivity, value_range, wacc,
+    BridgeLine, DCFResult, EquityBridge, ValueRange, annual_from_continuous, capm_cost_of_equity, claim,
+    cost_of_debt_from_spread, dcf, equity_bridge, implied, sensitivity, value_range, wacc,
 )
 from financelab.core.values import Money, Provenance, Tagged
 from financelab.db.models import Company, FinancialFact, Price, Rate
+from financelab.ingestion.ecb import EUR_RATE_SERIES
 from financelab.ingestion.edgar import ingest_company, normalize_ticker
 from financelab.ingestion.market import (
     ADJUSTED_SOURCE, ERP_SERIES, MARKET_INDEX, RATE_SERIES, REAL_SOURCE, ingest_market,
@@ -54,6 +55,8 @@ class Overrides:
     nwc_pct_of_change: Decimal | None = None
     beta: Decimal | None = None
     cost_of_debt: Decimal | None = None
+    credit_spread: Decimal | None = None  # alternative to cost_of_debt: r_d = r_f + spread
+    country_risk_premium: Decimal | None = None  # default 0: a mature market
     risk_free: Decimal | None = None
     price: Decimal | None = None  # USD per share
     minority_interest: Decimal | None = None  # USD
@@ -78,6 +81,7 @@ class CompanyValuation:
     beta: Tagged[BetaResult]
     beta_used: Tagged[Decimal]
     risk_free: Tagged[Decimal]
+    country_risk_premium: Tagged[Decimal]
     price: Tagged[Money]
     cost_of_equity: Tagged[Decimal]
     cost_of_debt: Tagged[Decimal]
@@ -129,11 +133,26 @@ def _price(session: Session, ticker: str, today: date, override: Decimal | None)
     return Tagged(Money(row.close, row.currency), Provenance.SOURCED, source=f"{row.source}, close on {row.price_date}")
 
 
-def _risk_free(session: Session, today: date, override: Decimal | None) -> Tagged[Decimal]:
+def _latest_rate(session: Session, series: str, today: date) -> Rate | None:
+    return session.execute(select(Rate).where(Rate.series == series, Rate.rate_date <= today)
+                           .order_by(Rate.rate_date.desc())).scalar()
+
+
+def _risk_free(session: Session, today: date, override: Decimal | None, currency: str) -> Tagged[Decimal]:
+    """A government yield in the cash flows' own currency: discounting USD flows at a EUR rate mixes inflations."""
     if override is not None:
         return _yours(override)
-    row = session.execute(select(Rate).where(Rate.series == RATE_SERIES, Rate.rate_date <= today)
-                          .order_by(Rate.rate_date.desc())).scalar()
+    if currency == "EUR":
+        row = _latest_rate(session, EUR_RATE_SERIES, today)
+        if row is None:
+            return _ask("no stored ECB euro 10-year yield (run python -m financelab.ingestion.ecb); "
+                        "enter the risk-free rate")
+        return Tagged(annual_from_continuous(row.value).value, Provenance.CALCULATED,
+                      source=f"{row.value:.4%} continuously compounded on {row.rate_date}, as annual: e^r - 1. "
+                             f"{row.source}")
+    if currency != USD:
+        return _ask(f"no stored risk-free rate for {currency}; enter one")
+    row = _latest_rate(session, RATE_SERIES, today)
     if row is None:
         return _ask("no stored 10-year Treasury yield; enter the risk-free rate")
     return Tagged(row.value, Provenance.SOURCED, source=f"10-year Treasury par yield on {row.rate_date}: {row.source}")
@@ -191,7 +210,9 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
     since = years_before(today, BETA_YEARS)
     beta = regression_beta(_adjusted(session, ticker, since), _adjusted(session, MARKET_INDEX, since))
     beta_used = _beta_used(beta, ov)
-    rf = _risk_free(session, today, ov.risk_free)
+    rf = _risk_free(session, today, ov.risk_free, USD)  # SEC filers report in USD
+    crp = _yours(ov.country_risk_premium) if ov.country_risk_premium is not None else Tagged(
+        Decimal(0), Provenance.ASSUMPTION, source="none: a mature market (enter one for a riskier country)")
     shares = _yours(ov.diluted_shares) if ov.diluted_shares is not None else last["diluted_shares"]
 
     if ov.minority_interest is not None:
@@ -213,6 +234,10 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
 
     if ov.cost_of_debt is not None:
         rd = _yours(ov.cost_of_debt)
+    elif ov.credit_spread is not None:
+        rd = _ask("needs the risk-free rate to add the credit spread to") if rf.value is None else replace(
+            cost_of_debt_from_spread(rf.value, ov.credit_spread),
+            source=f"risk-free + your credit spread of {ov.credit_spread:.2%}")
     elif debt.value.amount == 0:
         rd = Tagged(Decimal(0), Provenance.ASSUMPTION, source="no debt, so cost of debt has no weight in WACC")
     else:
@@ -226,7 +251,7 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
     if None in (rf.value, beta_used.value, erp.value):
         coe = _ask("needs the risk-free rate, beta and equity risk premium")
     else:
-        coe = capm_cost_of_equity(rf.value, beta_used.value, erp.value)
+        coe = capm_cost_of_equity(rf.value, beta_used.value, erp.value, crp.value)
     if None in (coe.value, rd.value, price.value, shares.value, drivers.tax_rate.value):
         w = _ask("needs cost of equity, cost of debt, price, shares and tax rate")
     else:
@@ -276,7 +301,7 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
 
     return CompanyValuation(
         ticker=ticker, name=company.name, as_of=today, history=hist, drivers=drivers, growth_warning=warning, date_warning=date_warning,
-        erp=erp, terminal_growth=growth, beta=beta, beta_used=beta_used, risk_free=rf, price=price,
+        erp=erp, terminal_growth=growth, beta=beta, beta_used=beta_used, risk_free=rf, country_risk_premium=crp, price=price,
         cost_of_equity=coe, cost_of_debt=rd, wacc=w, gross_debt=debt, net_debt=nd, minority_interest=minority,
         associates=associates, operating_lease=operating_lease, diluted_shares=shares, forecast=fc, dcf=result,
         bridge=bridge, sensitivity=grid, value_range=None if grid is None else value_range(grid), upside=upside,
@@ -297,6 +322,7 @@ PERCENT_FIELDS = {
     "ebit_margin": "EBIT margin", "tax_rate": "Tax rate", "d_and_a_pct": "D&A % of revenue",
     "capex_pct": "CapEx % of revenue", "nwc_pct_of_change": "NWC % of revenue change",
     "cost_of_debt": "Cost of debt", "risk_free": "Risk-free rate",
+    "credit_spread": "Credit spread", "country_risk_premium": "Country risk premium",
 }
 PLAIN_FIELDS = {"beta": "Beta", "price": "Share price"}
 MILLION_FIELDS = {"minority_interest": "Minority interest", "net_debt": "Net debt", "diluted_shares": "Diluted shares"}  # typed in USD millions, as the page displays them
@@ -311,6 +337,8 @@ def overrides_from_text(text: dict[str, str | None], adjusted_beta: bool = False
         if raw:
             value = number(label, raw)
             parsed[name] = value / 100 if name in PERCENT_FIELDS else value * 1_000_000 if name in MILLION_FIELDS else value
+    if "cost_of_debt" in parsed and "credit_spread" in parsed:
+        raise ValueError("Cost of debt: enter either a cost of debt or a credit spread, not both")
     if not 1 <= years <= 20:
         raise ValueError("Forecast years: must be between 1 and 20")
     return Overrides(**parsed, adjusted_beta=adjusted_beta, mid_year=mid_year, years=years)

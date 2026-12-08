@@ -10,7 +10,10 @@ from financelab.core.company import INSTANT_ITEMS, LINE_ITEMS
 from financelab.core.values import Provenance
 from financelab.db.models import Company, FinancialFact, Price, Rate
 from financelab.ingestion.market import ADJUSTED_SOURCE, ERP_SERIES, MARKET_INDEX, REAL_SOURCE
-from financelab.services.company_valuation import HOUSE_TERMINAL_GROWTH, Overrides, value_company
+from financelab.ingestion.ecb import EUR_RATE_SERIES
+from financelab.services.company_valuation import (
+    HOUSE_TERMINAL_GROWTH, Overrides, _risk_free, overrides_from_text, value_company,
+)
 from tests.conftest import needs_db
 
 pytestmark = needs_db
@@ -205,3 +208,37 @@ def test_shares_and_net_debt_can_be_entered(session):
                       TODAY)
     assert v.needs_input == [] and v.dcf.value is not None
     assert v.diluted_shares.provenance is Provenance.ASSUMPTION and v.net_debt.value.amount == D(40)
+
+
+# --- Euro WACC inputs ----------------------------------------------------
+
+def test_credit_spread_builds_cost_of_debt(session):
+    # stored risk-free 4% + illustrative spread 2% = 6%
+    seed(session)
+    v = value_company(session, TICKER, replace(INPUTS, credit_spread=D("0.02")), TODAY)
+    assert v.cost_of_debt.value == D("0.06") and "credit spread of 2.00%" in v.cost_of_debt.source
+
+
+def test_country_risk_premium_scales_with_beta(session):
+    # r_e rises by β x CRP: with CRP 1%, by β x 0.01
+    seed(session)
+    base = value_company(session, TICKER, INPUTS, TODAY)
+    with_crp = value_company(session, TICKER, replace(INPUTS, country_risk_premium=D("0.01")), TODAY)
+    assert base.country_risk_premium.value == 0 and base.country_risk_premium.provenance is Provenance.ASSUMPTION
+    diff = with_crp.cost_of_equity.value - base.cost_of_equity.value
+    assert diff.quantize(D("1e-12")) == (base.beta_used.value * D("0.01")).quantize(D("1e-12"))  # 28-digit rounding
+
+
+def test_eur_risk_free_is_ecb_rate_converted_to_annual(session):
+    # illustrative 3% continuous -> e^0.03 - 1 = 0.0304545 annual
+    session.add(Rate(series=EUR_RATE_SERIES, rate_date=date(2000, 1, 31), value=D("0.03"), provenance="SOURCED",
+                     source="illustrative"))
+    session.flush()
+    rf = _risk_free(session, TODAY, None, "EUR")
+    assert rf.value.quantize(D("0.0000001")) == D("0.0304545") and rf.provenance is Provenance.CALCULATED
+    assert _risk_free(session, TODAY, None, "GBP").value is None  # no GBP series: asks, never borrows another
+
+
+def test_cost_of_debt_and_spread_not_both():
+    with pytest.raises(ValueError, match="not both"):
+        overrides_from_text({"cost_of_debt": "6", "credit_spread": "2"})
