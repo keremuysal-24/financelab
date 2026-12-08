@@ -11,6 +11,7 @@ from decimal import Decimal
 
 BASE_URL = "https://filings.xbrl.org"
 ENTITY_SEARCH_URL = BASE_URL + "/api/entities?filter={filter}"
+ENTITY_URL = BASE_URL + "/api/entities/{lei}"
 ENTITY_FILINGS_URL = BASE_URL + "/api/entities/{lei}/filings?page%5Bsize%5D=100"
 
 

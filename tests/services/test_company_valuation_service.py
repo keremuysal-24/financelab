@@ -26,7 +26,7 @@ INPUTS = Overrides(erp=D("0.05"), terminal_growth=D("0.02"))
 
 
 def seed(session, *, ebit=20, with_price=True, skip=(), extra=None):
-    session.add(Company(cik=CIK, ticker=TICKER, name="Example Corp", source="illustrative"))
+    session.add(Company(company_id=CIK, id_scheme="CIK", currency="USD", ticker=TICKER, name="Example Corp", source="illustrative"))
     session.flush()
     for year, revenue in ((1997, 100), (1998, 110), (1999, 121)):
         for item, value in (YEAR | dict(revenue=revenue, ebit=ebit) | (extra or {})).items():
@@ -34,7 +34,7 @@ def seed(session, *, ebit=20, with_price=True, skip=(), extra=None):
                 continue
             start = None if item in INSTANT_ITEMS else date(year, 1, 1)
             session.add(FinancialFact(
-                cik=CIK, taxonomy="us-gaap", concept=LINE_ITEMS[item][0], unit="USD", period_start=start,
+                company_id=CIK, taxonomy="us-gaap", concept=LINE_ITEMS[item][0], unit="USD", period_start=start,
                 period_end=date(year, 12, 31), form="10-K", accession=f"acc-{year}", filed=date(year + 1, 2, 1),
                 value=D(value), provenance="SOURCED", source="illustrative"))
     # 60 weeks: market alternates +1% / -1%, stock +2% / -2% -> beta 2

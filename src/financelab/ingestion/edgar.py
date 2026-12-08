@@ -80,7 +80,7 @@ def fact_rows(facts_json: dict, cik: str) -> list[dict]:
                     if f.get("form") not in ANNUAL_FORMS:
                         continue
                     rows.append(dict(
-                        cik=cik, taxonomy=taxonomy, concept=concept, unit=unit,
+                        company_id=cik, taxonomy=taxonomy, concept=concept, unit=unit,
                         period_start=date.fromisoformat(f["start"]) if f.get("start") else None,
                         period_end=date.fromisoformat(f["end"]),
                         fiscal_year=f.get("fy"), fiscal_period=f.get("fp"), form=f["form"],
@@ -96,6 +96,17 @@ def _check_currency(rows: list[dict]) -> None:
     others = sorted({r["unit"] for r in rows if len(r["unit"]) == 3 and r["unit"].isupper() and r["unit"] != "USD"})
     if others:
         raise ValueError(f"reports in {', '.join(others)}, not USD; currency conversion isn't supported")
+
+
+def store_company(session: Session, company: dict, rows: list[dict]) -> int:
+    """Upsert the company, insert facts not already stored. Returns how many facts were new."""
+    session.execute(insert(Company).values(company).on_conflict_do_update(
+        index_elements=["company_id"], set_={k: v for k, v in company.items() if k != "company_id"}))
+    if not rows:
+        return 0
+    stmt = (insert(FinancialFact).values(rows)
+            .on_conflict_do_nothing(constraint="uq_facts_identity").returning(FinancialFact.id))
+    return len(session.execute(stmt).all())
 
 
 def ingest_company(session: Session, ticker: str, fetch: Callable[[str], dict] = fetch_json) -> IngestResult:
@@ -114,16 +125,10 @@ def ingest_company(session: Session, ticker: str, fetch: Callable[[str], dict] =
     rows = fact_rows(facts, cik)
     _check_currency(rows)
 
-    company = dict(cik=cik, ticker=ticker, name=sub.get("name") or facts.get("entityName") or ticker,
+    company = dict(company_id=cik, id_scheme="CIK", currency="USD", ticker=ticker, name=sub.get("name") or facts.get("entityName") or ticker,
                    sic=sic, fiscal_year_end=sub.get("fiscalYearEnd") or None,
                    source=SUBMISSIONS_URL.format(cik=cik))
-    session.execute(insert(Company).values(company).on_conflict_do_update(
-        index_elements=["cik"], set_={k: v for k, v in company.items() if k != "cik"}))
-    inserted = 0
-    if rows:
-        stmt = (insert(FinancialFact).values(rows)
-                .on_conflict_do_nothing(constraint="uq_facts_identity").returning(FinancialFact.id))
-        inserted = len(session.execute(stmt).all())
+    inserted = store_company(session, company, rows)
     return IngestResult(ticker, cik, company["name"], inserted, len(rows) - inserted)
 
 

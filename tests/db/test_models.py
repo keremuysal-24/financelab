@@ -77,13 +77,13 @@ from financelab.db.models import Company, FinancialFact, Rate  # noqa: E402
 
 
 def company() -> Company:
-    return Company(cik="0000000001", ticker="EXA", name="Example Corp", sic="3571",
+    return Company(company_id="0000000001", id_scheme="CIK", currency="USD", ticker="EXA", name="Example Corp", sic="3571",
                    fiscal_year_end="1231", source="illustrative-test")
 
 
 def fact(**overrides) -> FinancialFact:
     fields = dict(
-        cik="0000000001", taxonomy="us-gaap", concept="Revenues", unit="USD",
+        company_id="0000000001", taxonomy="us-gaap", concept="Revenues", unit="USD",
         period_start=date(2024, 1, 1), period_end=date(2024, 12, 31), fiscal_year=2024,
         fiscal_period="FY", form="10-K", accession="0000000001-25-000001", filed=date(2025, 2, 1),
         value=Decimal("123.456789"), provenance="SOURCED", source="illustrative-test",
@@ -103,7 +103,7 @@ def test_fact_round_trips_decimal(session):
     session.add(fact())
     session.flush()
     session.expire_all()
-    value = session.scalars(select(FinancialFact.value).where(FinancialFact.cik == "0000000001")).one()
+    value = session.scalars(select(FinancialFact.value).where(FinancialFact.company_id == "0000000001")).one()
     assert value == Decimal("123.456789") and isinstance(value, Decimal)
 
 

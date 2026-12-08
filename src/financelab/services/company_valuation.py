@@ -111,8 +111,8 @@ def _ask(reason: str) -> Tagged:
     return Tagged(None, Provenance.ASSUMPTION, missing_reason=reason)
 
 
-def _facts(session: Session, cik: str) -> list[dict]:
-    rows = session.scalars(select(FinancialFact).where(FinancialFact.cik == cik)).all()
+def _facts(session: Session, company_id: str) -> list[dict]:
+    rows = session.scalars(select(FinancialFact).where(FinancialFact.company_id == company_id)).all()
     return [{c.name: getattr(r, c.name) for c in FinancialFact.__table__.columns} for r in rows]
 
 
@@ -193,7 +193,7 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
     company = session.scalar(select(Company).where(Company.ticker == ticker))
     if company is None:
         raise LookupError(f"no data for {ticker}; fetch it first")
-    hist = history(_facts(session, company.cik))
+    hist = history(_facts(session, company.company_id))
     if not hist:
         raise LookupError(f"no annual 10-K figures stored for {ticker}; fetch it again")
     last = hist[-1]

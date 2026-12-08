@@ -72,7 +72,7 @@ def _row(session: Session, ticker: str, today: date, typed_net_debt: Decimal | N
     company = session.scalar(select(Company).where(Company.ticker == ticker))
     if company is None:
         raise LookupError(f"no data for {ticker}; fetch it first")
-    hist = history(_facts(session, company.cik))
+    hist = history(_facts(session, company.company_id))
     if not hist:
         raise LookupError(f"no annual 10-K figures stored for {ticker}; fetch it again")
     last = hist[-1]

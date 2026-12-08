@@ -11,7 +11,7 @@ URL = "https://www.sec.gov/Archives/edgar/data/42/x/"
 
 def fact(concept="Revenues", value=100, start=date(2024, 1, 1), end=date(2024, 12, 31),
          filed=date(2025, 2, 1), unit="USD", form="10-K", fy=2024):
-    return dict(cik="0000000042", taxonomy="us-gaap", concept=concept, unit=unit, period_start=start,
+    return dict(company_id="0000000042", taxonomy="us-gaap", concept=concept, unit=unit, period_start=start,
                 period_end=end, fiscal_year=fy, fiscal_period="FY", form=form, accession="a",
                 filed=filed, value=Decimal(value), provenance="SOURCED", source=URL)
 

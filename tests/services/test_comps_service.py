@@ -28,12 +28,12 @@ def usd(x) -> Money:
 
 
 def seed(session, cik, ticker, *, ebit, d_and_a, net_income, price):
-    session.add(Company(cik=cik, ticker=ticker, name=f"{ticker} Corp", source="illustrative"))
+    session.add(Company(company_id=cik, id_scheme="CIK", currency="USD", ticker=ticker, name=f"{ticker} Corp", source="illustrative"))
     session.flush()
     items = dict(ebit=ebit, d_and_a=d_and_a, net_income=net_income, long_term_debt=50, cash=10, diluted_shares=10)
     for item, value in items.items():
         session.add(FinancialFact(
-            cik=cik, taxonomy="us-gaap", concept=LINE_ITEMS[item][0], unit="USD",
+            company_id=cik, taxonomy="us-gaap", concept=LINE_ITEMS[item][0], unit="USD",
             period_start=None if item in INSTANT_ITEMS else date(1999, 1, 1), period_end=date(1999, 12, 31),
             form="10-K", accession="acc-1999", filed=date(2000, 1, 15), value=D(value), provenance="SOURCED",
             source="illustrative"))

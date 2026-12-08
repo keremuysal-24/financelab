@@ -34,11 +34,18 @@ class Price(Base):
 
 
 class Company(Base):
-    """One SEC filer. Metadata from EDGAR's submissions file."""
+    """One listed company: a SEC filer (keyed by CIK) or an EU ESEF filer (keyed by LEI)."""
 
     __tablename__ = "companies"
+    __table_args__ = (
+        CheckConstraint("id_scheme IN ('CIK', 'LEI')", name="ck_companies_id_scheme"),
+        CheckConstraint("currency ~ '^[A-Z]{3}$'", name="ck_companies_currency_iso"),
+    )
 
-    cik: Mapped[str] = mapped_column(String(10), primary_key=True)  # zero-padded, e.g. "0000320193"
+    # CIK zero-padded to 10 ("0000320193") or a 20-character LEI ("724500TEM53I0U077B74")
+    company_id: Mapped[str] = mapped_column(String(20), primary_key=True)
+    id_scheme: Mapped[str] = mapped_column(String(3))  # "CIK" (SEC EDGAR) or "LEI" (ESEF)
+    currency: Mapped[str] = mapped_column(String(3))  # the currency its statements are reported in
     ticker: Mapped[str] = mapped_column(String(16), unique=True)
     name: Mapped[str] = mapped_column(String(200))
     sic: Mapped[str | None] = mapped_column(String(4))  # industry code; 6000-6199 = banks (refused)
@@ -52,15 +59,15 @@ class FinancialFact(Base):
 
     __tablename__ = "financial_facts"
     __table_args__ = (
-        UniqueConstraint("cik", "taxonomy", "concept", "unit", "period_start", "period_end", "accession",
+        UniqueConstraint("company_id", "taxonomy", "concept", "unit", "period_start", "period_end", "accession",
                          name="uq_facts_identity", postgresql_nulls_not_distinct=True),
         CheckConstraint(f"provenance IN {PROVENANCE_VALUES}", name="ck_facts_provenance"),
         CheckConstraint("provenance <> 'SOURCED' OR (source IS NOT NULL AND source <> '')", name="ck_facts_sourced_has_source"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    cik: Mapped[str] = mapped_column(ForeignKey("companies.cik"))
-    taxonomy: Mapped[str] = mapped_column(String(16))  # "us-gaap" or "dei"
+    company_id: Mapped[str] = mapped_column(ForeignKey("companies.company_id"))
+    taxonomy: Mapped[str] = mapped_column(String(16))  # "us-gaap", "dei" or "ifrs-full"
     concept: Mapped[str] = mapped_column(String(200))  # e.g. "OperatingIncomeLoss"
     unit: Mapped[str] = mapped_column(String(16))  # "USD", "shares", "USD/shares"
     period_start: Mapped[date | None]  # None for balance-sheet (point-in-time) facts
@@ -68,7 +75,7 @@ class FinancialFact(Base):
     fiscal_year: Mapped[int | None]  # fiscal year of the FILING, not of the period: don't key on it
     fiscal_period: Mapped[str | None] = mapped_column(String(4))
     form: Mapped[str] = mapped_column(String(16))
-    accession: Mapped[str] = mapped_column(String(32))  # SEC filing id
+    accession: Mapped[str] = mapped_column(String(64))  # SEC accession number or ESEF filing id
     filed: Mapped[date]
     value: Mapped[Decimal] = mapped_column(Numeric(28, 6))
     provenance: Mapped[str] = mapped_column(String(10))

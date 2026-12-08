@@ -4,10 +4,14 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import func, select
 
 from financelab.core.company import IFRS_LINE_ITEMS, LINE_ITEMS, annual_series
-from financelab.ingestion.esef import company_rows, fact_rows, find_entities, parse_period
-from financelab.providers.xbrl_filings import BASE_URL, ENTITY_FILINGS_URL
+from financelab.db.models import Company, FinancialFact
+from financelab.ingestion.esef import (company_rows, fact_rows, find_entities, ingest_company, parse_period,
+                                       reporting_currency)
+from financelab.providers.xbrl_filings import BASE_URL, ENTITY_FILINGS_URL, ENTITY_URL
+from tests.conftest import needs_db
 
 LEI = "000000000000EXAMPLE0"
 YEAR_2024 = "2024-01-01T00:00:00/2025-01-01T00:00:00"
@@ -85,3 +89,37 @@ def test_company_rows_without_filings_says_so():
 def test_find_entities():
     assert find_entities({"data": [{"attributes": {"identifier": LEI, "name": "Example N.V."}}]}) == [
         (LEI, "Example N.V.")]
+
+
+def test_reporting_currency_is_the_one_currency_unit():
+    rows = fact_rows(FILING_JSON, LEI, FILING)  # EUR amounts plus EUR/shares, which isn't a currency
+    assert reporting_currency(rows) == "EUR"
+
+
+def test_reporting_currency_refuses_a_mix():
+    rows = [{"unit": "EUR"}, {"unit": "USD"}, {"unit": "shares"}]
+    with pytest.raises(ValueError, match="one currency, found EUR, USD"):
+        reporting_currency(rows)
+
+
+def fake_fetch(url):
+    return {ENTITY_URL.format(lei=LEI): {"data": {"attributes": {"identifier": LEI, "name": "Example N.V."}}},
+            ENTITY_FILINGS_URL.format(lei=LEI): {"data": [{"attributes": FILING}]},
+            BASE_URL + "/ex/report.json": FILING_JSON}[url]
+
+
+def test_ingest_refuses_a_malformed_lei():
+    with pytest.raises(ValueError, match="not an LEI"):
+        ingest_company(None, "EXA.AS", "12345", fake_fetch)
+
+
+@needs_db
+def test_ingest_stores_company_and_facts_once(session):
+    first = ingest_company(session, " exa.as ", LEI, fake_fetch)
+    assert (first.ticker, first.name, first.currency, first.facts_inserted) == ("EXA.AS", "Example N.V.", "EUR", 4)
+    again = ingest_company(session, "EXA.AS", LEI, fake_fetch)
+    assert (again.facts_inserted, again.facts_skipped) == (0, 4)
+
+    company = session.get(Company, LEI)
+    assert (company.id_scheme, company.currency, company.fiscal_year_end) == ("LEI", "EUR", "1231")
+    assert session.scalar(select(func.count()).where(FinancialFact.company_id == LEI)) == 4
