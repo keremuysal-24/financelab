@@ -9,7 +9,7 @@ from financelab.ingestion.ecb import DFR_SERIES, SPF_SERIES, curve_series
 from financelab.providers.ecb import CURVE_MATURITIES
 from financelab.ingestion.eurostat import INDICATORS, ingest_indicator
 from financelab.services.macro import (
-    dutch_inflation, dutch_period_inflation, euro_real_policy_rate, euro_yield_curve, nl_vs_euro_area,
+    dutch_inflation, dutch_period_inflation, euro_real_policy_rate, euro_yield_curve, nl_vs_euro_area, taylor_vs_ecb,
 )
 from tests.conftest import needs_db
 
@@ -123,3 +123,26 @@ def test_nl_vs_euro_area_compares_the_latest_common_month(session):
     assert hicp.gap.provenance.value == "CALCULATED" and hicp.nl.source.startswith("Source: Eurostat")
     assert [(p.period, p.nl) for p in hicp.history[-2:]] == [(date(2999, 9, 1), Decimal("0.02")),
                                                             (date(2999, 10, 1), Decimal("0.03"))]
+
+
+@needs_db
+def test_taylor_rule_vs_deposit_rate(session):
+    # guide 7.6, illustrative: euro area inflation 3% in Jan 2999, r* 0.5%, output gap -1% -> rule 3.5%.
+    # Deposit rate 2% from 10 Jan 2999 -> actual - rule = -1.5 pp (looser than the rule).
+    ingest_indicator(session, INDICATORS[0], fetch=lambda *a: "geo,TIME_PERIOD,OBS_VALUE\nEA21,2999-01,3.0\nNL,2999-01,3.0\n")
+    session.add(Rate(series=DFR_SERIES, rate_date=date(2999, 1, 10), value=Decimal("0.02"), provenance="SOURCED",
+                     source="test"))
+    session.flush()
+    t = taylor_vs_ecb(session, date(2999, 2, 1), "0.5", "-1")
+    assert t.month == date(2999, 1, 1) and t.inflation.value == Decimal("0.03")
+    assert t.neutral_rate.provenance.value == "ASSUMPTION" and t.inflation_target.value == Decimal("0.02")
+    assert t.rule_rate.value == Decimal("0.035") and t.actual_rate.value == Decimal("0.02")
+    assert t.actual_minus_rule.value == Decimal("-0.015")
+    # sensitivity: r* 0%, output gap 0% -> 0 + 3 + 0.5(1) + 0 = 3.5%; r* 1.5%, gap +2% -> 1.5 + 3 + 0.5 + 1 = 6%
+    assert t.sensitivity[0].cells[2].rule == Decimal("0.035") and t.sensitivity[-1].cells[-1].rule == Decimal("0.060")
+    assert (t.history[-1].month, t.history[-1].rule, t.history[-1].actual) == (date(2999, 1, 1), Decimal("0.035"), Decimal("0.02"))
+
+
+def test_taylor_rule_rejects_bad_input():
+    with pytest.raises(ValueError, match="Neutral real rate"):
+        taylor_vs_ecb(None, date(2999, 2, 1), "half a percent", "0")

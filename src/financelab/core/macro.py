@@ -61,3 +61,15 @@ def gap(home: Decimal, benchmark: Decimal) -> Tagged[Decimal]:
     Both must share one definition and unit (e.g. HICP inflation for NL and the euro area); the caller checks that.
     """
     return Tagged(home - benchmark, Provenance.CALCULATED)
+
+
+TAYLOR_WEIGHT = Decimal("0.5")  # Taylor (1993): the same 0.5 on the inflation gap and the output gap
+
+
+def taylor_rule(neutral_real_rate: Decimal, inflation: Decimal, target: Decimal, output_gap: Decimal) -> Tagged[Decimal]:
+    """Policy rate the Taylor rule prescribes, as a fraction: i = r* + pi + 0.5(pi - pi*) + 0.5 y.
+
+    r*: neutral real rate; pi: inflation now; pi*: the target; y: output gap (% of potential GDP). All fractions.
+    """
+    return Tagged(neutral_real_rate + inflation + TAYLOR_WEIGHT * (inflation - target) + TAYLOR_WEIGHT * output_gap,
+                  Provenance.CALCULATED)

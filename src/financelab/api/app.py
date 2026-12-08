@@ -23,6 +23,7 @@ from financelab.services.football_field import football_field
 from financelab.services.company_valuation import fetch_company, overrides_from_text, value_company
 from financelab.services.macro import (
     dutch_inflation, dutch_period_inflation, euro_real_policy_rate, euro_yield_curve, nl_vs_euro_area,
+    taylor_vs_ecb,
 )
 from financelab.services.parsing import number
 from financelab.services.risk import risk_metrics
@@ -184,9 +185,9 @@ def get_session() -> Iterator[Session]:
 # Rates get a percent display, beta three decimals, everything else money-style.
 RATE_KEYS = {"erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
              "nwc_pct_of_change", "risk_free", "country_risk_premium", "cost_of_equity", "cost_of_debt", "wacc", "r_squared",
-             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "volatility", "depth", "var", "expected_shortfall", "confidence"}
+             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "volatility", "depth", "var", "expected_shortfall", "confidence"}
 BETA_KEYS = {"beta", "beta_used"}
-BP_KEYS = {"slope_10y_2y"}  # spreads in basis points: 0.0052 -> "+52 bp"
+BP_KEYS = {"slope_10y_2y", "actual_minus_rule"}  # spreads in basis points: 0.0052 -> "+52 bp"
 PP_KEYS = {"gap"}  # gaps in percentage points: -0.007 -> "-0.7 pp"
 ONE_DP_KEYS = {"nl", "euro_area"}  # Eurostat publishes rates to 0.1 point: 0.03 -> "3.0%"
 MULTIPLE_KEYS = {"net_debt_to_ebitda", "ev_ebitda", "ev_ebit", "pe",
@@ -419,6 +420,21 @@ def macro_nl_vs_euro_area(session: Session = Depends(get_session, scope="functio
     """Inflation, unemployment and GDP growth for NL and the euro area (Eurostat), with the gap in pp."""
     try:
         return _jsonable(nl_vs_euro_area(session))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/macro/taylor-rule")
+def macro_taylor_rule(neutral_rate: str = "0.5", output_gap: str = "0", today: date | None = None,
+                      session: Session = Depends(get_session, scope="function")) -> dict:
+    """Taylor rule on the latest euro area inflation vs the ECB deposit rate; r* and the output gap typed in percent.
+
+    The defaults (r* 0.5%, output gap 0%) are illustrative assumptions, not estimates.
+    """
+    try:
+        return _jsonable(taylor_vs_ecb(session, today or date.today(), neutral_rate, output_gap))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
 

@@ -159,3 +159,19 @@ def test_nl_vs_euro_area_as_strings(monkeypatch):
         app.dependency_overrides.clear()
     assert body[0]["nl"]["display"] == "3.0%" and body[0]["gap"]["display"] == "+0.5 pp"
     assert body[0]["history"] == [{"period": "2030-01-01", "nl": "0.03", "euro_area": "0.025"}]
+
+
+def test_taylor_rule_inputs_and_errors(monkeypatch):
+    from financelab.api import app as api
+    seen = {}
+
+    def fake(session, today, neutral, gap):
+        seen.update(neutral=neutral, gap=gap)
+        raise ValueError("Output gap: 'x' is not a number")
+    monkeypatch.setattr(api, "taylor_vs_ecb", fake)
+    app.dependency_overrides[api.get_session] = lambda: None
+    try:
+        r = client.get("/api/macro/taylor-rule?neutral_rate=1&output_gap=x")
+    finally:
+        app.dependency_overrides.clear()
+    assert seen == {"neutral": "1", "gap": "x"} and r.status_code == 422 and "Output gap" in r.json()["detail"]

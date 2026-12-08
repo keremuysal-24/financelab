@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 
-from financelab.core.macro import gap, period_inflation, year_on_year, term_spread
+from financelab.core.macro import gap, period_inflation, taylor_rule, year_on_year, term_spread
 from financelab.core.values import Provenance
 
 # Illustrative index values, not real CBS data.
@@ -54,3 +54,11 @@ def test_gap_hand_checkable():
     assert r.value == Decimal("0.005") and r.provenance is Provenance.CALCULATED
     # NL unemployment 4.0% - euro area 6.5% = -2.5 pp
     assert gap(Decimal("0.040"), Decimal("0.065")).value == Decimal("-0.025")
+
+
+def test_taylor_rule_hand_checkable():
+    # guide 7.6, illustrative: r* 0.5%, pi 3%, pi* 2%, gap -1%: 0.5 + 3 + 0.5(1) + 0.5(-1) = 3.5%
+    r = taylor_rule(Decimal("0.005"), Decimal("0.03"), Decimal("0.02"), Decimal("-0.01"))
+    assert r.value == Decimal("0.035") and r.provenance is Provenance.CALCULATED
+    # Taylor principle: one more point of inflation raises the rule rate by 1.5 points
+    assert taylor_rule(Decimal("0.005"), Decimal("0.04"), Decimal("0.02"), Decimal("-0.01")).value == Decimal("0.050")

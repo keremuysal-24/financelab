@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { SECTIONS } from "@/lib/sections";
-import { useEffect, useState, ViewTransition } from "react";
+import { FormEvent, useCallback, useEffect, useState, ViewTransition } from "react";
 
 // Values arrive as strings from the API so they are never turned into floats.
 type Tagged = { value: string | null; display: string | null; provenance: string; missing_reason: string | null; source?: string | null };
@@ -12,6 +12,10 @@ type Curve = { curve_date: string; points: { maturity: string; spot: Tagged }[];
 type Curves = { latest: Curve; year_earlier: Curve | null };
 type Comparison = { indicator: string; frequency: string; source: string; period: string | null; nl: Tagged; euro_area: Tagged; gap: Tagged;
   history: { period: string; nl: string; euro_area: string }[] };
+type Rate = { value: string; display: string };
+type Taylor = { month: string; inflation: Tagged; inflation_target: Tagged; neutral_rate: Tagged; output_gap: Tagged; rule_rate: Tagged;
+  actual_rate: Tagged; actual_minus_rule: Tagged; sensitivity: { neutral_rate: Rate; cells: { output_gap: Rate; rule: Rate }[] }[];
+  history: { month: string; rule: Rate; actual: Rate | null }[] };
 type Month = { month: string; cpi: Tagged; published: Tagged; ours: Tagged; agrees: boolean | null };
 type Inflation = { source: string; unit: string; loaded_at: string; months: Month[] };
 
@@ -121,6 +125,7 @@ export default function MacroPage() {
 
         <NlVsEuroArea />
         <RealPolicyRate />
+        <TaylorRule />
         <YieldCurve />
 
         <p className="tool-foot"><Link href="/">All tools</Link></p>
@@ -383,5 +388,144 @@ function SmallChart({ c }: { c: Comparison }) {
         })()}
       </svg>
     </figure>
+  );
+}
+
+const TW = 720, TH = 280, TP = { top: 16, right: 90, bottom: 30, left: 44 };
+
+// The Taylor rule on euro area inflation vs the ECB deposit rate. r* and the output gap are the reader's assumptions;
+// every figure is computed by the API, Number() only places points on the chart.
+function TaylorRule() {
+  const [t, setT] = useState<Taylor | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(true);
+
+  // state is only set in the callbacks, so the first load can run from an effect
+  const load = useCallback((neutral: string, gap: string) => {
+    fetch(`/api/macro/taylor-rule?${new URLSearchParams({ neutral_rate: neutral, output_gap: gap })}`)
+      .then(async (res) => {
+        const body = await res.json();
+        if (res.ok) { setT(body); setError(null); }
+        else setError(typeof body.detail === "string" ? body.detail : "Could not compute the Taylor rule.");
+      })
+      .catch(() => setError("Can't reach the finlab API. Is it running on port 8010?"))
+      .finally(() => setBusy(false));
+  }, []);
+
+  useEffect(() => { load("0.5", "0"); }, [load]);
+
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    setBusy(true);
+    load(String(f.get("neutral_rate")), String(f.get("output_gap")));
+  }
+
+  const h = t?.history ?? [];
+  const vals = h.flatMap((p) => [Number(p.rule.value), ...(p.actual ? [Number(p.actual.value)] : [])]).map((v) => v * 100);
+  const step = Math.max(...vals) - Math.min(...vals) > 10 ? 4 : 2;
+  const lo = Math.floor(Math.min(...vals) / step) * step, hi = Math.ceil(Math.max(...vals) / step) * step;
+  const x = (i: number) => TP.left + (i / Math.max(1, h.length - 1)) * (TW - TP.left - TP.right);
+  const y = (v: number) => TP.top + (1 - (v * 100 - lo) / (hi - lo || 1)) * (TH - TP.top - TP.bottom);
+  const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, i) => lo + i * step);
+  const ruleLine = h.map((p, i) => `${x(i)},${y(Number(p.rule.value))}`).join(" ");
+  const actualLine = h.flatMap((p, i) => (p.actual ? [`${x(i)},${y(Number(p.actual.value))}`] : [])).join(" ");
+  const last = h[h.length - 1];
+
+  return (
+    <section className="tool-calc" aria-labelledby="taylor-title">
+      <p className="tool-label" id="taylor-title">Taylor rule vs the ECB rate:</p>
+      <p className="tool-hint">
+        i = r* + π + 0.5(π − π*) + 0.5y. The rule raises the policy rate when inflation is above the 2% target or the
+        economy runs above potential. r* and the output gap y can&apos;t be observed: they are your assumptions, and
+        the starting values are illustrative, not estimates.
+      </p>
+      <form className="tool-form" onSubmit={onSubmit}>
+        <label className="tool-field">
+          Neutral real rate r* (%)
+          <input name="neutral_rate" defaultValue="0.5" inputMode="decimal" autoComplete="off" required />
+        </label>
+        <label className="tool-field">
+          Output gap y (% of potential GDP)
+          <input name="output_gap" defaultValue="0" inputMode="decimal" autoComplete="off" required />
+        </label>
+        <button className="tool-button" disabled={busy}>{busy ? "Calculating…" : "Calculate"}</button>
+      </form>
+      {error && <p className="tool-error" role="alert">{error}</p>}
+      {!t && !error && <p className="tool-hint">Loading…</p>}
+      {t && (
+        <>
+          <div className="tool-results" aria-live="polite">
+            <Figure label={`Taylor rule, ${monthName(t.month.slice(0, 7))} inflation`} formula="r* + π + 0.5(π − π*) + 0.5y" t={t.rule_rate} />
+            <Figure label="ECB deposit rate" formula="in force today" t={t.actual_rate} />
+            <Figure label="Actual − rule" formula="negative = looser than the rule" t={t.actual_minus_rule} />
+          </div>
+          <p className="tool-meta">
+            π {t.inflation.display} ({t.inflation.source}) · π* {t.inflation_target.display}{" "}
+            ({t.inflation_target.source}) · r* {t.neutral_rate.display} and y {t.output_gap.display} (assumptions) · 0.5 weights: Taylor (1993)
+          </p>
+
+          <p className="tool-label" style={{ marginTop: "1.5rem" }}>Sensitivity: rule rate by r* (rows) and output gap (columns), {monthName(t.month.slice(0, 7))} inflation</p>
+          <table className="tool-table">
+            <thead>
+              <tr><th scope="col">r* \ y</th>{t.sensitivity[0].cells.map((c) => <th scope="col" key={c.output_gap.value}>{c.output_gap.display}</th>)}</tr>
+            </thead>
+            <tbody>
+              {t.sensitivity.map((r) => (
+                <tr key={r.neutral_rate.value}>
+                  <th scope="row">{r.neutral_rate.display}</th>
+                  {r.cells.map((c) => {
+                    const mine = r.neutral_rate.value === t.neutral_rate.value && c.output_gap.value === t.output_gap.value;
+                    return <td key={c.output_gap.value} style={mine ? { fontWeight: 700 } : undefined}>{c.rule.display}</td>;
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="tool-meta">Bold = your inputs, when they fall on the grid. Compare every cell with the deposit rate of {t.actual_rate.display}.</p>
+
+          {h.length > 1 && (
+            <>
+              <p className="tool-label" style={{ marginTop: "1.5rem" }}>Since {h[0].month.slice(0, 4)}: rule vs deposit rate</p>
+              <svg viewBox={`0 0 ${TW} ${TH}`} width="100%" style={{ display: "block", overflow: "visible", maxWidth: TW }} role="img"
+                   aria-label={`Taylor rule rate and ECB deposit rate, monthly, ${monthName(h[0].month.slice(0, 7))} to ${monthName(last.month.slice(0, 7))}`}>
+                {ticks.map((v) => (
+                  <g key={v}>
+                    <line x1={TP.left} x2={TW - TP.right} y1={y(v / 100)} y2={y(v / 100)} stroke="currentColor" strokeOpacity={v === 0 ? 0.45 : 0.12} />
+                    <text x={TP.left - 8} y={y(v / 100) + 4} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity={0.65}>{v}%</text>
+                  </g>
+                ))}
+                {h.map((p, i) => p.month.endsWith("-01-01") && Number(p.month.slice(0, 4)) % 2 === 1 && (
+                  <text key={p.month} x={x(i)} y={TH - 8} textAnchor="middle" fontSize="11" fill="currentColor" fillOpacity={0.65}>{p.month.slice(0, 4)}</text>
+                ))}
+                <polyline points={ruleLine} fill="none" stroke="currentColor" strokeOpacity={0.5} strokeWidth={1.5} strokeDasharray="5 4" />
+                <polyline points={actualLine} fill="none" stroke="currentColor" strokeWidth={2.5} />
+                {h.map((p, i) => (
+                  <rect key={p.month} x={x(i) - 2} y={TP.top} width={4} height={TH - TP.top - TP.bottom} fill="transparent">
+                    <title>{`${monthName(p.month.slice(0, 7))}: rule ${p.rule.display}, deposit rate ${p.actual?.display ?? "n/a"}`}</title>
+                  </rect>
+                ))}
+                {(() => {
+                  const yr = y(Number(last.rule.value)), ya = last.actual ? y(Number(last.actual.value)) : yr + 40;
+                  const shift = Math.abs(yr - ya) < 14 ? (14 - Math.abs(yr - ya)) / 2 : 0;
+                  const [ar, aa] = yr <= ya ? [yr - shift, ya + shift] : [yr + shift, ya - shift];
+                  return (
+                    <>
+                      <text x={x(h.length - 1) + 8} y={ar + 4} fontSize="12" fill="currentColor" fillOpacity={0.65}>Rule {last.rule.display}</text>
+                      {last.actual && <text x={x(h.length - 1) + 8} y={aa + 4} fontSize="12" fill="currentColor">ECB {last.actual.display}</text>}
+                    </>
+                  );
+                })()}
+              </svg>
+              <p className="tool-meta">
+                Monthly · rule uses each month&apos;s euro area HICP with r* and the output gap held at your inputs (in reality
+                both move) · deposit rate in force at each month&apos;s end · hover for values · Source: Eurostat
+                prc_hicp_minr (EA21), ECB statistics (deposit facility rate)
+              </p>
+            </>
+          )}
+        </>
+      )}
+    </section>
   );
 }

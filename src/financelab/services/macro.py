@@ -1,13 +1,15 @@
 """Macro: Dutch inflation from CBS, the ECB's real policy rate and yield curve, NL vs euro area. No formulas here."""
 
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from financelab.core.macro import PeriodInflation, gap, period_inflation, term_spread, year_on_year
+from financelab.services.parsing import number
+
+from financelab.core.macro import PeriodInflation, gap, period_inflation, taylor_rule, term_spread, year_on_year
 from financelab.core.returns import real_return, years_before
 from financelab.core.valuation import annual_from_continuous
 from financelab.core.values import Provenance, Tagged
@@ -91,12 +93,17 @@ def _missing(reason: str) -> Tagged:
     return Tagged(None, Provenance.SOURCED, missing_reason=f"{reason}: run python -m financelab.ingestion.ecb")
 
 
+def _policy_rate_on(session: Session, day: date) -> Tagged[Decimal]:
+    """The ECB deposit facility rate in force on `day` (SOURCED), or missing with a reason."""
+    dfr = session.scalars(select(Rate).where(Rate.series == DFR_SERIES, Rate.rate_date <= day)
+                          .order_by(Rate.rate_date.desc())).first()
+    return _missing("no ECB deposit rate stored") if dfr is None else Tagged(
+        dfr.value, Provenance.SOURCED, source=f"{DFR_SOURCE}; in force since {dfr.rate_date}")
+
+
 def euro_real_policy_rate(session: Session, today: date) -> RealPolicyRate:
     """The ECB deposit rate deflated by expected inflation, both as known on `today`."""
-    dfr = session.scalars(select(Rate).where(Rate.series == DFR_SERIES, Rate.rate_date <= today)
-                          .order_by(Rate.rate_date.desc())).first()
-    policy = _missing("no ECB deposit rate stored") if dfr is None else Tagged(
-        dfr.value, Provenance.SOURCED, source=f"{DFR_SOURCE}; in force since {dfr.rate_date}")
+    policy = _policy_rate_on(session, today)
 
     survey = session.scalar(select(func.max(MacroObservation.period))
                             .where(MacroObservation.series.like(SPF_SERIES + "%"), MacroObservation.period <= today))
@@ -212,3 +219,84 @@ def nl_vs_euro_area(session: Session) -> list[Comparison]:
     if all(c.period is None for c in out):
         raise LookupError("no Eurostat data loaded yet: run python -m financelab.ingestion.eurostat")
     return out
+
+
+ECB_TARGET = Decimal("0.02")
+ECB_TARGET_SOURCE = "ECB monetary policy strategy (July 2021): symmetric 2% inflation target over the medium term"
+SENSITIVITY_NEUTRAL = tuple(Decimal(x) for x in ("0", "0.005", "0.01", "0.015"))  # r*, rows
+SENSITIVITY_GAP = tuple(Decimal(x) for x in ("-0.02", "-0.01", "0", "0.01", "0.02"))  # output gap, columns
+HISTORY_START = date(2015, 1, 1)
+
+
+@dataclass(frozen=True)
+class SensitivityCell:
+    output_gap: Decimal
+    rule: Decimal  # CALCULATED
+
+
+@dataclass(frozen=True)
+class SensitivityRow:
+    neutral_rate: Decimal
+    cells: list[SensitivityCell]
+
+
+@dataclass(frozen=True)
+class TaylorPoint:
+    month: date
+    rule: Decimal  # CALCULATED with that month's inflation and today's r* and output gap
+    actual: Decimal | None  # deposit rate in force at the month's end; None before the first stored decision
+
+
+@dataclass(frozen=True)
+class TaylorVsEcb:
+    month: date  # the inflation month used
+    inflation: Tagged[Decimal]  # SOURCED, euro area HICP
+    inflation_target: Tagged[Decimal]  # SOURCED, ECB strategy
+    neutral_rate: Tagged[Decimal]  # ASSUMPTION
+    output_gap: Tagged[Decimal]  # ASSUMPTION
+    rule_rate: Tagged[Decimal]  # CALCULATED
+    actual_rate: Tagged[Decimal]  # SOURCED, deposit rate in force on `today`
+    actual_minus_rule: Tagged[Decimal]  # CALCULATED; negative = looser than the rule
+    sensitivity: list[SensitivityRow]
+    history: list[TaylorPoint]  # oldest first
+
+
+def _month_end(m: date) -> date:
+    return date(m.year + m.month // 12, m.month % 12 + 1, 1) - timedelta(days=1)
+
+
+def taylor_vs_ecb(session: Session, today: date, neutral_text: str, gap_text: str) -> TaylorVsEcb:
+    """The Taylor rule on the latest euro area inflation vs the ECB deposit rate. r* and the output gap are typed in
+    percent ("0.5" = 0.5%). Raises ValueError on a bad input and LookupError if no inflation is stored."""
+    neutral, out_gap = number("Neutral real rate", neutral_text) / 100, number("Output gap", gap_text) / 100
+    hicp = series("EA21", INDICATORS[0])
+    src = f"{source(INDICATORS[0])}, euro area EA21"
+    inflation = dict(session.execute(select(MacroObservation.period, MacroObservation.value).where(
+        MacroObservation.series == hicp, MacroObservation.source == source(INDICATORS[0]),
+        MacroObservation.period <= today)).all())
+    if not inflation:
+        raise LookupError("no euro area inflation loaded yet: run python -m financelab.ingestion.eurostat")
+    month = max(inflation)
+    pi = inflation[month]
+
+    rule = replace(taylor_rule(neutral, pi, ECB_TARGET, out_gap), source="r* + pi + 0.5(pi - pi*) + 0.5 y")
+    actual = _policy_rate_on(session, today)
+    diff = (Tagged(None, Provenance.CALCULATED, missing_reason="needs the deposit rate") if actual.value is None
+            else replace(gap(actual.value, rule.value), source="deposit rate - Taylor rule"))
+
+    sensitivity = [SensitivityRow(r, [SensitivityCell(y, taylor_rule(r, pi, ECB_TARGET, y).value) for y in SENSITIVITY_GAP])
+                   for r in SENSITIVITY_NEUTRAL]
+
+    decisions = session.execute(select(Rate.rate_date, Rate.value).where(Rate.series == DFR_SERIES)
+                                .order_by(Rate.rate_date)).all()
+    history = []
+    for m in sorted(p for p in inflation if p >= HISTORY_START):
+        end = _month_end(m)
+        in_force = [v for d, v in decisions if d <= end]
+        history.append(TaylorPoint(m, taylor_rule(neutral, inflation[m], ECB_TARGET, out_gap).value,
+                                   in_force[-1] if in_force else None))
+
+    return TaylorVsEcb(month, Tagged(pi, Provenance.SOURCED, f"{src}, {month:%b %Y}"),
+                       Tagged(ECB_TARGET, Provenance.SOURCED, ECB_TARGET_SOURCE),
+                       Tagged(neutral, Provenance.ASSUMPTION, "your input"), Tagged(out_gap, Provenance.ASSUMPTION, "your input"),
+                       rule, actual, diff, sensitivity, history)
