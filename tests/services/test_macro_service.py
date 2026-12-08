@@ -4,7 +4,10 @@ from decimal import Decimal
 import pytest
 
 from financelab.ingestion.cbs import load_cpi
-from financelab.services.macro import dutch_inflation, dutch_period_inflation
+from financelab.db.models import MacroObservation, Rate
+from financelab.ingestion.ecb import DFR_SERIES, SPF_SERIES, curve_series
+from financelab.providers.ecb import CURVE_MATURITIES
+from financelab.services.macro import dutch_inflation, dutch_period_inflation, euro_real_policy_rate, euro_yield_curve
 from tests.conftest import needs_db
 
 # Illustrative rows in CBS's shape, not real CBS data. Far-future dates sort first so the test sees its own rows
@@ -37,3 +40,68 @@ def test_period_inflation_from_stored_cpi(session):
 def test_period_inflation_bad_month_is_value_error():
     with pytest.raises(ValueError, match="From: 'jan' is not a month"):
         dutch_period_inflation(None, "jan", "2999-01")
+
+
+# --- real ECB policy rate (illustrative values; 2998-2999 dates stay clear of real rows) ---
+
+def _seed_ecb(session):
+    session.add_all([
+        Rate(series=DFR_SERIES, rate_date=date(2998, 6, 1), value=Decimal("0.03"), provenance="SOURCED", source="x"),
+        Rate(series=DFR_SERIES, rate_date=date(2999, 3, 1), value=Decimal("0.02"), provenance="SOURCED", source="x"),
+        MacroObservation(series=SPF_SERIES + "3000", period=date(2999, 1, 1), value=Decimal("0.025"),
+                         unit="fraction", provenance="SOURCED", source="x"),
+        MacroObservation(series=SPF_SERIES + "2999", period=date(2999, 1, 1), value=Decimal("0.04"),
+                         unit="fraction", provenance="SOURCED", source="x"),  # current year: not the one used
+    ])
+    session.flush()
+
+
+@needs_db
+def test_real_policy_rate_hand_checkable(session):
+    # deposit rate 2% (changed 2999-03-01), SPF 2999 Q1 round expects 2.5% for 3000:
+    # r = 1.02 / 1.025 - 1 = -0.004878...
+    _seed_ecb(session)
+    r = euro_real_policy_rate(session, date(2999, 6, 1))
+    assert r.policy_rate.value == Decimal("0.02") and "since 2999-03-01" in r.policy_rate.source
+    assert r.expected_inflation.value == Decimal("0.025") and "2999 Q1 round, for 3000" in r.expected_inflation.source
+    assert r.real_rate.value.quantize(Decimal("0.000001")) == Decimal("-0.004878")
+
+
+@needs_db
+def test_real_policy_rate_uses_rate_in_force_on_the_date(session):
+    # on 2999-02-01 the March cut hasn't happened: 3% applies
+    _seed_ecb(session)
+    assert euro_real_policy_rate(session, date(2999, 2, 1)).policy_rate.value == Decimal("0.03")
+
+
+# --- euro yield curve (illustrative; 2998-2999 dates stay clear of real rows) ---
+
+def _seed_curve(session, day, two_year, ten_year):
+    """A flat illustrative curve at 2%, with the 2Y and 10Y set, continuously compounded as the ECB stores it."""
+    values = {m: Decimal("0.02") for m in CURVE_MATURITIES} | {"2Y": two_year, "10Y": ten_year}
+    session.add_all([Rate(series=curve_series(m), rate_date=day, value=v, provenance="SOURCED", source="x")
+                     for m, v in values.items()])
+    session.flush()
+
+
+@needs_db
+def test_yield_curve_latest_and_year_earlier(session):
+    _seed_curve(session, date(2998, 6, 1), Decimal("0.03"), Decimal("0.02"))  # inverted a year earlier
+    _seed_curve(session, date(2999, 6, 1), Decimal("0"), Decimal("0.03"))
+    c = euro_yield_curve(session, date(2999, 6, 5))
+    assert c.latest.curve_date == date(2999, 6, 1) and c.year_earlier.curve_date == date(2998, 6, 1)
+    pts = {p.maturity: p for p in c.latest.points}
+    assert pts["3M"].years == Decimal("0.25") and pts["30Y"].years == 30
+    # 10Y: e^0.03 - 1 = 0.0304545; 2Y: e^0 - 1 = 0 -> slope +0.0304545 (upward)
+    assert pts["10Y"].spot.value.quantize(Decimal("0.0000001")) == Decimal("0.0304545")
+    assert c.latest.slope_10y_2y.value.quantize(Decimal("0.0000001")) == Decimal("0.0304545")
+    assert c.year_earlier.slope_10y_2y.value < 0  # 2% below 3%: inverted
+
+
+@needs_db
+def test_yield_curve_missing_maturity_stays_missing(session):
+    _seed_curve(session, date(2999, 6, 1), Decimal("0.02"), Decimal("0.03"))
+    session.query(Rate).filter(Rate.series == curve_series("2Y"), Rate.rate_date == date(2999, 6, 1)).delete()
+    c = euro_yield_curve(session, date(2999, 6, 5)).latest
+    assert next(p for p in c.points if p.maturity == "2Y").spot.value is None
+    assert c.slope_10y_2y.value is None and "2Y" in c.slope_10y_2y.missing_reason

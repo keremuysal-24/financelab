@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import ToolHero from "@/components/ToolHero";
-import GuideLink from "@/components/GuideLink";
 import CompanyDcf from "./CompanyDcf";
 import TradingComps from "./Comps";
 import { SECTIONS } from "@/lib/sections";
@@ -144,7 +143,6 @@ export default function ValuationPage() {
         </>
       )}
 
-      <GuideLink to="dcf" />
 
       <CompanyDcf />
 

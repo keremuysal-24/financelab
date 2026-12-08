@@ -1,16 +1,20 @@
-"""Dutch inflation: load stored CBS figures, recompute inflation from the index with core, compare the two."""
+"""Macro: Dutch inflation from CBS (recomputed and compared) and the ECB's real policy rate. No formulas here."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from financelab.core.macro import PeriodInflation, period_inflation, year_on_year
+from financelab.core.macro import PeriodInflation, period_inflation, term_spread, year_on_year
+from financelab.core.returns import real_return, years_before
+from financelab.core.valuation import annual_from_continuous
 from financelab.core.values import Provenance, Tagged
-from financelab.db.models import MacroObservation
+from financelab.db.models import MacroObservation, Rate
 from financelab.ingestion.cbs import CPI_SERIES, CPI_UNIT, INFLATION_SERIES, SOURCE
+from financelab.ingestion.ecb import DFR_SERIES, DFR_SOURCE, SPF_SERIES, SPF_SOURCE, curve_series, curve_source
+from financelab.providers.ecb import CURVE_MATURITIES
 
 # CBS publishes inflation to 0.1 point, worked out from the unrounded index; ours uses the 2-decimal index.
 TOLERANCE = Decimal("0.001")
@@ -72,3 +76,93 @@ def dutch_period_inflation(session: Session, start_text: str, end_text: str) -> 
     if not index:
         raise LookupError("no Dutch CPI loaded yet: run python -m financelab.ingestion.cbs")
     return SOURCE, period_inflation(index, start, end)
+
+
+@dataclass(frozen=True)
+class RealPolicyRate:
+    as_of: date
+    policy_rate: Tagged[Decimal]  # SOURCED: ECB deposit facility rate in force on as_of
+    expected_inflation: Tagged[Decimal]  # SOURCED: SPF forecast for the year after the latest round
+    real_rate: Tagged[Decimal]  # CALCULATED: Fisher
+
+
+def _missing(reason: str) -> Tagged:
+    return Tagged(None, Provenance.SOURCED, missing_reason=f"{reason}: run python -m financelab.ingestion.ecb")
+
+
+def euro_real_policy_rate(session: Session, today: date) -> RealPolicyRate:
+    """The ECB deposit rate deflated by expected inflation, both as known on `today`."""
+    dfr = session.scalars(select(Rate).where(Rate.series == DFR_SERIES, Rate.rate_date <= today)
+                          .order_by(Rate.rate_date.desc())).first()
+    policy = _missing("no ECB deposit rate stored") if dfr is None else Tagged(
+        dfr.value, Provenance.SOURCED, source=f"{DFR_SOURCE}; in force since {dfr.rate_date}")
+
+    survey = session.scalar(select(func.max(MacroObservation.period))
+                            .where(MacroObservation.series.like(SPF_SERIES + "%"), MacroObservation.period <= today))
+    row = None if survey is None else session.scalars(select(MacroObservation).where(
+        MacroObservation.series == f"{SPF_SERIES}{survey.year + 1}", MacroObservation.period == survey)).first()
+    if row is None:
+        expected = _missing("no SPF forecast for next year stored")
+    else:
+        expected = Tagged(row.value, Provenance.SOURCED, source=(
+            f"{SPF_SOURCE}, {survey.year} Q{(survey.month + 2) // 3} round, for {survey.year + 1}"))
+
+    if policy.value is None or expected.value is None:
+        real = Tagged(None, Provenance.CALCULATED, missing_reason="needs the deposit rate and expected inflation")
+    else:
+        real = replace(real_return(policy.value, expected.value),
+                       source="Fisher: (1 + deposit rate) / (1 + expected inflation) - 1")
+    return RealPolicyRate(today, policy, expected, real)
+
+
+@dataclass(frozen=True)
+class CurvePoint:
+    maturity: str  # "3M" ... "30Y"
+    years: Decimal  # where it sits on the maturity axis: 3M = 0.25
+    spot: Tagged[Decimal]  # annually compounded, CALCULATED from the ECB's continuously compounded rate
+
+
+@dataclass(frozen=True)
+class YieldCurve:
+    curve_date: date
+    points: list[CurvePoint]  # shortest maturity first
+    slope_10y_2y: Tagged[Decimal]  # term spread; negative = inverted
+
+
+@dataclass(frozen=True)
+class EuroCurves:
+    latest: YieldCurve
+    year_earlier: YieldCurve | None  # None when the stored history doesn't reach back a year
+
+
+def _years(maturity: str) -> Decimal:
+    n = Decimal(maturity[:-1])
+    return n / 12 if maturity.endswith("M") else n
+
+
+def _curve_on(session: Session, on_or_before: date) -> YieldCurve | None:
+    """The curve on the latest ECB business day on or before the date; None if nothing is stored by then."""
+    day = session.scalar(select(func.max(Rate.rate_date)).where(Rate.series == curve_series("10Y"),
+                                                                Rate.rate_date <= on_or_before))
+    if day is None:
+        return None
+    stored = dict(session.execute(select(Rate.series, Rate.value).where(
+        Rate.series.in_([curve_series(m) for m in CURVE_MATURITIES]), Rate.rate_date == day)).all())
+    points = []
+    for m in CURVE_MATURITIES:
+        cc = stored.get(curve_series(m))
+        spot = Tagged(None, Provenance.CALCULATED, missing_reason=f"no {m} yield stored for {day}") if cc is None else (
+            replace(annual_from_continuous(cc), source=f"{curve_source(m)}; as annual: e^r - 1"))
+        points.append(CurvePoint(m, _years(m), spot))
+    by = {p.maturity: p.spot.value for p in points}
+    slope = (Tagged(None, Provenance.CALCULATED, missing_reason="needs the 10Y and 2Y yields")
+             if by["10Y"] is None or by["2Y"] is None else term_spread(by["10Y"], by["2Y"]))
+    return YieldCurve(day, points, slope)
+
+
+def euro_yield_curve(session: Session, today: date) -> EuroCurves:
+    """The euro AAA curve as known on `today`, and the curve a year before that day. Raises LookupError if none."""
+    latest = _curve_on(session, today)
+    if latest is None:
+        raise LookupError("no ECB yield curve loaded yet: run python -m financelab.ingestion.ecb")
+    return EuroCurves(latest, _curve_on(session, years_before(latest.curve_date, 1)))

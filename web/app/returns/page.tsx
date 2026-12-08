@@ -2,7 +2,6 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import GuideLink from "@/components/GuideLink";
 import { SECTIONS } from "@/lib/sections";
 import { useRef, useState, ViewTransition, type FormEvent } from "react";
 
@@ -63,7 +62,6 @@ export default function ReturnsPage() {
       {/* same corner links as the home page; the top bar is hidden on hero pages */}
       <nav className="home-links" aria-label="More">
         <Link href="/" className="home-mark" aria-label="Finlab home">F.</Link>
-        <Link href="/guide">Guide</Link>
         <Link href="/notes">IBEB</Link>
         <Link href="/blog">Blog</Link>
       </nav>
@@ -114,7 +112,6 @@ export default function ReturnsPage() {
             <Figure label="CAGR" formula="(V_end / V_start)^(1/n) − 1" t={result.cagr} />
           </div>
         )}
-        <GuideLink to="returns" />
       </section>
 
       <XirrCalc />
@@ -216,7 +213,6 @@ function XirrCalc() {
           <Figure label="XIRR, per year" formula="Σ CF / (1 + r)^(days/365) = 0" t={result.xirr} />
         </div>
       )}
-      <GuideLink to="xirr" />
     </section>
   );
 }
@@ -315,7 +311,6 @@ function RealCalc() {
           <Figure label="Real return" formula="(1 + r_nominal) / (1 + π) − 1" t={result.real_return} />
         </div>
       )}
-      <GuideLink to="real-return" />
     </section>
   );
 }

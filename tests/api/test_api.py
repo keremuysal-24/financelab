@@ -123,3 +123,21 @@ def test_portfolio_risk_rejects_bad_inputs():
     assert r.status_code == 422 and "Risk-free rate" in r.json()["detail"]
     r = client.get("/api/portfolio/risk", params={"symbol": "X", "confidence": "100"})
     assert r.status_code == 422 and "Confidence" in r.json()["detail"]
+
+
+def test_macro_real_policy_rate_as_strings(monkeypatch):
+    from financelab.api import app as api
+    from financelab.core.values import Provenance, Tagged
+    from financelab.services.macro import RealPolicyRate
+
+    # illustrative: 2% deposit rate, 2.5% expected inflation
+    t = lambda v, p=Provenance.SOURCED: Tagged(Decimal(v), p, source="test")
+    fake = RealPolicyRate(date(2030, 1, 1), t("0.02"), t("0.025"), t("-0.004878", Provenance.CALCULATED))
+    monkeypatch.setattr(api, "euro_real_policy_rate", lambda session, today: fake)
+    app.dependency_overrides[api.get_session] = lambda: None
+    try:
+        body = client.get("/api/macro/real-policy-rate").json()
+    finally:
+        app.dependency_overrides.clear()
+    assert body["policy_rate"]["value"] == "0.02" and body["real_rate"]["display"] == "-0.49%"
+    assert body["expected_inflation"]["source"] == "test" and body["as_of"] == "2030-01-01"

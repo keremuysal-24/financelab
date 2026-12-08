@@ -9,7 +9,6 @@ export default function ToolHero({ src, title, kind, tag }: { src: string; title
       <Image src={src} alt="" fill priority sizes="100vw" className="tool-hero-img" />
       <nav className="home-links" aria-label="More">
         <Link href="/" className="home-mark" aria-label="Finlab home">F.</Link>
-        <Link href="/guide">Guide</Link>
         <Link href="/notes">IBEB</Link>
         <Link href="/blog">Blog</Link>
       </nav>

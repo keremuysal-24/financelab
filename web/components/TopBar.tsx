@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import { SECTIONS } from "@/lib/sections";
 
 const LINKS = [
-  { href: "/guide", label: "Guide" },
   { href: "/notes", label: "IBEB" },
   { href: "/blog", label: "Blog" },
 ];

@@ -6,8 +6,13 @@ not modified: https://www.ecb.europa.eu/stats/ecb_statistics/governance_and_qual
 
 import urllib.request
 
-# Euro area AAA government yield curve, Svensson model, 10-year spot rate (continuous compounding, % p.a.)
-AAA_10Y_KEY = "YC/B.U2.EUR.4F.G_N_A.SV_C_YM.SR_10Y"
+# Euro area AAA government yield curve, Svensson model, spot rates (continuous compounding, % p.a.), 3 months to 30 years
+CURVE_MATURITIES = ("3M", "6M", "1Y", "2Y", "3Y", "5Y", "7Y", "10Y", "15Y", "20Y", "30Y")
+AAA_CURVE_KEY = "YC/B.U2.EUR.4F.G_N_A.SV_C_YM." + "+".join(f"SR_{m}" for m in CURVE_MATURITIES)  # "+" = OR in SDMX
+# ECB deposit facility rate: one row per decision date (% p.a.)
+DFR_KEY = "FM/B.U2.EUR.4F.KR.DFR.LEV"
+# Survey of Professional Forecasters: average point forecast of euro area HICP inflation, every horizon (%)
+SPF_HICP_KEY = "SPF/Q.U2.HICP.POINT..Q.AVG"
 DATA_URL = "https://data-api.ecb.europa.eu/service/data/{key}?format=csvdata&startPeriod={start}"
 
 

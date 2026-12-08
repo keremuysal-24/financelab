@@ -156,18 +156,6 @@ a { color: var(--link); text-decoration: none; }
 .ledger-total th, .ledger-total td { font-weight: 700; border-bottom: none; }
 
 /* Returns "What is this?" sheet: long-form reading, so body text is sans, details stay mono */
-.explainer { margin-top: 24px; gap: 32px; } /* collapses with the sheet above into a clear gap */
-.explainer h2 { margin: 0; font-size: clamp(32px, 4.5vw, 56px); font-weight: 800; letter-spacing: -0.03em; line-height: 1; text-transform: uppercase; }
-.explainer h3 { margin: 0 0 10px; font-family: ui-monospace, Menlo, monospace; font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
-.explainer section { border-top: 1.5px solid currentColor; padding-top: 16px; }
-.explainer p, .explainer li { max-width: 72ch; font-size: 16px; line-height: 1.6; }
-.explainer p { margin: 0 0 12px; }
-.explainer ul, .explainer ol { margin: 0; padding-left: 1.2em; display: grid; gap: 8px; }
-.explainer .formula { font-family: "Times New Roman", Times, serif; font-style: italic; font-size: 22px; margin: 0 0 6px; }
-.explainer .note, .explainer .refs li { font-family: ui-monospace, Menlo, monospace; font-size: 13px; }
-.explainer a { color: inherit; text-decoration: underline; text-underline-offset: 0.2em; }
-.explainer .cite { text-decoration: none; font-size: 0.75em; padding-left: 1px; }
-.explainer .refs li:target { background: rgba(0, 0, 0, 0.08); } /* highlight the source a [n] link jumped to */
 
 
 /* --- forms (returns page) --- */
@@ -308,16 +296,6 @@ a { color: var(--link); text-decoration: none; }
 .tool-page .explainer h3 { font-family: inherit; font-weight: 500; color: #111111; }
 .tool-page .explainer section { border-top: 1px solid #e4e4e4; }
 .tool-page .explainer .note, .tool-page .explainer .refs li { font-family: inherit; color: #555555; }
-/* guide page: the tool explainers as chapters on one white page */
-.guide .tool-intro { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
-.guide-title { margin: 0 0 20px; font-size: clamp(40px, 5vw, 64px); font-weight: 500; letter-spacing: -0.04em; line-height: 1; }
-.guide-toc { margin: 0; padding-left: 1.2em; display: grid; gap: 10px; font-size: 15px; }
-.guide-toc a, .guide-chapter-head a { color: #111111; text-decoration: underline; text-underline-offset: 0.2em; }
-.guide .explainer { scroll-margin-top: 64px; } /* chapter links land below the fixed top bar */
-.guide .explainer [id] { scroll-margin-top: 64px; }
-.guide-chapter-head { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; flex-wrap: wrap; border-top: 1px solid #111111; padding-top: 20px; }
-.tool-page.guide .explainer h2 { margin: 0; font-size: clamp(28px, 3.2vw, 40px); font-weight: 500; letter-spacing: -0.03em; text-transform: none; color: #111111; }
-.guide-chapter-head a { font-size: 14px; }
 .tool-foot { margin: 0; font-size: 14px; }
 .tool-foot a { color: #111111; }
 .tool-foot a:hover { text-decoration: underline; text-underline-offset: 0.2em; }

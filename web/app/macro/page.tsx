@@ -2,12 +2,14 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import GuideLink from "@/components/GuideLink";
 import { SECTIONS } from "@/lib/sections";
 import { useEffect, useState, ViewTransition } from "react";
 
 // Values arrive as strings from the API so they are never turned into floats.
-type Tagged = { value: string | null; display: string | null; provenance: string; missing_reason: string | null };
+type Tagged = { value: string | null; display: string | null; provenance: string; missing_reason: string | null; source?: string | null };
+type RealRate = { as_of: string; policy_rate: Tagged; expected_inflation: Tagged; real_rate: Tagged };
+type Curve = { curve_date: string; points: { maturity: string; spot: Tagged }[]; slope_10y_2y: Tagged };
+type Curves = { latest: Curve; year_earlier: Curve | null };
 type Month = { month: string; cpi: Tagged; published: Tagged; ours: Tagged; agrees: boolean | null };
 type Inflation = { source: string; unit: string; loaded_at: string; months: Month[] };
 
@@ -43,13 +45,12 @@ export default function MacroPage() {
         <Image src={HERO} alt="" fill priority sizes="100vw" className="tool-hero-img" />
         <nav className="home-links" aria-label="More">
           <Link href="/" className="home-mark" aria-label="Finlab home">F.</Link>
-          <Link href="/guide">Guide</Link>
           <Link href="/notes">IBEB</Link>
           <Link href="/blog">Blog</Link>
         </nav>
         <h1>macro</h1>
-        <p className="tool-hero-kind">Dutch inflation</p>
-        <p className="tool-hero-tag">CBS</p>
+        <p className="tool-hero-kind">Inflation and rates</p>
+        <p className="tool-hero-tag">CBS · ECB</p>
       </header>
 
       <main className="tool-body">
@@ -116,7 +117,9 @@ export default function MacroPage() {
           </section>
         )}
 
-        <GuideLink to="dutch-inflation" />
+        <RealPolicyRate />
+        <YieldCurve />
+
         <p className="tool-foot"><Link href="/">All tools</Link></p>
       </main>
     </div>
@@ -135,5 +138,133 @@ function Figure({ label, formula, t }: { label: string; formula: string; t: Tagg
       )}
       <p className="tool-meta">{formula} · {t.provenance.toLowerCase()}</p>
     </div>
+  );
+}
+
+// The ECB deposit rate deflated by the inflation forecasters expect: is policy tight or loose in real terms?
+function RealPolicyRate() {
+  const [r, setR] = useState<RealRate | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/macro/real-policy-rate")
+      .then(async (res) => (res.ok ? setR(await res.json()) : setError("Could not load the ECB rates.")))
+      .catch(() => setError("Can't reach the finlab API. Is it running on port 8010?"));
+  }, []);
+
+  return (
+    <section className="tool-calc" aria-labelledby="real-rate-title">
+      <p className="tool-label" id="real-rate-title">Real ECB policy rate:</p>
+      <p className="tool-hint">
+        The deposit facility rate is what banks earn overnight at the ECB, and it steers euro money-market rates.
+        Subtracting the inflation professional forecasters expect for next year shows whether policy is tight or loose
+        in real terms.
+      </p>
+      {error && <p className="tool-error" role="alert">{error}</p>}
+      {!r && !error && <p className="tool-hint">Loading…</p>}
+      {r && (
+        <>
+          <div className="tool-results" aria-live="polite">
+            <Figure label="Deposit facility rate" formula="ECB policy rate in force" t={r.policy_rate} />
+            <Figure label="Expected inflation" formula="SPF, euro area HICP next year" t={r.expected_inflation} />
+            <Figure label="Real policy rate" formula="(1 + i) / (1 + πᵉ) − 1" t={r.real_rate} />
+          </div>
+          <p className="tool-meta">
+            As of {r.as_of} · {[r.policy_rate.source, r.expected_inflation.source].filter(Boolean).join(" · ")} ·
+            refresh with python -m financelab.ingestion.ecb
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+const dayName = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+const CW = 720, CH = 300, PAD = { top: 20, right: 110, bottom: 36, left: 48 };
+
+// The euro AAA spot curve now and a year earlier. Number() only places points on the chart; every value a reader
+// sees as text comes from the API's own display strings.
+function YieldCurve() {
+  const [c, setC] = useState<Curves | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/macro/yield-curve")
+      .then(async (res) => {
+        const body = await res.json();
+        if (res.ok) setC(body);
+        else setError(typeof body.detail === "string" ? body.detail : "Could not load the yield curve.");
+      })
+      .catch(() => setError("Can't reach the finlab API. Is it running on port 8010?"));
+  }, []);
+
+  const curves = c ? [c.latest, ...(c.year_earlier ? [c.year_earlier] : [])] : [];
+  const tenors = c ? c.latest.points.map((p) => p.maturity) : [];
+  const values = curves.flatMap((k) => k.points.filter((p) => p.spot.value !== null).map((p) => Number(p.spot.value)));
+  // axis furniture: round out to the nearest 0.5 point
+  const lo = Math.floor((Math.min(...values) * 100) / 0.5) * 0.5, hi = Math.ceil((Math.max(...values) * 100) / 0.5) * 0.5;
+  const x = (i: number) => PAD.left + (i / Math.max(1, tenors.length - 1)) * (CW - PAD.left - PAD.right);
+  const y = (v: number) => PAD.top + (1 - (v * 100 - lo) / (hi - lo || 1)) * (CH - PAD.top - PAD.bottom);
+  const ticks = Array.from({ length: Math.round((hi - lo) / 0.5) + 1 }, (_, i) => lo + i * 0.5);
+  const line = (k: Curve) => k.points.flatMap((p, i) => (p.spot.value === null ? [] : [`${x(i)},${y(Number(p.spot.value))}`])).join(" ");
+
+  return (
+    <section className="tool-calc" aria-labelledby="curve-title">
+      <p className="tool-label" id="curve-title">Euro yield curve:</p>
+      <p className="tool-hint">
+        Yields on AAA-rated euro area government bonds, from 3 months to 30 years. An upward slope is normal; a flat
+        or inverted curve means markets expect rates to fall.
+      </p>
+      {error && <p className="tool-error" role="alert">{error}</p>}
+      {!c && !error && <p className="tool-hint">Loading…</p>}
+      {c && (
+        <>
+          <div className="tool-results" aria-live="polite">
+            <Figure label={`Slope 10y − 2y, ${dayName(c.latest.curve_date)}`} formula="y(10Y) − y(2Y)" t={c.latest.slope_10y_2y} />
+            {c.year_earlier && (
+              <Figure label={`A year earlier, ${dayName(c.year_earlier.curve_date)}`} formula="y(10Y) − y(2Y)" t={c.year_earlier.slope_10y_2y} />
+            )}
+          </div>
+          <svg viewBox={`0 0 ${CW} ${CH}`} width="100%" style={{ display: "block", overflow: "visible", maxWidth: CW }} role="img"
+               aria-label={`Euro AAA spot yield curve on ${dayName(c.latest.curve_date)}${c.year_earlier ? ` and ${dayName(c.year_earlier.curve_date)}` : ""}`}>
+            {ticks.map((t) => (
+              <g key={t}>
+                <line x1={PAD.left} x2={CW - PAD.right} y1={y(t / 100)} y2={y(t / 100)} stroke="currentColor" strokeOpacity={0.12} />
+                <text x={PAD.left - 8} y={y(t / 100) + 4} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity={0.65}>{t.toFixed(1)}%</text>
+              </g>
+            ))}
+            {tenors.map((m, i) => (
+              <text key={m} x={x(i)} y={CH - PAD.bottom + 18} textAnchor="middle" fontSize="11" fill="currentColor" fillOpacity={0.65}>{m}</text>
+            ))}
+            {curves.map((k, n) => {
+              const last = [...k.points].reverse().find((p) => p.spot.value !== null);
+              const lastI = k.points.lastIndexOf(last!);
+              return (
+                <g key={k.curve_date} opacity={n === 0 ? 1 : 0.45}>
+                  <polyline points={line(k)} fill="none" stroke="currentColor" strokeWidth={n === 0 ? 2.5 : 1.5} strokeDasharray={n === 0 ? undefined : "5 4"} />
+                  {k.points.map((p, i) => p.spot.value !== null && (
+                    <circle key={p.maturity} cx={x(i)} cy={y(Number(p.spot.value))} r={n === 0 ? 3.5 : 2.5} fill="currentColor">
+                      <title>{`${p.maturity}, ${dayName(k.curve_date)}: ${p.spot.display}`}</title>
+                    </circle>
+                  ))}
+                  {last && (
+                    <text x={x(lastI) + 10} y={y(Number(last.spot.value)) + 4} fontSize="12" fill="currentColor">
+                      {dayName(k.curve_date)} · {last.spot.display}
+                    </text>
+                  )}
+                </g>
+              );
+            })}
+          </svg>
+          <p className="tool-meta">
+            Spot rates, annually compounded (e^r − 1 of the ECB&apos;s continuously compounded rate) · maturities evenly
+            spaced, not to time scale · hover a point for its value · Source: ECB statistics, euro area AAA yield curve
+            (Svensson) · refresh with python -m financelab.ingestion.ecb
+          </p>
+        </>
+      )}
+    </section>
   );
 }

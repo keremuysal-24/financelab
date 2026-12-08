@@ -1,6 +1,5 @@
 "use client";
 
-import GuideLink from "@/components/GuideLink";
 import { useState, type FormEvent } from "react";
 
 // Every number arrives from the API as a string (never a float); this page only displays them.
@@ -225,7 +224,6 @@ export default function CompanyDcf() {
                 <b>{v.ticker}: DCF value ${dcf.value_per_share.display} per share vs price ${v.price.display}, {up ? "upside" : "downside"} {v.upside.display ?? "—"}.</b>
                 {range && <> Range ${range.low.display}–${range.high.display} (WACC ±1pp, terminal growth ±0.5pp{range.missing > 0 && `; ${range.missing} cells left out where growth ≥ WACC`}).</>}
               </p>
-              <GuideLink to="upside-and-range" />
               <section className="results" aria-live="polite">
                 <Figure label="Value per share (USD)" value={dcf.value_per_share.display}
                   formula={`vs. price ${v.price.display} (${v.price.source ?? "your input"})`} />
@@ -245,7 +243,6 @@ export default function CompanyDcf() {
                   </tbody>
                 </table>
                 <p className="meta">Each figure is solved by bisection so the DCF value per share equals the price ${v.price.display}. It holds only if every other driver is right; if no value in the search range reaches the price, the line says so.</p>
-                <GuideLink to="reverse-dcf" />
               </div>
 
               {bridge && (
@@ -266,7 +263,6 @@ export default function CompanyDcf() {
                     Operating leases are not deducted: under US GAAP (ASC 842) their cost is already inside operating income, so FCFF has paid them.
                     Under IFRS 16 FCFF is before lease payments and the lease liability would be deducted here. Associates and minorities are at book value.
                   </p>
-                  <GuideLink to="ev-to-equity-bridge" />
                 </div>
               )}
 
@@ -317,7 +313,6 @@ export default function CompanyDcf() {
           )}
         </>
       )}
-      <GuideLink to="company-valuation" />
     </section>
   );
 }

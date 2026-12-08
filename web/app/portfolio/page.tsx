@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import GuideLink from "@/components/GuideLink";
 import { useState, type FormEvent } from "react";
 
 // Values arrive as strings from the API so they are never turned into floats.
@@ -49,7 +48,6 @@ export default function PortfolioPage() {
       <header className="tool-hero tool-hero-plain">
         <nav className="home-links" aria-label="More">
           <Link href="/" className="home-mark" aria-label="Finlab home">F.</Link>
-          <Link href="/guide">Guide</Link>
           <Link href="/notes">IBEB</Link>
           <Link href="/blog">Blog</Link>
         </nav>
@@ -124,7 +122,6 @@ export default function PortfolioPage() {
               </p>
             </>
           )}
-          <GuideLink to="risk-metrics" />
         </section>
         <p className="tool-foot"><Link href="/">All tools</Link></p>
       </main>

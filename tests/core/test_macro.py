@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 
-from financelab.core.macro import period_inflation, year_on_year
+from financelab.core.macro import period_inflation, year_on_year, term_spread
 from financelab.core.values import Provenance
 
 # Illustrative index values, not real CBS data.
@@ -39,3 +39,10 @@ def test_period_inflation_missing_month_is_none_not_zero():
 def test_period_inflation_needs_end_after_start():
     index = {date(2020, 1, 1): Decimal("100")}
     assert period_inflation(index, date(2020, 1, 1), date(2020, 1, 1)).missing_reason == "end month must be after start month"
+
+
+def test_term_spread_hand_checkable():
+    # illustrative: 10y 3.0% - 2y 2.5% = +0.5 points = +50 bp (upward sloping)
+    assert term_spread(Decimal("0.03"), Decimal("0.025")).value == Decimal("0.005")
+    # 10y 2.4% - 2y 2.9% = -50 bp: inverted
+    assert term_spread(Decimal("0.024"), Decimal("0.029")).value == Decimal("-0.005")

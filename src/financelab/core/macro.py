@@ -45,3 +45,11 @@ def period_inflation(index: dict[date, Decimal], start: date, end: date) -> Tagg
         return Tagged(None, Provenance.CALCULATED, missing_reason="start index must be positive")
     total = index[end] / index[start] - 1
     return Tagged(PeriodInflation(total, (1 + total) ** (Decimal(12) / months) - 1, months), Provenance.CALCULATED)
+
+
+def term_spread(long_yield: Decimal, short_yield: Decimal) -> Tagged[Decimal]:
+    """Slope of the yield curve: s = y_long - y_short, as a fraction (0.005 = +50 bp); negative = inverted.
+
+    Both yields must use the same compounding (FinanceLab: annual) and the same issuer.
+    """
+    return Tagged(long_yield - short_yield, Provenance.CALCULATED)
