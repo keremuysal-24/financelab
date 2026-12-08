@@ -7,9 +7,10 @@ from financelab.ingestion.cbs import load_cpi
 from financelab.db.models import MacroObservation, Rate
 from financelab.ingestion.ecb import DFR_SERIES, SPF_SERIES, curve_series
 from financelab.providers.ecb import CURVE_MATURITIES
-from financelab.ingestion.eurostat import INDICATORS, ingest_indicator
+from financelab.ingestion.eurostat import FISCAL_UNIT, INDICATORS, fiscal_series, fiscal_source, ingest_indicator
 from financelab.services.macro import (
     dutch_inflation, dutch_period_inflation, euro_real_policy_rate, euro_yield_curve, nl_vs_euro_area, taylor_vs_ecb,
+    debt_dynamics,
 )
 from tests.conftest import needs_db
 
@@ -146,3 +147,35 @@ def test_taylor_rule_vs_deposit_rate(session):
 def test_taylor_rule_rejects_bad_input():
     with pytest.raises(ValueError, match="Neutral real rate"):
         taylor_vs_ecb(None, date(2999, 2, 1), "half a percent", "0")
+
+
+def _fiscal(session, rows):
+    sources = {"GD": "gov_10dd_edpt1", "D41PAY": "gov_10a_main", "B9": "gov_10a_main", "B1GQ": "nama_10_gdp"}
+    for item, year, value in rows:
+        session.add(MacroObservation(series=fiscal_series("NL", item), period=date(year, 1, 1), value=Decimal(value),
+                                     unit=FISCAL_UNIT, provenance="SOURCED", source=fiscal_source(sources[item])))
+    session.flush()
+
+
+@needs_db
+def test_debt_dynamics_history_and_projection(session):
+    # guide 7.7, illustrative EUR amounts: debt 60 on GDP 100 in 2998; in 2999 GDP 104 (g 4%), interest 1.8 (r 3%),
+    # balance -1.8 (pb 0), debt 61.8 -> d 59.4231%, all of the -0.5769 point change is snowball.
+    _fiscal(session, [("GD", 2998, "60"), ("B1GQ", 2998, "100"), ("GD", 2999, "61.8"), ("B1GQ", 2999, "104"),
+                      ("D41PAY", 2999, "1.8"), ("B9", 2999, "-1.8")])
+    d = debt_dynamics(session, "NL")
+    last = d.history[-1]
+    assert d.latest_year == 2999 and (last.interest_rate, last.growth) == (Decimal("0.03"), Decimal("0.04"))
+    assert last.r_minus_g == Decimal("-0.01") and last.stock_flow.quantize(Decimal("1e-9")) == 0
+    # blank inputs: last year's r, g, pb as assumptions -> next year 59.4231% x 1.03 / 1.04 = 58.8517%
+    assert d.interest_rate.provenance.value == "ASSUMPTION" and "2999" in d.interest_rate.source
+    assert (d.path[0].year, d.path[0].debt_ratio.quantize(Decimal("0.000001"))) == (3000, Decimal("0.588517"))
+    # typed inputs in percent: r 5%, g 3%, pb 1% -> pb* = 0.02 / 1.03 x 59.4231% = 1.1538%
+    typed = debt_dynamics(session, "NL", "5", "3", "1")
+    assert typed.primary_balance.value == Decimal("0.01")
+    assert typed.stabilising_balance.value.quantize(Decimal("0.000001")) == Decimal("0.011538")
+
+
+def test_debt_dynamics_rejects_unknown_country():
+    with pytest.raises(ValueError, match="Country"):
+        debt_dynamics(None, "XX")

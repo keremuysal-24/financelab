@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select
 
 from financelab.db.models import MacroObservation
-from financelab.ingestion.eurostat import INDICATORS, ingest_indicator, parse_csv, series
+from financelab.ingestion.eurostat import INDICATORS, ingest_fiscal, ingest_indicator, parse_csv, parse_levels, series
 from tests.conftest import needs_db
 
 HICP = INDICATORS[0]
@@ -60,3 +60,26 @@ def test_ingest_refuses_one_sided_data(session):
     nl_only = "geo,TIME_PERIOD,OBS_VALUE\nNL,2998-10,3.0\n"
     with pytest.raises(LookupError, match="EA21"):
         ingest_indicator(session, HICP, fetch=lambda *a: nl_only)
+
+
+FISCAL_CSV = ("DATAFLOW,LAST UPDATE,freq,unit,sector,na_item,geo,TIME_PERIOD,OBS_VALUE,OBS_FLAG,CONF_STATUS\n"
+              "ESTAT:GOV_10A_MAIN(1.0),x,A,MIO_EUR,S13,B9,NL,2998,-1800.5,,\n"
+              "ESTAT:GOV_10A_MAIN(1.0),x,A,MIO_EUR,S13,D41PAY,NL,2998,1800.5,p,\n"
+              "ESTAT:GOV_10A_MAIN(1.0),x,A,MIO_EUR,S13,D41PAY,NL,2999,,,\n")  # blank: skipped
+
+
+def test_parse_levels_keeps_euro_amounts():
+    assert parse_levels(FISCAL_CSV) == [("NL", "B9", date(2998, 1, 1), Decimal("-1800.5")),
+                                        ("NL", "D41PAY", date(2998, 1, 1), Decimal("1800.5"))]
+
+
+def test_parse_levels_rejects_percent_of_gdp():
+    with pytest.raises(ValueError, match="EUR million"):
+        parse_levels("geo,na_item,unit,TIME_PERIOD,OBS_VALUE\nNL,GD,PC_GDP,2998,44.7\n")
+
+
+@needs_db
+def test_ingest_fiscal_refuses_missing_geo(session):
+    # only NL in the file, but every FISCAL_GEOS country is required
+    with pytest.raises(LookupError, match="EA21"):
+        ingest_fiscal(session, "gov_10a_main", "x", ("D41PAY", "B9"), fetch=lambda *a: FISCAL_CSV)

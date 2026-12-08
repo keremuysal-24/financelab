@@ -73,3 +73,46 @@ def taylor_rule(neutral_real_rate: Decimal, inflation: Decimal, target: Decimal,
     """
     return Tagged(neutral_real_rate + inflation + TAYLOR_WEIGHT * (inflation - target) + TAYLOR_WEIGHT * output_gap,
                   Provenance.CALCULATED)
+
+
+@dataclass(frozen=True)
+class DebtYear:
+    """One year of the debt identity, all as fractions of GDP except r and g (rates)."""
+    debt_ratio: Decimal  # d_t = D_t / Y_t
+    change: Decimal  # d_t - d_(t-1)
+    r: Decimal  # implicit interest rate: I_t / D_(t-1)
+    g: Decimal  # nominal GDP growth: Y_t / Y_(t-1) - 1
+    primary_balance: Decimal  # pb_t = (B_t + I_t) / Y_t; surplus positive
+    snowball: Decimal  # (r - g) / (1 + g) * d_(t-1)
+    stock_flow: Decimal  # residual: change - snowball + pb
+
+
+def debt_year(debt_prev: Decimal, debt: Decimal, interest: Decimal, balance: Decimal,
+              gdp_prev: Decimal, gdp: Decimal) -> Tagged[DebtYear]:
+    """Split one year's change in the debt ratio: delta d = (r - g)/(1 + g) * d_(t-1) - pb + sfa.
+
+    Amounts in one currency and unit (e.g. EUR million). balance: budget balance, deficit negative.
+    """
+    for name, v in (("debt a year earlier", debt_prev), ("GDP a year earlier", gdp_prev), ("GDP", gdp)):
+        if v <= 0:
+            return Tagged(None, Provenance.CALCULATED, missing_reason=f"{name} must be positive")
+    d_prev, d = debt_prev / gdp_prev, debt / gdp
+    r, g = interest / debt_prev, gdp / gdp_prev - 1
+    pb = (balance + interest) / gdp
+    snowball = (r - g) / (1 + g) * d_prev
+    change = d - d_prev
+    return Tagged(DebtYear(d, change, r, g, pb, snowball, change - snowball + pb), Provenance.CALCULATED)
+
+
+def debt_path(start_ratio: Decimal, r: Decimal, g: Decimal, primary_balance: Decimal, years: int) -> list[Decimal]:
+    """Debt ratio for each of the next `years` years: d_(t+1) = d_t (1 + r) / (1 + g) - pb, with r, g, pb held fixed."""
+    path, d = [], start_ratio
+    for _ in range(years):
+        d = d * (1 + r) / (1 + g) - primary_balance
+        path.append(d)
+    return path
+
+
+def debt_stabilising_balance(debt_ratio: Decimal, r: Decimal, g: Decimal) -> Tagged[Decimal]:
+    """Primary balance that keeps the debt ratio flat: pb* = (r - g) / (1 + g) * d."""
+    return Tagged((r - g) / (1 + g) * debt_ratio, Provenance.CALCULATED)

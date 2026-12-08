@@ -9,14 +9,19 @@ from sqlalchemy.orm import Session
 
 from financelab.services.parsing import number
 
-from financelab.core.macro import PeriodInflation, gap, period_inflation, taylor_rule, term_spread, year_on_year
+from financelab.core.macro import (
+    PeriodInflation, debt_path, debt_stabilising_balance, debt_year, gap, period_inflation, taylor_rule, term_spread,
+    year_on_year,
+)
 from financelab.core.returns import real_return, years_before
 from financelab.core.valuation import annual_from_continuous
 from financelab.core.values import Provenance, Tagged
 from financelab.db.models import MacroObservation, Rate
 from financelab.ingestion.cbs import CPI_SERIES, CPI_UNIT, INFLATION_SERIES, SOURCE
 from financelab.ingestion.ecb import DFR_SERIES, DFR_SOURCE, SPF_SERIES, SPF_SOURCE, curve_series, curve_source
-from financelab.ingestion.eurostat import GEOS, INDICATORS, Indicator, series, source
+from financelab.ingestion.eurostat import (
+    FISCAL, FISCAL_GEOS, FISCAL_UNIT, GEOS, INDICATORS, Indicator, fiscal_series, fiscal_source, series, source,
+)
 from financelab.providers.ecb import CURVE_MATURITIES
 
 # CBS publishes inflation to 0.1 point, worked out from the unrounded index; ours uses the 2-decimal index.
@@ -300,3 +305,86 @@ def taylor_vs_ecb(session: Session, today: date, neutral_text: str, gap_text: st
                        Tagged(ECB_TARGET, Provenance.SOURCED, ECB_TARGET_SOURCE),
                        Tagged(neutral, Provenance.ASSUMPTION, "your input"), Tagged(out_gap, Provenance.ASSUMPTION, "your input"),
                        rule, actual, diff, sensitivity, history)
+
+
+GEO_NAMES = {"NL": "Netherlands", "EA21": "Euro area (EA21)", "DE": "Germany", "FR": "France", "IT": "Italy", "ES": "Spain"}
+PROJECTION_YEARS = 10
+
+
+@dataclass(frozen=True)
+class DebtHistoryYear:
+    year: int
+    debt_ratio: Decimal  # all CALCULATED from SOURCED EUR amounts
+    interest_rate: Decimal
+    growth: Decimal
+    r_minus_g: Decimal
+    primary_balance: Decimal
+    change: Decimal  # = snowball - primary_balance + stock_flow
+    snowball: Decimal
+    stock_flow: Decimal
+
+
+@dataclass(frozen=True)
+class DebtPathYear:
+    year: int
+    debt_ratio: Decimal  # CALCULATED from the assumptions
+
+
+@dataclass(frozen=True)
+class DebtDynamics:
+    geo: str
+    name: str
+    latest_year: int
+    debt_ratio: Tagged[Decimal]  # CALCULATED: debt / GDP in the latest year
+    interest_rate: Tagged[Decimal]  # ASSUMPTION for the projection
+    growth: Tagged[Decimal]  # ASSUMPTION
+    primary_balance: Tagged[Decimal]  # ASSUMPTION
+    stabilising_balance: Tagged[Decimal]  # CALCULATED: pb* with the assumed r and g
+    path: list[DebtPathYear]
+    history: list[DebtHistoryYear]  # oldest first
+    sources: str
+
+
+def _assumption(label: str, text: str, last: Decimal, year: int) -> Tagged[Decimal]:
+    """Typed in percent; blank means last year's observed value (still an assumption about the future)."""
+    if text.strip():
+        return Tagged(number(label, text) / 100, Provenance.ASSUMPTION, "your input")
+    return Tagged(last, Provenance.ASSUMPTION, f"default: the {year} value, held constant")
+
+
+def debt_dynamics(session: Session, geo: str, r_text: str = "", g_text: str = "", pb_text: str = "") -> DebtDynamics:
+    """History of the debt ratio split into snowball, primary balance and stock-flow, and a projection.
+
+    Raises ValueError on an unknown country or a bad input, LookupError if the data is not loaded.
+    """
+    if geo not in FISCAL_GEOS:
+        raise ValueError(f"Country: {geo!r} is not one of {', '.join(FISCAL_GEOS)}")
+    items = {i: dict(session.execute(select(MacroObservation.period, MacroObservation.value).where(
+        MacroObservation.series == fiscal_series(geo, i), MacroObservation.source == fiscal_source(ds),
+        MacroObservation.unit == FISCAL_UNIT)).all()) for ds, _, its in FISCAL for i in its}
+    years = sorted(p.year for p in items["GD"]
+                   if all(p in items[i] for i in items) and all(p.replace(year=p.year - 1) in items[i] for i in ("GD", "B1GQ")))
+    history = []
+    for y in years:
+        t, prev = date(y, 1, 1), date(y - 1, 1, 1)
+        row = debt_year(items["GD"][prev], items["GD"][t], items["D41PAY"][t], items["B9"][t],
+                        items["B1GQ"][prev], items["B1GQ"][t]).value
+        if row is not None:
+            history.append(DebtHistoryYear(y, row.debt_ratio, row.r, row.g, gap(row.r, row.g).value, row.primary_balance,
+                                           row.change, row.snowball, row.stock_flow))
+    if not history:
+        raise LookupError(f"no government debt data for {geo} loaded yet: run python -m financelab.ingestion.eurostat")
+
+    last = history[-1]
+    r = _assumption("Interest rate r", r_text, last.interest_rate, last.year)
+    g = _assumption("Nominal growth g", g_text, last.growth, last.year)
+    pb = _assumption("Primary balance pb", pb_text, last.primary_balance, last.year)
+    if g.value <= -1:
+        raise ValueError("Nominal growth g: must be above -100%")
+    path = debt_path(last.debt_ratio, r.value, g.value, pb.value, PROJECTION_YEARS)
+    return DebtDynamics(
+        geo, GEO_NAMES[geo], last.year,
+        Tagged(last.debt_ratio, Provenance.CALCULATED, f"gross debt / nominal GDP, {last.year}"), r, g, pb,
+        replace(debt_stabilising_balance(last.debt_ratio, r.value, g.value), source="(r - g) / (1 + g) x d"),
+        [DebtPathYear(last.year + i + 1, d) for i, d in enumerate(path)], history,
+        "; ".join(fiscal_source(ds) for ds, _, _ in FISCAL))

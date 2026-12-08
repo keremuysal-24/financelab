@@ -1,7 +1,9 @@
 from datetime import date
 from decimal import Decimal
 
-from financelab.core.macro import gap, period_inflation, taylor_rule, year_on_year, term_spread
+from financelab.core.macro import (
+    debt_path, debt_stabilising_balance, debt_year, gap, period_inflation, taylor_rule, year_on_year, term_spread,
+)
 from financelab.core.values import Provenance
 
 # Illustrative index values, not real CBS data.
@@ -62,3 +64,37 @@ def test_taylor_rule_hand_checkable():
     assert r.value == Decimal("0.035") and r.provenance is Provenance.CALCULATED
     # Taylor principle: one more point of inflation raises the rule rate by 1.5 points
     assert taylor_rule(Decimal("0.005"), Decimal("0.04"), Decimal("0.02"), Decimal("-0.01")).value == Decimal("0.050")
+
+
+Q = Decimal("0.000001")
+
+
+def test_debt_year_hand_checkable():
+    # guide 7.7, illustrative, in EUR bn: debt 60 on GDP 100 (d 60%); GDP grows to 104 (g 4%); interest 1.8 (r 3%);
+    # primary balance 0, so the budget balance is -1.8 and debt ends at 61.8 -> d = 61.8 / 104 = 59.4231%.
+    y = debt_year(Decimal(60), Decimal("61.8"), Decimal("1.8"), Decimal("-1.8"), Decimal(100), Decimal(104)).value
+    assert (y.r, y.g, y.primary_balance) == (Decimal("0.03"), Decimal("0.04"), Decimal(0))
+    assert y.debt_ratio.quantize(Q) == Decimal("0.594231")
+    # snowball = (0.03 - 0.04) / 1.04 * 0.60 = -0.5769 points, and it is the whole change
+    assert y.snowball.quantize(Q) == y.change.quantize(Q) == Decimal("-0.005769")
+    assert y.stock_flow.quantize(Q) == 0
+
+
+def test_debt_year_stock_flow_is_the_residual():
+    # same year, but the government also borrows 1.04 to buy assets: debt 62.84, sfa = 1.04 / 104 = 1 point
+    y = debt_year(Decimal(60), Decimal("62.84"), Decimal("1.8"), Decimal("-1.8"), Decimal(100), Decimal(104)).value
+    assert y.stock_flow.quantize(Q) == Decimal("0.01")
+
+
+def test_debt_year_refuses_zero_gdp():
+    assert debt_year(Decimal(60), Decimal(61), Decimal(1), Decimal(-1), Decimal(0), Decimal(104)).missing_reason
+
+
+def test_debt_path_and_stabilising_balance():
+    # d 60%, r 3%, g 4%, pb 0: 0.60 x 1.03 / 1.04 = 59.4231%, then 59.4231% x 1.03 / 1.04 = 58.8517%
+    assert [d.quantize(Q) for d in debt_path(Decimal("0.6"), Decimal("0.03"), Decimal("0.04"), Decimal(0), 2)] == [
+        Decimal("0.594231"), Decimal("0.588517")]
+    # pb* = (0.03 - 0.04) / 1.04 x 0.60 = -0.5769%: a primary deficit of 0.58% of GDP keeps debt flat
+    pb = debt_stabilising_balance(Decimal("0.6"), Decimal("0.03"), Decimal("0.04")).value
+    assert pb.quantize(Q) == Decimal("-0.005769")
+    assert debt_path(Decimal("0.6"), Decimal("0.03"), Decimal("0.04"), pb, 3)[-1].quantize(Q) == Decimal("0.6")

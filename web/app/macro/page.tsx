@@ -16,6 +16,9 @@ type Rate = { value: string; display: string };
 type Taylor = { month: string; inflation: Tagged; inflation_target: Tagged; neutral_rate: Tagged; output_gap: Tagged; rule_rate: Tagged;
   actual_rate: Tagged; actual_minus_rule: Tagged; sensitivity: { neutral_rate: Rate; cells: { output_gap: Rate; rule: Rate }[] }[];
   history: { month: string; rule: Rate; actual: Rate | null }[] };
+type DebtYear = { year: number; debt_ratio: Rate; interest_rate: Rate; growth: Rate; r_minus_g: Rate; primary_balance: Rate; change: Rate; snowball: Rate; stock_flow: Rate };
+type Debt = { geo: string; name: string; latest_year: number; debt_ratio: Tagged; interest_rate: Tagged; growth: Tagged; primary_balance: Tagged;
+  stabilising_balance: Tagged; path: { year: number; debt_ratio: Rate }[]; history: DebtYear[]; sources: string };
 type Month = { month: string; cpi: Tagged; published: Tagged; ours: Tagged; agrees: boolean | null };
 type Inflation = { source: string; unit: string; loaded_at: string; months: Month[] };
 
@@ -126,6 +129,7 @@ export default function MacroPage() {
         <NlVsEuroArea />
         <RealPolicyRate />
         <TaylorRule />
+        <DebtDynamics />
         <YieldCurve />
 
         <p className="tool-foot"><Link href="/">All tools</Link></p>
@@ -524,6 +528,142 @@ function TaylorRule() {
               </p>
             </>
           )}
+        </>
+      )}
+    </section>
+  );
+}
+
+const DEBT_GEOS: [string, string][] = [["NL", "Netherlands"], ["EA21", "Euro area"], ["DE", "Germany"], ["FR", "France"], ["IT", "Italy"], ["ES", "Spain"]];
+const DW = 720, DH = 280, DP = { top: 16, right: 96, bottom: 30, left: 44 };
+
+// Government debt / GDP: each year's change split into snowball (r − g), primary balance and stock-flow, then a
+// 10-year path on the reader's r, g, pb. Every figure comes from the API; Number() only places points on the chart.
+function DebtDynamics() {
+  const [d, setD] = useState<Debt | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(true);
+
+  // state is only set in the callbacks, so the first load can run from an effect
+  const load = useCallback((params: Record<string, string>) => {
+    fetch(`/api/macro/debt-dynamics?${new URLSearchParams(params)}`)
+      .then(async (res) => {
+        const body = await res.json();
+        if (res.ok) { setD(body); setError(null); }
+        else setError(typeof body.detail === "string" ? body.detail : "Could not load the debt data.");
+      })
+      .catch(() => setError("Can't reach the finlab API. Is it running on port 8010?"))
+      .finally(() => setBusy(false));
+  }, []);
+
+  useEffect(() => { load({ geo: "NL" }); }, [load]);
+
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    setBusy(true);
+    load(Object.fromEntries(["geo", "r", "g", "pb"].map((k) => [k, String(f.get(k) ?? "")])));
+  }
+
+  const hist = d?.history ?? [];
+  const pts = [...hist.map((h) => ({ year: h.year, v: Number(h.debt_ratio.value) })), ...(d?.path ?? []).map((p) => ({ year: p.year, v: Number(p.debt_ratio.value) }))];
+  const vals = pts.map((p) => p.v * 100);
+  const step = Math.max(...vals) - Math.min(...vals) > 40 ? 20 : 10;
+  const lo = Math.max(0, Math.floor(Math.min(...vals) / step) * step), hi = Math.ceil(Math.max(...vals) / step) * step;
+  const x0 = pts[0]?.year ?? 0, x1 = pts[pts.length - 1]?.year ?? 1;
+  const x = (yr: number) => DP.left + ((yr - x0) / Math.max(1, x1 - x0)) * (DW - DP.left - DP.right);
+  const y = (v: number) => DP.top + (1 - (v * 100 - lo) / (hi - lo || 1)) * (DH - DP.top - DP.bottom);
+  const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, i) => lo + i * step);
+  const last = hist[hist.length - 1];
+  const histLine = hist.map((h) => `${x(h.year)},${y(Number(h.debt_ratio.value))}`).join(" ");
+  const pathLine = d && last ? [`${x(last.year)},${y(Number(last.debt_ratio.value))}`, ...d.path.map((p) => `${x(p.year)},${y(Number(p.debt_ratio.value))}`)].join(" ") : "";
+  const end = d?.path[d.path.length - 1];
+
+  return (
+    <section className="tool-calc" aria-labelledby="debt-title">
+      <p className="tool-label" id="debt-title">Debt dynamics, r − g:</p>
+      <p className="tool-hint">
+        The debt ratio rises with interest (r), falls with nominal GDP growth (g), and moves with the budget before
+        interest (the primary balance, pb). When g is above r, debt shrinks relative to GDP without any surplus.
+        Leave r, g or pb blank to hold last year&apos;s value constant.
+      </p>
+      <form className="tool-form" onSubmit={onSubmit}>
+        <label className="tool-field">
+          Country
+          <select name="geo" defaultValue="NL">{DEBT_GEOS.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
+        </label>
+        <label className="tool-field">
+          Interest rate r (%)
+          <input name="r" placeholder={d?.interest_rate.display ?? ""} inputMode="decimal" autoComplete="off" />
+        </label>
+        <label className="tool-field">
+          Nominal growth g (%)
+          <input name="g" placeholder={d?.growth.display ?? ""} inputMode="decimal" autoComplete="off" />
+        </label>
+        <label className="tool-field">
+          Primary balance pb (% GDP)
+          <input name="pb" placeholder={d?.primary_balance.display ?? ""} inputMode="decimal" autoComplete="off" />
+        </label>
+        <button className="tool-button" disabled={busy}>{busy ? "Calculating…" : "Calculate"}</button>
+      </form>
+      {error && <p className="tool-error" role="alert">{error}</p>}
+      {!d && !error && <p className="tool-hint">Loading…</p>}
+      {d && end && (
+        <>
+          <div className="tool-results" aria-live="polite">
+            <Figure label={`${d.name}, debt / GDP ${d.latest_year}`} formula="gross debt / nominal GDP" t={d.debt_ratio} />
+            <Figure label="Debt-stabilising primary balance" formula="pb* = (r − g) / (1 + g) × d" t={d.stabilising_balance} />
+            <Figure label={`Debt / GDP in ${end.year}`} formula="d(1 + r) / (1 + g) − pb, 10 years" t={{ value: end.debt_ratio.value, display: end.debt_ratio.display, provenance: "CALCULATED", missing_reason: null }} />
+          </div>
+          <p className="tool-meta">
+            Assumptions: {([["r", d.interest_rate], ["g", d.growth], ["pb", d.primary_balance]] as [string, Tagged][])
+              .map(([k, t]) => `${k} ${t.display} (${t.source})`).join(", ")} · a primary balance above pb* makes the ratio fall
+          </p>
+
+          <svg viewBox={`0 0 ${DW} ${DH}`} width="100%" style={{ display: "block", overflow: "visible", maxWidth: DW, marginTop: "1rem" }} role="img"
+               aria-label={`${d.name} government debt as a share of GDP, ${hist[0].year} to ${last.year}, projected to ${end.year}`}>
+            {ticks.map((v) => (
+              <g key={v}>
+                <line x1={DP.left} x2={DW - DP.right} y1={y(v / 100)} y2={y(v / 100)} stroke="currentColor" strokeOpacity={0.12} />
+                <text x={DP.left - 8} y={y(v / 100) + 4} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity={0.65}>{v}%</text>
+              </g>
+            ))}
+            {pts.filter((p) => p.year % 5 === 0).map((p) => (
+              <text key={p.year} x={x(p.year)} y={DH - 8} textAnchor="middle" fontSize="11" fill="currentColor" fillOpacity={0.65}>{p.year}</text>
+            ))}
+            <line x1={x(last.year)} x2={x(last.year)} y1={DP.top} y2={DH - DP.bottom} stroke="currentColor" strokeOpacity={0.2} />
+            <polyline points={histLine} fill="none" stroke="currentColor" strokeWidth={2.5} />
+            <polyline points={pathLine} fill="none" stroke="currentColor" strokeOpacity={0.55} strokeWidth={1.5} strokeDasharray="5 4" />
+            {hist.map((h) => (
+              <circle key={h.year} cx={x(h.year)} cy={y(Number(h.debt_ratio.value))} r={6} fill="transparent">
+                <title>{`${h.year}: debt ${h.debt_ratio.display} of GDP, r ${h.interest_rate.display}, g ${h.growth.display}`}</title>
+              </circle>
+            ))}
+            <text x={x(last.year) - 6} y={DP.top + 10} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity={0.65}>Eurostat</text>
+            <text x={x(last.year) + 6} y={DP.top + 10} fontSize="11" fill="currentColor" fillOpacity={0.65}>projection</text>
+            <text x={x(end.year) + 8} y={y(Number(end.debt_ratio.value)) + 4} fontSize="12" fill="currentColor">{end.year} · {end.debt_ratio.display}</text>
+          </svg>
+
+          <p className="tool-label" style={{ marginTop: "1.5rem" }}>Why the ratio moved (percentage points of GDP): Δd = snowball − pb + stock-flow</p>
+          <table className="tool-table">
+            <thead>
+              <tr><th scope="col">Year</th><th scope="col">Debt / GDP</th><th scope="col">r</th><th scope="col">g</th><th scope="col">r − g</th><th scope="col">Δd</th><th scope="col">Snowball</th><th scope="col">Primary bal.</th><th scope="col">Stock-flow</th></tr>
+            </thead>
+            <tbody>
+              {hist.slice(-10).reverse().map((h) => (
+                <tr key={h.year}>
+                  <th scope="row">{h.year}</th>
+                  <td>{h.debt_ratio.display}</td><td>{h.interest_rate.display}</td><td>{h.growth.display}</td><td>{h.r_minus_g.display}</td>
+                  <td>{h.change.display}</td><td>{h.snowball.display}</td><td>{h.primary_balance.display}</td><td>{h.stock_flow.display}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="tool-meta">
+            All calculated from euro amounts: r = interest paid / last year&apos;s debt, g = nominal GDP growth, pb = (budget
+            balance + interest) / GDP; a positive pb lowers debt · the latest year is often provisional · {d.sources} ·
+            refresh with python -m financelab.ingestion.eurostat
+          </p>
         </>
       )}
     </section>

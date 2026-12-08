@@ -175,3 +175,19 @@ def test_taylor_rule_inputs_and_errors(monkeypatch):
     finally:
         app.dependency_overrides.clear()
     assert seen == {"neutral": "1", "gap": "x"} and r.status_code == 422 and "Output gap" in r.json()["detail"]
+
+
+def test_debt_dynamics_display_and_errors(monkeypatch):
+    from financelab.api import app as api
+    from financelab.services.macro import DebtHistoryYear
+    # illustrative history row (guide 7.7): r 3%, g 4%, snowball -0.5769 points
+    row = DebtHistoryYear(2999, Decimal("0.594231"), Decimal("0.03"), Decimal("0.04"), Decimal("-0.01"), Decimal(0),
+                          Decimal("-0.005769"), Decimal("-0.005769"), Decimal(0))
+    assert api._jsonable(row)["snowball"]["display"] == "-0.58 pp"
+    assert api._jsonable(row)["debt_ratio"]["display"] == "59.42%"
+    app.dependency_overrides[api.get_session] = lambda: None
+    try:
+        r = client.get("/api/macro/debt-dynamics?geo=XX")
+    finally:
+        app.dependency_overrides.clear()
+    assert r.status_code == 422 and "Country" in r.json()["detail"]

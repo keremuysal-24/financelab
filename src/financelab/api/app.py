@@ -23,7 +23,7 @@ from financelab.services.football_field import football_field
 from financelab.services.company_valuation import fetch_company, overrides_from_text, value_company
 from financelab.services.macro import (
     dutch_inflation, dutch_period_inflation, euro_real_policy_rate, euro_yield_curve, nl_vs_euro_area,
-    taylor_vs_ecb,
+    taylor_vs_ecb, debt_dynamics,
 )
 from financelab.services.parsing import number
 from financelab.services.risk import risk_metrics
@@ -185,10 +185,10 @@ def get_session() -> Iterator[Session]:
 # Rates get a percent display, beta three decimals, everything else money-style.
 RATE_KEYS = {"erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
              "nwc_pct_of_change", "risk_free", "country_risk_premium", "cost_of_equity", "cost_of_debt", "wacc", "r_squared",
-             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "volatility", "depth", "var", "expected_shortfall", "confidence"}
+             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence"}
 BETA_KEYS = {"beta", "beta_used"}
 BP_KEYS = {"slope_10y_2y", "actual_minus_rule"}  # spreads in basis points: 0.0052 -> "+52 bp"
-PP_KEYS = {"gap"}  # gaps in percentage points: -0.007 -> "-0.7 pp"
+PP_KEYS = {"gap": 1, "r_minus_g": 2, "change": 2, "snowball": 2, "stock_flow": 2}  # percentage points, to n decimals
 ONE_DP_KEYS = {"nl", "euro_area"}  # Eurostat publishes rates to 0.1 point: 0.03 -> "3.0%"
 MULTIPLE_KEYS = {"net_debt_to_ebitda", "ev_ebitda", "ev_ebit", "pe",
                  "low", "q1", "median", "q3", "high"}  # the last five: PeerStats fields (ValueRange low/high are Money)
@@ -200,7 +200,7 @@ def _display(x: Decimal, key: str | None) -> str:
     if key in BP_KEYS:
         return f"{x * 10000:+.0f} bp"
     if key in PP_KEYS:
-        return f"{x * 100:+.1f} pp"
+        return f"{x * 100:+.{PP_KEYS[key]}f} pp"
     if key in ONE_DP_KEYS:
         return f"{x:.1%}"
     if key in BETA_KEYS:
@@ -233,7 +233,7 @@ def _jsonable(obj, key: str | None = None):
 
 def _field(value, name: str):
     """A bare rate or beta inside a result (R², terminal share of EV) still gets a display string."""
-    if isinstance(value, Decimal) and name in RATE_KEYS | BETA_KEYS | MULTIPLE_KEYS:
+    if isinstance(value, Decimal) and name in RATE_KEYS | BETA_KEYS | MULTIPLE_KEYS | PP_KEYS.keys():
         return {"value": _jsonable(value), "display": _display(value, name)}
     return _jsonable(value, name)
 
@@ -433,6 +433,21 @@ def macro_taylor_rule(neutral_rate: str = "0.5", output_gap: str = "0", today: d
     """
     try:
         return _jsonable(taylor_vs_ecb(session, today or date.today(), neutral_rate, output_gap))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/macro/debt-dynamics")
+def macro_debt_dynamics(geo: str = "NL", r: str = "", g: str = "", pb: str = "",
+                        session: Session = Depends(get_session, scope="function")) -> dict:
+    """Debt ratio history split into snowball, primary balance and stock-flow, and a 10-year projection.
+
+    r, g, pb typed in percent; blank = last year's value held constant (an assumption).
+    """
+    try:
+        return _jsonable(debt_dynamics(session, geo, r, g, pb))
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except LookupError as e:
