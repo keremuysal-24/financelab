@@ -53,3 +53,11 @@ def term_spread(long_yield: Decimal, short_yield: Decimal) -> Tagged[Decimal]:
     Both yields must use the same compounding (FinanceLab: annual) and the same issuer.
     """
     return Tagged(long_yield - short_yield, Provenance.CALCULATED)
+
+
+def gap(home: Decimal, benchmark: Decimal) -> Tagged[Decimal]:
+    """Difference between two rates for the same period, as a fraction: gap = x_home - x_benchmark (0.005 = +0.5 pp).
+
+    Both must share one definition and unit (e.g. HICP inflation for NL and the euro area); the caller checks that.
+    """
+    return Tagged(home - benchmark, Provenance.CALCULATED)

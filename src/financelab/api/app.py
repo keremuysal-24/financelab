@@ -21,7 +21,9 @@ from financelab.services.company_snapshot import company_snapshot
 from financelab.services.comps import compute_comps
 from financelab.services.football_field import football_field
 from financelab.services.company_valuation import fetch_company, overrides_from_text, value_company
-from financelab.services.macro import dutch_inflation, dutch_period_inflation, euro_real_policy_rate, euro_yield_curve
+from financelab.services.macro import (
+    dutch_inflation, dutch_period_inflation, euro_real_policy_rate, euro_yield_curve, nl_vs_euro_area,
+)
 from financelab.services.parsing import number
 from financelab.services.risk import risk_metrics
 from financelab.services.returns import compute_real_return, compute_returns, compute_xirr
@@ -185,6 +187,8 @@ RATE_KEYS = {"erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate"
              "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "volatility", "depth", "var", "expected_shortfall", "confidence"}
 BETA_KEYS = {"beta", "beta_used"}
 BP_KEYS = {"slope_10y_2y"}  # spreads in basis points: 0.0052 -> "+52 bp"
+PP_KEYS = {"gap"}  # gaps in percentage points: -0.007 -> "-0.7 pp"
+ONE_DP_KEYS = {"nl", "euro_area"}  # Eurostat publishes rates to 0.1 point: 0.03 -> "3.0%"
 MULTIPLE_KEYS = {"net_debt_to_ebitda", "ev_ebitda", "ev_ebit", "pe",
                  "low", "q1", "median", "q3", "high"}  # the last five: PeerStats fields (ValueRange low/high are Money)
 
@@ -194,6 +198,10 @@ def _display(x: Decimal, key: str | None) -> str:
         return f"{x:.2%}"
     if key in BP_KEYS:
         return f"{x * 10000:+.0f} bp"
+    if key in PP_KEYS:
+        return f"{x * 100:+.1f} pp"
+    if key in ONE_DP_KEYS:
+        return f"{x:.1%}"
     if key in BETA_KEYS:
         return f"{x:.3f}"
     if key in MULTIPLE_KEYS:
@@ -402,6 +410,15 @@ def macro_yield_curve(today: date | None = None, session: Session = Depends(get_
     """The euro AAA spot curve (annually compounded) on the latest day on or before `today`, and a year earlier."""
     try:
         return _jsonable(euro_yield_curve(session, today or date.today()))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/macro/nl-vs-euro-area")
+def macro_nl_vs_euro_area(session: Session = Depends(get_session, scope="function")) -> list:
+    """Inflation, unemployment and GDP growth for NL and the euro area (Eurostat), with the gap in pp."""
+    try:
+        return _jsonable(nl_vs_euro_area(session))
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
 

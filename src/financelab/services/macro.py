@@ -1,4 +1,4 @@
-"""Macro: Dutch inflation from CBS (recomputed and compared) and the ECB's real policy rate. No formulas here."""
+"""Macro: Dutch inflation from CBS, the ECB's real policy rate and yield curve, NL vs euro area. No formulas here."""
 
 from dataclasses import dataclass, replace
 from datetime import date, datetime
@@ -7,13 +7,14 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from financelab.core.macro import PeriodInflation, period_inflation, term_spread, year_on_year
+from financelab.core.macro import PeriodInflation, gap, period_inflation, term_spread, year_on_year
 from financelab.core.returns import real_return, years_before
 from financelab.core.valuation import annual_from_continuous
 from financelab.core.values import Provenance, Tagged
 from financelab.db.models import MacroObservation, Rate
 from financelab.ingestion.cbs import CPI_SERIES, CPI_UNIT, INFLATION_SERIES, SOURCE
 from financelab.ingestion.ecb import DFR_SERIES, DFR_SOURCE, SPF_SERIES, SPF_SOURCE, curve_series, curve_source
+from financelab.ingestion.eurostat import GEOS, INDICATORS, Indicator, series, source
 from financelab.providers.ecb import CURVE_MATURITIES
 
 # CBS publishes inflation to 0.1 point, worked out from the unrounded index; ours uses the 2-decimal index.
@@ -166,3 +167,48 @@ def euro_yield_curve(session: Session, today: date) -> EuroCurves:
     if latest is None:
         raise LookupError("no ECB yield curve loaded yet: run python -m financelab.ingestion.ecb")
     return EuroCurves(latest, _curve_on(session, years_before(latest.curve_date, 1)))
+
+
+@dataclass(frozen=True)
+class ComparisonPoint:
+    period: date
+    nl: Decimal
+    euro_area: Decimal
+
+
+@dataclass(frozen=True)
+class Comparison:
+    indicator: str
+    frequency: str  # "monthly" or "quarterly"
+    source: str
+    period: date | None  # the latest period both sides have published
+    nl: Tagged[Decimal]  # SOURCED
+    euro_area: Tagged[Decimal]  # SOURCED, EA21
+    gap: Tagged[Decimal]  # CALCULATED: nl - euro_area
+    history: list[ComparisonPoint]  # common periods only, oldest first
+
+
+def _compare(session: Session, ind: Indicator, points: int) -> Comparison:
+    src = source(ind)
+    home, area = ({p: v for p, v in session.execute(select(MacroObservation.period, MacroObservation.value).where(
+        MacroObservation.series == series(geo, ind), MacroObservation.source == src))} for geo in GEOS)
+    common = sorted(home.keys() & area.keys())  # never compare different months
+    frequency = "quarterly" if ind.start[5] == "Q" else "monthly"
+    if not common:
+        why = f"no period with both NL and euro area {ind.label} stored: run python -m financelab.ingestion.eurostat"
+        none = Tagged(None, Provenance.SOURCED, src, missing_reason=why)
+        return Comparison(ind.label, frequency, src, None, none, none,
+                          Tagged(None, Provenance.CALCULATED, missing_reason=why), [])
+    t = common[-1]
+    return Comparison(ind.label, frequency, src, t, Tagged(home[t], Provenance.SOURCED, src),
+                      Tagged(area[t], Provenance.SOURCED, f"{src}, euro area EA21"),
+                      replace(gap(home[t], area[t]), source="NL - euro area, same period"),
+                      [ComparisonPoint(p, home[p], area[p]) for p in common[-points:]])
+
+
+def nl_vs_euro_area(session: Session) -> list[Comparison]:
+    """Inflation, unemployment and GDP growth for NL and the euro area: 3 years of months, 12 quarters."""
+    out = [_compare(session, ind, 12 if ind.start[5] == "Q" else 36) for ind in INDICATORS]
+    if all(c.period is None for c in out):
+        raise LookupError("no Eurostat data loaded yet: run python -m financelab.ingestion.eurostat")
+    return out

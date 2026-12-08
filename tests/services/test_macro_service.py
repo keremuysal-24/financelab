@@ -7,7 +7,10 @@ from financelab.ingestion.cbs import load_cpi
 from financelab.db.models import MacroObservation, Rate
 from financelab.ingestion.ecb import DFR_SERIES, SPF_SERIES, curve_series
 from financelab.providers.ecb import CURVE_MATURITIES
-from financelab.services.macro import dutch_inflation, dutch_period_inflation, euro_real_policy_rate, euro_yield_curve
+from financelab.ingestion.eurostat import INDICATORS, ingest_indicator
+from financelab.services.macro import (
+    dutch_inflation, dutch_period_inflation, euro_real_policy_rate, euro_yield_curve, nl_vs_euro_area,
+)
 from tests.conftest import needs_db
 
 # Illustrative rows in CBS's shape, not real CBS data. Far-future dates sort first so the test sees its own rows
@@ -105,3 +108,18 @@ def test_yield_curve_missing_maturity_stays_missing(session):
     c = euro_yield_curve(session, date(2999, 6, 5)).latest
     assert next(p for p in c.points if p.maturity == "2Y").spot.value is None
     assert c.slope_10y_2y.value is None and "2Y" in c.slope_10y_2y.missing_reason
+
+
+@needs_db
+def test_nl_vs_euro_area_compares_the_latest_common_month(session):
+    # guide 7.5, illustrative: NL 3.0% vs euro area 2.5% in Oct 2999 -> +0.5 pp. NL also has Nov 2999, the euro area
+    # doesn't yet, so Nov is left out rather than compared with October.
+    csv = ("geo,TIME_PERIOD,OBS_VALUE\nEA21,2999-09,2.0\nNL,2999-09,2.0\n"
+           "EA21,2999-10,2.5\nNL,2999-10,3.0\nNL,2999-11,3.4\n")
+    ingest_indicator(session, INDICATORS[0], fetch=lambda *a: csv)
+    hicp = nl_vs_euro_area(session)[0]
+    assert hicp.period == date(2999, 10, 1) and hicp.frequency == "monthly"
+    assert (hicp.nl.value, hicp.euro_area.value, hicp.gap.value) == (Decimal("0.03"), Decimal("0.025"), Decimal("0.005"))
+    assert hicp.gap.provenance.value == "CALCULATED" and hicp.nl.source.startswith("Source: Eurostat")
+    assert [(p.period, p.nl) for p in hicp.history[-2:]] == [(date(2999, 9, 1), Decimal("0.02")),
+                                                            (date(2999, 10, 1), Decimal("0.03"))]

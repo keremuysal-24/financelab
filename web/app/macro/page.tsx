@@ -10,6 +10,8 @@ type Tagged = { value: string | null; display: string | null; provenance: string
 type RealRate = { as_of: string; policy_rate: Tagged; expected_inflation: Tagged; real_rate: Tagged };
 type Curve = { curve_date: string; points: { maturity: string; spot: Tagged }[]; slope_10y_2y: Tagged };
 type Curves = { latest: Curve; year_earlier: Curve | null };
+type Comparison = { indicator: string; frequency: string; source: string; period: string | null; nl: Tagged; euro_area: Tagged; gap: Tagged;
+  history: { period: string; nl: string; euro_area: string }[] };
 type Month = { month: string; cpi: Tagged; published: Tagged; ours: Tagged; agrees: boolean | null };
 type Inflation = { source: string; unit: string; loaded_at: string; months: Month[] };
 
@@ -50,7 +52,7 @@ export default function MacroPage() {
         </nav>
         <h1>macro</h1>
         <p className="tool-hero-kind">Inflation and rates</p>
-        <p className="tool-hero-tag">CBS · ECB</p>
+        <p className="tool-hero-tag">CBS · ECB · Eurostat</p>
       </header>
 
       <main className="tool-body">
@@ -117,6 +119,7 @@ export default function MacroPage() {
           </section>
         )}
 
+        <NlVsEuroArea />
         <RealPolicyRate />
         <YieldCurve />
 
@@ -266,5 +269,119 @@ function YieldCurve() {
         </>
       )}
     </section>
+  );
+}
+
+// "2026-07-01" -> "Q3 2026" or "Jul 2026"
+const periodName = (iso: string, frequency: string) =>
+  frequency === "quarterly" ? `Q${Math.floor(Number(iso.slice(5, 7)) / 3) + 1} ${iso.slice(0, 4)}` : monthName(iso.slice(0, 7));
+
+// Inflation, unemployment and GDP growth for NL and the euro area, one definition per indicator (Eurostat), with the gap.
+function NlVsEuroArea() {
+  const [rows, setRows] = useState<Comparison[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/macro/nl-vs-euro-area")
+      .then(async (res) => {
+        const body = await res.json();
+        if (res.ok) setRows(body);
+        else setError(typeof body.detail === "string" ? body.detail : "Could not load the Eurostat data.");
+      })
+      .catch(() => setError("Can't reach the finlab API. Is it running on port 8010?"));
+  }, []);
+
+  return (
+    <section className="tool-calc" aria-labelledby="nl-ea-title">
+      <p className="tool-label" id="nl-ea-title">Netherlands vs euro area:</p>
+      <p className="tool-hint">
+        One ECB rate fits all 21 euro countries. The gap shows whether the Dutch economy runs hotter or cooler than the
+        average member. Both sides use the same Eurostat definition and the same period, and inflation is HICP on both
+        sides (not the CBS CPI above, which also counts owner-occupied housing).
+      </p>
+      {error && <p className="tool-error" role="alert">{error}</p>}
+      {!rows && !error && <p className="tool-hint">Loading…</p>}
+      {rows && (
+        <>
+          <table className="tool-table">
+            <thead>
+              <tr><th scope="col">Indicator</th><th scope="col">Period</th><th scope="col">Netherlands</th><th scope="col">Euro area</th><th scope="col">Gap (NL − EA)</th></tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.indicator}>
+                  <th scope="row">{r.indicator}</th>
+                  {r.period === null ? (
+                    <td colSpan={4}>Not available: {r.gap.missing_reason}</td>
+                  ) : (
+                    <>
+                      <td>{periodName(r.period, r.frequency)}</td>
+                      <td>{r.nl.display}</td>
+                      <td>{r.euro_area.display}</td>
+                      <td>{r.gap.display}</td>
+                    </>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "1.5rem", marginTop: "1.5rem" }}>
+            {rows.filter((r) => r.history.length > 1).map((r) => <SmallChart key={r.indicator} c={r} />)}
+          </div>
+          <p className="tool-meta">
+            Euro area = EA21 (today&apos;s 21 members over the whole history) · gap = NL − euro area, same period, in
+            percentage points (calculated) · NL and euro area values sourced · Source: Eurostat (prc_hicp_minr,
+            une_rt_m, namq_10_gdp), CC BY 4.0 · refresh with python -m financelab.ingestion.eurostat
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+const SW = 300, SH = 170, SP = { top: 12, right: 44, bottom: 24, left: 34 };
+
+// One indicator over time: NL solid, euro area dashed. Number() only places points; labels use API display strings.
+function SmallChart({ c }: { c: Comparison }) {
+  const nl = c.history.map((h) => Number(h.nl)), ea = c.history.map((h) => Number(h.euro_area));
+  const all = [...nl, ...ea].map((v) => v * 100);
+  const step = Math.max(...all) - Math.min(...all) > 6 ? 2 : 1;
+  const lo = Math.floor(Math.min(...all) / step) * step, hi = Math.ceil(Math.max(...all) / step) * step;
+  const x = (i: number) => SP.left + (i / (c.history.length - 1)) * (SW - SP.left - SP.right);
+  const y = (v: number) => SP.top + (1 - (v * 100 - lo) / (hi - lo || 1)) * (SH - SP.top - SP.bottom);
+  const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, i) => lo + i * step);
+  const line = (vs: number[]) => vs.map((v, i) => `${x(i)},${y(v)}`).join(" ");
+  const last = c.history.length - 1;
+  const [first, end] = [c.history[0].period, c.history[last].period];
+
+  return (
+    <figure style={{ margin: 0 }}>
+      <figcaption className="tool-label">{c.indicator}</figcaption>
+      <svg viewBox={`0 0 ${SW} ${SH}`} width="100%" style={{ display: "block", overflow: "visible" }} role="img"
+           aria-label={`${c.indicator}, Netherlands vs euro area, ${periodName(first, c.frequency)} to ${periodName(end, c.frequency)}`}>
+        {ticks.map((t) => (
+          <g key={t}>
+            <line x1={SP.left} x2={SW - SP.right} y1={y(t / 100)} y2={y(t / 100)} stroke="currentColor" strokeOpacity={0.12} />
+            <text x={SP.left - 6} y={y(t / 100) + 4} textAnchor="end" fontSize="10" fill="currentColor" fillOpacity={0.65}>{t}%</text>
+          </g>
+        ))}
+        <text x={SP.left} y={SH - 6} fontSize="10" fill="currentColor" fillOpacity={0.65}>{periodName(first, c.frequency)}</text>
+        <text x={SW - SP.right} y={SH - 6} textAnchor="end" fontSize="10" fill="currentColor" fillOpacity={0.65}>{periodName(end, c.frequency)}</text>
+        <polyline points={line(ea)} fill="none" stroke="currentColor" strokeOpacity={0.45} strokeWidth={1.5} strokeDasharray="4 3" />
+        <polyline points={line(nl)} fill="none" stroke="currentColor" strokeWidth={2} />
+        {/* direct labels instead of a legend; nudged apart when the two end values are close */}
+        {(() => {
+          const [yn, ye] = [y(nl[last]), y(ea[last])];
+          const shift = Math.abs(yn - ye) < 12 ? (12 - Math.abs(yn - ye)) / 2 : 0;
+          const [an, ae] = yn <= ye ? [yn - shift, ye + shift] : [yn + shift, ye - shift];
+          return (
+            <>
+              <text x={x(last) + 5} y={an + 4} fontSize="10" fill="currentColor">NL</text>
+              <text x={x(last) + 5} y={ae + 4} fontSize="10" fill="currentColor" fillOpacity={0.6}>EA</text>
+            </>
+          );
+        })()}
+      </svg>
+    </figure>
   );
 }

@@ -1,7 +1,7 @@
 from datetime import date
 from decimal import Decimal
 
-from financelab.core.macro import period_inflation, year_on_year, term_spread
+from financelab.core.macro import gap, period_inflation, year_on_year, term_spread
 from financelab.core.values import Provenance
 
 # Illustrative index values, not real CBS data.
@@ -46,3 +46,11 @@ def test_term_spread_hand_checkable():
     assert term_spread(Decimal("0.03"), Decimal("0.025")).value == Decimal("0.005")
     # 10y 2.4% - 2y 2.9% = -50 bp: inverted
     assert term_spread(Decimal("0.024"), Decimal("0.029")).value == Decimal("-0.005")
+
+
+def test_gap_hand_checkable():
+    # guide 7.5, illustrative: NL inflation 3.0% - euro area 2.5% = +0.5 pp
+    r = gap(Decimal("0.030"), Decimal("0.025"))
+    assert r.value == Decimal("0.005") and r.provenance is Provenance.CALCULATED
+    # NL unemployment 4.0% - euro area 6.5% = -2.5 pp
+    assert gap(Decimal("0.040"), Decimal("0.065")).value == Decimal("-0.025")

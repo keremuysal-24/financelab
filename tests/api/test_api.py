@@ -141,3 +141,21 @@ def test_macro_real_policy_rate_as_strings(monkeypatch):
         app.dependency_overrides.clear()
     assert body["policy_rate"]["value"] == "0.02" and body["real_rate"]["display"] == "-0.49%"
     assert body["expected_inflation"]["source"] == "test" and body["as_of"] == "2030-01-01"
+
+
+def test_nl_vs_euro_area_as_strings(monkeypatch):
+    # illustrative: NL 3.0% vs euro area 2.5% -> "+0.5 pp"
+    from financelab.api import app as api
+    from financelab.core.values import Provenance, Tagged
+    from financelab.services.macro import Comparison, ComparisonPoint
+    t = lambda v, p=Provenance.SOURCED: Tagged(Decimal(v), p, "test")
+    fake = [Comparison("Inflation (HICP, y/y)", "monthly", "test", date(2030, 1, 1), t("0.03"), t("0.025"),
+                       t("0.005", Provenance.CALCULATED), [ComparisonPoint(date(2030, 1, 1), Decimal("0.03"), Decimal("0.025"))])]
+    monkeypatch.setattr(api, "nl_vs_euro_area", lambda session: fake)
+    app.dependency_overrides[api.get_session] = lambda: None
+    try:
+        body = client.get("/api/macro/nl-vs-euro-area").json()
+    finally:
+        app.dependency_overrides.clear()
+    assert body[0]["nl"]["display"] == "3.0%" and body[0]["gap"]["display"] == "+0.5 pp"
+    assert body[0]["history"] == [{"period": "2030-01-01", "nl": "0.03", "euro_area": "0.025"}]
