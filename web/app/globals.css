@@ -297,6 +297,14 @@ a { color: var(--link); text-decoration: none; }
 .tool-page .explainer section { border-top: 1px solid #e4e4e4; }
 .tool-page .explainer .note, .tool-page .explainer .refs li { font-family: inherit; color: #555555; }
 .tool-foot { margin: 0; font-size: 14px; }
+/* company workspace tabs: sticky so you can switch while deep in a model; a hidden tab keeps its state */
+.tool-tabs { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 4px 28px; margin-bottom: -48px; background: #ffffff; border-bottom: 1px solid #e4e4e4; }
+.tool-tabs a { padding: 14px 0 12px; margin-bottom: -1px; font-size: 14px; text-transform: uppercase; color: #9a9a9a; text-decoration: none; border-bottom: 2px solid transparent; }
+.tool-tabs a:hover { color: #111111; }
+.tool-tabs a[aria-current] { color: #111111; border-bottom-color: #111111; }
+.tool-tabs a:focus-visible { outline: 2px solid #111111; outline-offset: 2px; }
+.tool-tab { display: grid; gap: 96px; }
+.tool-tab[hidden] { display: none; }
 .tool-foot a { color: #111111; }
 .tool-foot a:hover { text-decoration: underline; text-underline-offset: 0.2em; }
 @media (max-width: 1000px) {

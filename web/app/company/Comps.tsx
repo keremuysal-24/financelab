@@ -44,7 +44,7 @@ function CompanyRow({ r, target }: { r: Row; target?: boolean }) {
   );
 }
 
-// The trading comps section of the Valuation page: value a fetched company at its peers' multiples.
+// The Comps tab of the Company page: value a fetched company at its peers' multiples.
 export default function TradingComps() {
   const [c, setC] = useState<Comps | null>(null);
   const [error, setError] = useState<string | null>(null);

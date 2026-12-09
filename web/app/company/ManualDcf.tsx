@@ -1,13 +1,6 @@
 "use client";
 
-import Link from "next/link";
-import ToolHero from "@/components/ToolHero";
-import CompanyDcf from "./CompanyDcf";
-import TradingComps from "./Comps";
-import { SECTIONS } from "@/lib/sections";
-import { useState, ViewTransition, type FormEvent } from "react";
-
-const HERO = SECTIONS.find((s) => s.slug === "valuation")!.hero!;
+import { useState, type FormEvent } from "react";
 
 // Values arrive as strings from the API so they are never turned into floats.
 type Amount = { value: string; display: string };
@@ -35,7 +28,8 @@ const FIELDS = [
   { name: "currency", label: "Currency (ISO)", placeholder: "USD", defaultValue: "USD", maxLength: 3 },
 ];
 
-export default function ValuationPage() {
+// The DCF mechanics tab: the same DCF on numbers you type, to see how each input moves the value.
+export default function ManualDcf() {
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -70,28 +64,9 @@ export default function ValuationPage() {
   const tvShare = Number(result?.terminal_share_of_ev?.value ?? 0); // only used for the warning threshold, never shown
 
   return (
-    <>
-    {/* slides up and fades in over the home page when opened from a home box (CSS: .tool-in in globals.css) */}
-    <ViewTransition enter={{ "open-tool": "tool-in", default: "none" }} default="none">
-    <div className="tool-page">
-    {/* Photo: Markus Spiske on Pexels (pexels.com/photo/4651145), free under the Pexels licence */}
-    <ToolHero src={HERO} title="valuation" kind="Discounted cash flow" tag="DCF" />
-    <main className="tool-body tool-sheet">
-      <section className="tool-intro">
-        <div>
-          <p className="tool-label">What it answers:</p>
-          <p className="tool-summary">What is a business worth today? A DCF adds up the free cash flows it is expected to produce, each discounted back at the WACC, plus a terminal value for everything after the forecast. The bridge from enterprise value to equity, divided by diluted shares, gives a value per share. Try the mechanics on your own numbers first, then run the same model on a listed company.</p>
-        </div>
-        <div>
-          <p className="tool-label">Inputs:</p>
-          <p className="tool-list">Your FCFF, WACC and growth<br />or a US or Dutch ticker (annual reports, beta, rates)</p>
-        </div>
-        <div>
-          <p className="tool-label">Output:</p>
-          <p className="tool-list">Value per share vs price<br />EV-to-equity bridge<br />Sensitivity and reverse DCF<br />Trading comps vs peers</p>
-        </div>
-      </section>
+    <section className="tool-calc" aria-labelledby="manual-dcf-title">
       <p className="tool-label" id="manual-dcf-title">Manual DCF (your own cash flows):</p>
+      <p className="tool-hint">Practice the mechanics on your own numbers before trusting a model on a real company. The placeholders are an illustrative worked example (EV 1,200, 10 per share), not company data.</p>
       <form className="panel form" onSubmit={onSubmit} aria-labelledby="manual-dcf-title">
         {FIELDS.map((f) => (
           <label key={f.name} className={`field${f.wide ? " field-wide" : ""}`}>
@@ -143,16 +118,7 @@ export default function ValuationPage() {
         </>
       )}
 
-
-      <CompanyDcf />
-
-      <TradingComps />
-
-      <p className="sheet-foot"><Link href="/">← All tools</Link></p>
-    </main>
-    </div>
-    </ViewTransition>
-    </>
+    </section>
   );
 }
 

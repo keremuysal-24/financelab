@@ -90,7 +90,7 @@ export async function post(url: string, body?: object) {
   return data;
 }
 
-// The company DCF section of the Valuation page: fetch a 10-K, then value it with overridable assumptions.
+// The DCF tab of the Company page: fetch a 10-K, then value it with overridable assumptions.
 export default function CompanyDcf() {
   const [fetched, setFetched] = useState<FetchSummary | null>(null);
   const [v, setV] = useState<Valuation | null>(null);
