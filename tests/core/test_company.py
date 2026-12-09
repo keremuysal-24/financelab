@@ -3,7 +3,7 @@
 from datetime import date
 from decimal import Decimal
 
-from financelab.core.company import LINE_ITEMS, annual_series
+from financelab.core.company import IFRS_LINE_ITEMS, LINE_ITEMS, YearFigures, _operating_wc, annual_series
 from financelab.core.values import Provenance
 
 URL = "https://www.sec.gov/Archives/edgar/data/42/x/"
@@ -334,3 +334,53 @@ def test_net_income_falls_back_to_available_to_common():
     (y,) = history([fact("NetIncomeLossAvailableToCommonStockholdersBasic", 7, start=date(2024, 1, 1),
                          end=date(2024, 12, 31))])
     assert y["net_income"].value == Decimal(7)
+
+
+# --- IFRS debt and IFRS 16 leases (round numbers, worked through in the Finance Guide, section 3.6) ---
+
+def ifrs_year(**items) -> list[YearFigures]:
+    facts = [dict(fact(IFRS_LINE_ITEMS[k][0], v, start=None if k in INSTANT_ITEMS else date(2024, 1, 1)),
+                  taxonomy="ifrs-full", unit="EUR", form="ESEF") for k, v in items.items()]
+    return history(facts, line_items=IFRS_LINE_ITEMS, currency="EUR")
+
+
+def test_ifrs_totals_plus_separate_leases():
+    # the usual layout: 400 + 50 borrowings, leases 30 + 10 on their own lines, cash 90 -> net debt 400
+    (y,) = ifrs_year(long_term_debt_noncurrent=400, short_term_borrowings=50, lease_noncurrent=30, lease_current=10,
+                     cash=90)
+    assert gross_debt(y).value == Money(Decimal(490), "EUR")
+    assert net_debt(y).value == Money(Decimal(400), "EUR")
+
+
+def test_ifrs_subtotal_holding_the_leases_is_not_counted_twice():
+    # Wolters-style: LongtermBorrowings 430 = bonds 300 + other 100 + non-current leases 30.
+    # Debt = 430 + current bonds 50 + current other 20 + current leases 10 = 510; net of cash 90 -> 420
+    (y,) = ifrs_year(long_term_debt_noncurrent=430, bonds_noncurrent=300, other_borrowings_noncurrent=100,
+                     lease_noncurrent=30, bonds_current=50, other_borrowings_current=20, lease_current=10, cash=90)
+    assert y.debt_warning is None
+    assert gross_debt(y).value == Money(Decimal(510), "EUR")
+    assert net_debt(y).value == Money(Decimal(420), "EUR")
+    assert [l.label for l in net_debt_lines(y)] == [
+        "long_term_debt_noncurrent", "bonds_current", "other_borrowings_current", "lease_current", "cash"]
+
+
+def test_ifrs_subtotal_without_the_leases_adds_them():
+    # LongtermBorrowings 400 = bonds 300 + other 100 exactly, so the 30 of leases come on top: 400 + 30 + 10 = 440
+    (y,) = ifrs_year(long_term_debt_noncurrent=400, bonds_noncurrent=300, other_borrowings_noncurrent=100,
+                     lease_noncurrent=30, lease_current=10)
+    assert gross_debt(y).value == Money(Decimal(440), "EUR")
+
+
+def test_ifrs_subtotal_that_does_not_tie_asks_for_net_debt():
+    # 999 is neither 400 (the lines) nor 430 (lines + leases): no guess, the user enters net debt
+    (y,) = ifrs_year(long_term_debt_noncurrent=999, bonds_noncurrent=300, other_borrowings_noncurrent=100,
+                     lease_noncurrent=30, cash=90)
+    assert "don't tie to their detail lines (400)" in y.debt_warning
+    assert net_debt(y).value is None and "enter net debt yourself" in net_debt(y).missing_reason
+
+
+def test_ifrs_working_capital_strips_current_debt_and_leases():
+    # current assets 200 - cash 90 = 110; current liabilities 150 - bonds 50 - other 20 - leases 10 = 70 -> 40
+    (y,) = ifrs_year(assets_current=200, liabilities_current=150, cash=90, bonds_current=50,
+                     other_borrowings_current=20, lease_current=10)
+    assert _operating_wc(y.figures) == 40

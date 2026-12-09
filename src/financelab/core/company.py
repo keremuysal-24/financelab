@@ -38,6 +38,9 @@ LINE_ITEMS: dict[str, tuple[str, ...]] = {
     "commercial_paper": ("CommercialPaper",),
     "finance_lease": ("FinanceLeaseLiability",),
     "operating_lease": ("OperatingLeaseLiability",),  # memo only under US GAAP: see net_debt_lines
+    # IFRS-only detail lines (see IFRS_LINE_ITEMS); US GAAP filers report none of them
+    "bonds_noncurrent": (), "notes_noncurrent": (), "other_borrowings_noncurrent": (),
+    "bonds_current": (), "other_borrowings_current": (), "lease_noncurrent": (), "lease_current": (),
     "cash": ("CashAndCashEquivalentsAtCarryingValue",),
     "marketable_securities": ("MarketableSecuritiesCurrent",),
     "minority_interest": ("MinorityInterest",),
@@ -67,15 +70,23 @@ IFRS_LINE_ITEMS: dict[str, tuple[str, ...]] = {
     "capex": ("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
               "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets"),
     "change_in_nwc": (),  # IncreaseDecreaseInWorkingCapital uses the cash-flow sign (opposite of fcff's); rebuilt from the balance sheet instead
-    # Debt and leases wait for stage 3: IFRS splits debt into bonds/notes/other lines, and some totals
-    # (Wolters Kluwer's LongtermBorrowings) already include IFRS 16 lease liabilities.
-    "long_term_debt": (),
-    "long_term_debt_noncurrent": (),
-    "long_term_debt_current": (),
-    "short_term_borrowings": (),
+    # Debt: most filers tag LongtermBorrowings + ShorttermBorrowings (or the current total), with IFRS 16
+    # leases on their own lines. Some tag bonds/notes/other lines instead, and a LongtermBorrowings subtotal
+    # that may already hold the non-current leases (Wolters Kluwer): _debt_parts reads the detail to tell.
+    "long_term_debt": ("Borrowings",),  # all borrowings, current part included
+    "long_term_debt_noncurrent": ("LongtermBorrowings",),
+    "long_term_debt_current": ("CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings",),
+    "short_term_borrowings": ("ShorttermBorrowings",),
     "commercial_paper": (),
-    "finance_lease": (),
-    "operating_lease": (),
+    "finance_lease": ("LeaseLiabilities",),  # IFRS 16: every lease is on the balance sheet, so all of it is debt
+    "operating_lease": (),  # no such split under IFRS 16
+    "bonds_noncurrent": ("NoncurrentPortionOfNoncurrentBondsIssued",),
+    "notes_noncurrent": ("NoncurrentPortionOfNoncurrentNotesAndDebenturesIssued",),
+    "other_borrowings_noncurrent": ("NoncurrentPortionOfOtherNoncurrentBorrowings",),
+    "bonds_current": ("CurrentBondsIssuedAndCurrentPortionOfNoncurrentBondsIssued",),
+    "other_borrowings_current": ("OtherCurrentBorrowingsAndCurrentPortionOfOtherNoncurrentBorrowings",),
+    "lease_noncurrent": ("NoncurrentLeaseLiabilities",),
+    "lease_current": ("CurrentLeaseLiabilities",),
     "cash": ("CashAndCashEquivalents",),
     "marketable_securities": (),
     "minority_interest": ("NoncontrollingInterests",),
@@ -90,7 +101,8 @@ IFRS_LINE_ITEMS: dict[str, tuple[str, ...]] = {
 INSTANT_ITEMS = frozenset({
     "long_term_debt", "long_term_debt_noncurrent", "long_term_debt_current", "short_term_borrowings",
     "commercial_paper", "finance_lease", "operating_lease", "cash", "marketable_securities", "minority_interest",
-    "associates",
+    "associates", "bonds_noncurrent", "notes_noncurrent", "other_borrowings_noncurrent", "bonds_current",
+    "other_borrowings_current", "lease_noncurrent", "lease_current",
     "assets_current", "liabilities_current",
 })
 ANNUAL_DAYS = range(350, 381)  # 52/53-week fiscal years land in here; quarters don't
@@ -166,8 +178,10 @@ def _operating_wc(f: dict[str, Tagged]) -> Decimal | None:
         return None
     v = lambda k: f[k].value or Decimal(0)  # optional parts: not reported means nothing to strip out
     assets = f["assets_current"].value - f["cash"].value - v("marketable_securities")
-    liabilities = (f["liabilities_current"].value - v("long_term_debt_current")
-                   - v("short_term_borrowings") - v("commercial_paper"))
+    current_debt = (v("long_term_debt_current") if f["long_term_debt_current"].value is not None
+                    else sum(v(k) for k in CURRENT_LINES))  # the same choice _debt_parts makes
+    liabilities = (f["liabilities_current"].value - current_debt - v("short_term_borrowings")
+                   - v("commercial_paper") - v("lease_current"))
     return assets - liabilities
 
 
@@ -216,8 +230,8 @@ def history(facts: list[dict], years: int = 5, line_items: dict = LINE_ITEMS, cu
         f["d_and_a"] = _d_and_a(f)
         nwc = _change_in_nwc(f, per_year[ends[i - 1]] if i else None)
         tax = _tax_rate(f)
-        out.append(YearFigures(end, f, nwc, tax, _fcff(f, tax, nwc, currency), currency,
-                               _debt_warning(per_year[ends[i - 1]], f, ends[i - 1]) if i else None))
+        warning = _tie_out_warning(f) or (_debt_warning(per_year[ends[i - 1]], f, ends[i - 1]) if i else None)
+        out.append(YearFigures(end, f, nwc, tax, _fcff(f, tax, nwc, currency), currency, warning))
     return out[-years:]
 
 
@@ -296,8 +310,11 @@ def growth_warning(g: Decimal) -> str | None:
 
 # --- debt ---
 
-DEBT_ITEMS = ("short_term_borrowings", "commercial_paper", "finance_lease")  # operating leases excluded: see design
+DEBT_ITEMS = ("short_term_borrowings", "commercial_paper")  # leases: see _lease_parts
 CASH_ITEMS = ("cash", "marketable_securities")
+# IFRS borrowings line by line, for filers that tag the detail instead of (or under) a total
+NONCURRENT_LINES = ("bonds_noncurrent", "notes_noncurrent", "other_borrowings_noncurrent")
+CURRENT_LINES = ("bonds_current", "other_borrowings_current")
 
 
 LONG_TERM = ("long_term_debt", "long_term_debt_noncurrent", "long_term_debt_current")
@@ -307,18 +324,48 @@ def _debt_warning(prev: dict[str, Tagged], now: dict[str, Tagged], prev_end: dat
     """Long-term debt reported last year but absent now: repaid or re-tagged, the data can't say. Never assume 0."""
     if any(prev[k].value is not None for k in LONG_TERM) and all(now[k].value is None for k in LONG_TERM):
         return (f"long-term debt was reported for {prev_end} but not for this year; it may have been repaid or "
-                "moved to a tag FinanceLab doesn't read. Check the 10-K and enter net debt yourself")
+                "moved to a tag FinanceLab doesn't read. Check the annual report and enter net debt yourself")
     return None
+
+
+def _present(y, keys: tuple[str, ...]) -> list[str]:
+    return [k for k in keys if y[k].value is not None]
+
+
+def _leases_in_long_term(y) -> bool:
+    """IFRS: True when LongtermBorrowings = its detail lines + the non-current lease liabilities."""
+    total, lease, lines = y["long_term_debt_noncurrent"].value, y["lease_noncurrent"].value, _present(y, NONCURRENT_LINES)
+    return total is not None and lease is not None and bool(lines) and total == sum(y[k].value for k in lines) + lease
+
+
+def _tie_out_warning(f: dict[str, Tagged]) -> str | None:
+    """IFRS tie-out: a LongtermBorrowings subtotal must equal its detail lines, with or without the leases."""
+    total, lines = f["long_term_debt_noncurrent"].value, _present(f, NONCURRENT_LINES)
+    if total is None or not lines or total == (s := sum(f[k].value for k in lines)) or _leases_in_long_term(f):
+        return None
+    return (f"long-term borrowings ({total:,.0f}) don't tie to their detail lines ({s:,.0f}), with or without "
+            "lease liabilities; check the annual report and enter net debt yourself")
+
+
+def _lease_parts(y, us_leases_inside: bool) -> list[str]:
+    if us_leases_inside:
+        return []
+    if _leases_in_long_term(y):
+        return _present(y, ("lease_current",))  # the non-current part is already in LongtermBorrowings
+    if y["finance_lease"].value is not None:
+        return ["finance_lease"]  # a total: US finance leases, or all IFRS 16 leases
+    return _present(y, ("lease_noncurrent", "lease_current"))
 
 
 def _debt_parts(y: YearFigures) -> list[str]:
     if y["long_term_debt"].value is not None:
         long_term = ["long_term_debt"]  # already includes the current portion
-    else:
-        long_term = [k for k in ("long_term_debt_noncurrent", "long_term_debt_current") if y[k].value is not None]
-    # sources start with the concept name; lease-inclusive debt tags already hold the finance leases
+    else:  # a total when tagged, else its IFRS detail lines
+        long_term = ((_present(y, ("long_term_debt_noncurrent",)) or _present(y, NONCURRENT_LINES))
+                     + (_present(y, ("long_term_debt_current",)) or _present(y, CURRENT_LINES)))
+    # sources start with the concept name; lease-inclusive US debt tags already hold the finance leases
     leases_inside = any("CapitalLease" in (y[k].source or "") for k in long_term)
-    return long_term + [k for k in DEBT_ITEMS if y[k].value is not None and not (leases_inside and k == "finance_lease")]
+    return long_term + _present(y, DEBT_ITEMS) + _lease_parts(y, leases_inside)
 
 
 def gross_debt(y: YearFigures) -> Tagged[Money]:
@@ -326,12 +373,12 @@ def gross_debt(y: YearFigures) -> Tagged[Money]:
         return _calc_missing(y.debt_warning)
     parts = _debt_parts(y)
     if not parts:
-        return _calc_missing("no debt reported in the 10-K; if the company has none, enter 0")
+        return _calc_missing("no debt reported in the annual report; if the company has none, enter 0")
     return Tagged(Money(sum(y[k].value for k in parts), y.currency), Provenance.CALCULATED, source=" + ".join(parts))
 
 
 def net_debt(y: YearFigures) -> Tagged[Money]:
-    """Debt minus cash and securities. Only pieces the 10-K reports are used; the source names them."""
+    """Debt minus cash and securities. Only pieces the annual report gives are used; the source names them."""
     if y.debt_warning:
         return _calc_missing(y.debt_warning)
     debt, cash = _debt_parts(y), [k for k in CASH_ITEMS if y[k].value is not None]
@@ -347,7 +394,7 @@ def net_debt_lines(y: YearFigures) -> list[BridgeLine]:
 
     Operating leases are left out on purpose: under US GAAP (ASC 842) their cost is already inside
     operating income, so FCFF has paid them; deducting the liability too would count them twice.
-    (Under IFRS 16 FCFF is before lease payments, and lease liabilities would belong here.)
+    Under IFRS 16 FCFF is before lease payments, so the lease liabilities are deducted here instead.
     """
     if y.debt_warning:
         return [claim("long_term_debt", _calc_missing(y.debt_warning))]

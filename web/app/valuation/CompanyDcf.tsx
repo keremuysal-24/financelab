@@ -38,7 +38,13 @@ const ROWS: [string, string][] = [
   ["diluted_shares", "Diluted shares (millions)"],
 ];
 // Bridge lines are keyed by line item; "net_debt" appears only when the user typed net debt in.
-const LABEL: Record<string, string> = { ...Object.fromEntries(ROWS), net_debt: "Net debt (your input)" };
+const LABEL: Record<string, string> = {
+  ...Object.fromEntries(ROWS), net_debt: "Net debt (your input)",
+  long_term_debt_noncurrent: "Long-term debt, non-current", long_term_debt_current: "Long-term debt, current portion",
+  bonds_noncurrent: "Bonds, non-current", notes_noncurrent: "Notes, non-current", other_borrowings_noncurrent: "Other borrowings, non-current",
+  bonds_current: "Bonds, current", other_borrowings_current: "Other borrowings, current",
+  lease_noncurrent: "Lease liabilities, non-current (IFRS 16)", lease_current: "Lease liabilities, current (IFRS 16)",
+};
 const COMPUTED: [keyof Year, string][] = [["change_in_nwc", "ΔNWC"], ["tax_rate", "Effective tax rate"], ["fcff", "FCFF"]];
 
 const DRIVERS: [string, string][] = [

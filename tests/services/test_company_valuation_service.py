@@ -255,7 +255,7 @@ def seed_eur(session, price_currency="EUR"):
     for year, revenue in ((1997, 100), (1998, 110), (1999, 121)):
         for item, value in (YEAR | dict(revenue=revenue)).items():
             if not IFRS_LINE_ITEMS[item]:
-                continue  # debt isn't mapped for IFRS yet (step 3b): net debt is typed below
+                continue  # not mapped for IFRS: working capital (typed below)
             start = None if item in INSTANT_ITEMS else date(year, 1, 1)
             session.add(FinancialFact(
                 company_id=LEI, taxonomy="ifrs-full", concept=IFRS_LINE_ITEMS[item][0], unit="EUR", period_start=start,
@@ -266,13 +266,13 @@ def seed_eur(session, price_currency="EUR"):
     session.flush()
 
 
-# what the EUR company lacks (an AEX beta, a euro rate, IFRS debt and working capital) is typed in, the same for both
-SAME = replace(INPUTS, beta=D(2), risk_free=D("0.04"), net_debt=D(40), nwc_pct_of_change=D("0.1"))
+# what the EUR company lacks (an AEX beta, a euro rate, IFRS working capital) is typed in, the same for both
+SAME = replace(INPUTS, beta=D(2), risk_free=D("0.04"), nwc_pct_of_change=D("0.1"))
 
 
 def test_eur_ifrs_company_values_like_its_usd_twin(session):
     """Same figures, same inputs: the same value per share, only the currency differs."""
-    seed(session, skip=("long_term_debt",))  # no debt in either: IFRS debt only reaches the WACC weights in 3b
+    seed(session)
     seed_eur(session)
     usd = value_company(session, TICKER, SAME, TODAY)
     eur = value_company(session, " exb.as ", SAME, TODAY)  # found as typed, not turned into EXB-AS
@@ -281,6 +281,7 @@ def test_eur_ifrs_company_values_like_its_usd_twin(session):
     assert usd.dcf.value is not None and eur.dcf.value is not None
     assert eur.dcf.value.value_per_share.currency == "EUR" and usd.dcf.value.value_per_share.currency == "USD"
     assert eur.dcf.value.value_per_share.amount == usd.dcf.value.value_per_share.amount
+    assert eur.net_debt.value.amount == usd.net_debt.value.amount == 40  # Borrowings 50 - cash 10
 
 
 def test_price_in_another_currency_is_asked_for(session):
