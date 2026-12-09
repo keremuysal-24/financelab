@@ -3,7 +3,7 @@
 from datetime import date
 from decimal import Decimal
 
-from financelab.core.company import LINE_ITEMS, annual_series, is_usd
+from financelab.core.company import LINE_ITEMS, annual_series
 from financelab.core.values import Provenance
 
 URL = "https://www.sec.gov/Archives/edgar/data/42/x/"
@@ -64,10 +64,6 @@ def test_balance_sheet_item_uses_instants():
 def test_flow_item_ignores_instants():
     assert annual_series([fact(start=None)], "revenue") == {}
 
-
-def test_is_usd():
-    assert is_usd([fact(), fact(unit="shares")])
-    assert not is_usd([fact(), fact(unit="EUR")])
 
 
 def test_line_items_are_all_fetched():

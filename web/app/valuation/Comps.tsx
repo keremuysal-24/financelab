@@ -7,7 +7,7 @@ import { useState, type FormEvent } from "react";
 // Every number arrives from the API as a string; this section only displays them.
 type Row = {
   ticker: string; name: string; period_end: string; price: Tag; shares: Tag; claims: Tag;
-  values: Record<string, Tag>; multiples: Record<string, Tag>;
+  values: Record<string, Tag>; multiples: Record<string, Tag>; currency: string;
 };
 type Shown = { value: string; display: string };
 type Stats = { count: number; excluded: string[]; low: Shown; q1: Shown; median: Shown; q3: Shown; high: Shown };
@@ -50,7 +50,7 @@ export default function TradingComps() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [asked, setAsked] = useState<{ target: string; peers: string[] } | null>(null);
-  const [typed, setTyped] = useState<Record<string, string>>({}); // ticker -> net debt you entered, USD millions
+  const [typed, setTyped] = useState<Record<string, string>>({}); // ticker -> net debt you entered, millions of its reporting currency
 
   async function compare(target: string, peers: string[], netDebt: Record<string, string>) {
     setBusy("Comparing…");
@@ -132,7 +132,7 @@ export default function TradingComps() {
       {c && (
         <>
           <div className="panel" style={{ overflowX: "auto" }} aria-live="polite">
-            <p className="eyebrow">Peer multiples (amounts in USD millions, last fiscal year)</p>
+            <p className="eyebrow">Peer multiples (amounts in millions of each company's reporting currency, last fiscal year)</p>
             <table className="ledger">
               <thead>
                 <tr>
@@ -166,7 +166,7 @@ export default function TradingComps() {
 
           {needDebt.length > 0 && (
             <form className="panel form" onSubmit={onRecalculate} aria-label="Net debt you enter">
-              <p className="eyebrow">Net debt you enter (USD millions)</p>
+              <p className="eyebrow">Net debt you enter (millions, in each company's reporting currency)</p>
               {needDebt.map((r) => (
                 <label className="field" key={r.ticker}>
                   {r.ticker}
@@ -183,7 +183,7 @@ export default function TradingComps() {
 
           <div className="panel" style={{ overflowX: "auto" }}>
             <p className="eyebrow">
-              Implied value per share for {c.target.ticker} (USD)
+              Implied value per share for {c.target.ticker} ({c.target.currency})
               {price?.value != null && <> · share price {price.display}</>}
             </p>
             <table className="ledger">

@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 // always show the API's own display strings, so nothing shown is a browser-rounded float.
 type Band = { low: MoneyOut; mid: MoneyOut | null; high: MoneyOut };
 type Bar = { label: string; basis: string; band: Tag & { value: Band | null } };
-type Field = { ticker: string; name: string; as_of: string; price: Tag & { value: MoneyOut | null }; bars: Bar[] };
+type Field = { ticker: string; name: string; as_of: string; price: Tag & { value: MoneyOut | null }; currency: string; bars: Bar[] };
 
 const W = 720, LABEL_W = 170, ROW = 44, TOP = 28, BOTTOM = 34, RIGHT = 24;
 
@@ -42,7 +42,7 @@ export default function FootballField({ ticker, peers, netDebt }: { ticker: stri
 
   return (
     <div className="panel" style={{ overflowX: "auto" }}>
-      <p className="eyebrow">Football field: {f.ticker} value per share (USD)</p>
+      <p className="eyebrow">Football field: {f.ticker} value per share ({f.currency})</p>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ minWidth: 560, display: "block", overflow: "visible" }} role="img"
            aria-label={`Valuation ranges for ${f.ticker} against the share price${price ? ` of ${price.display}` : ""}`}>
         {ticks.map((t) => (

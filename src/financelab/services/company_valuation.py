@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from financelab.core.beta import BetaResult, blume, regression_beta
 from financelab.core.returns import simple_return, years_before
 from financelab.core.company import (
-    USD, Drivers, YearFigures, cost_of_debt, forecast, gross_debt, growth_warning, historical_drivers, history,
+    IFRS_LINE_ITEMS, LINE_ITEMS, Drivers, YearFigures, cost_of_debt, forecast, gross_debt, growth_warning, historical_drivers, history,
     net_debt, net_debt_lines,
 )
 from financelab.core.valuation import (
@@ -58,9 +58,9 @@ class Overrides:
     credit_spread: Decimal | None = None  # alternative to cost_of_debt: r_d = r_f + spread
     country_risk_premium: Decimal | None = None  # default 0: a mature market
     risk_free: Decimal | None = None
-    price: Decimal | None = None  # USD per share
-    minority_interest: Decimal | None = None  # USD
-    net_debt: Decimal | None = None  # USD; for filers whose debt and cash can't be read
+    price: Decimal | None = None  # per share, in the company's reporting currency (as are the two below)
+    minority_interest: Decimal | None = None
+    net_debt: Decimal | None = None  # for filers whose debt and cash can't be read
     diluted_shares: Decimal | None = None  # for filers with no share count tagged
     adjusted_beta: bool = False
     mid_year: bool = False
@@ -71,6 +71,7 @@ class Overrides:
 class CompanyValuation:
     ticker: str
     name: str
+    currency: str  # the company's reporting currency: every amount below is in it
     as_of: date
     history: list[YearFigures]
     drivers: Drivers
@@ -116,6 +117,21 @@ def _facts(session: Session, company_id: str) -> list[dict]:
     return [{c.name: getattr(r, c.name) for c in FinancialFact.__table__.columns} for r in rows]
 
 
+def find_company(session: Session, ticker: str) -> Company | None:
+    """By ticker as typed (WKL.AS) or in the SEC's style (BRK.B -> BRK-B)."""
+    return session.scalar(select(Company).where(Company.ticker.in_({ticker.strip().upper(), normalize_ticker(ticker)})))
+
+
+def company_history(session: Session, company: Company) -> list[YearFigures]:
+    """Fiscal years read with the company's own tag table (US GAAP or IFRS) and reporting currency."""
+    tags = IFRS_LINE_ITEMS if company.id_scheme == "LEI" else LINE_ITEMS
+    return history(_facts(session, company.company_id), line_items=tags, currency=company.currency)
+
+
+def _report(company: Company) -> str:
+    return "10-K" if company.id_scheme == "CIK" else "annual report"
+
+
 def _adjusted(session: Session, symbol: str, since: date | None = None) -> dict[date, Decimal]:
     q = select(Price.price_date, Price.close).where(Price.symbol == symbol, Price.source == ADJUSTED_SOURCE)
     if since is not None:
@@ -123,13 +139,16 @@ def _adjusted(session: Session, symbol: str, since: date | None = None) -> dict[
     return dict(session.execute(q).all())
 
 
-def _price(session: Session, ticker: str, today: date, override: Decimal | None) -> Tagged[Money]:
+def _price(session: Session, ticker: str, today: date, override: Decimal | None, currency: str) -> Tagged[Money]:
     if override is not None:
-        return _yours(Money(override, USD))
+        return _yours(Money(override, currency))
     row = session.execute(select(Price).where(Price.symbol == ticker, Price.source == REAL_SOURCE,
                                               Price.price_date <= today).order_by(Price.price_date.desc())).scalar()
     if row is None:
         return _ask("no stored closing price; enter the share price")
+    if row.currency != currency:  # e.g. a US listing of a euro reporter: no silent FX
+        return _ask(f"the stored price is in {row.currency} but the accounts are in {currency}; "
+                    f"enter the share price in {currency}")
     return Tagged(Money(row.close, row.currency), Provenance.SOURCED, source=f"{row.source}, close on {row.price_date}")
 
 
@@ -150,7 +169,7 @@ def _risk_free(session: Session, today: date, override: Decimal | None, currency
         return Tagged(annual_from_continuous(row.value).value, Provenance.CALCULATED,
                       source=f"{row.value:.4%} continuously compounded on {row.rate_date}, as annual: e^r - 1. "
                              f"{row.source}")
-    if currency != USD:
+    if currency != "USD":
         return _ask(f"no stored risk-free rate for {currency}; enter one")
     row = _latest_rate(session, RATE_SERIES, today)
     if row is None:
@@ -180,22 +199,22 @@ def _beta_used(beta: Tagged[BetaResult], ov: Overrides) -> Tagged[Decimal]:
 
 
 def _reported(year: YearFigures, item: str) -> Tagged[Money]:
-    return Tagged(Money(year[item].value, USD), Provenance.SOURCED, source=year[item].source)
+    return Tagged(Money(year[item].value, year.currency), Provenance.SOURCED, source=year[item].source)
 
 
-def _assumed_none(what: str) -> Tagged[Money]:
-    return Tagged(Money(Decimal(0), USD), Provenance.ASSUMPTION,
-                  source=f"no {what} reported in the latest 10-K; assumed none (override if wrong)")
+def _assumed_none(what: str, year: YearFigures, report: str) -> Tagged[Money]:
+    return Tagged(Money(Decimal(0), year.currency), Provenance.ASSUMPTION,
+                  source=f"no {what} reported in the latest {report}; assumed none (override if wrong)")
 
 
 def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> CompanyValuation:
-    ticker = normalize_ticker(ticker)
-    company = session.scalar(select(Company).where(Company.ticker == ticker))
+    company = find_company(session, ticker)
     if company is None:
-        raise LookupError(f"no data for {ticker}; fetch it first")
-    hist = history(_facts(session, company.company_id))
+        raise LookupError(f"no data for {ticker.strip().upper()}; fetch it first")
+    ticker, cur, report = company.ticker, company.currency, _report(company)
+    hist = company_history(session, company)
     if not hist:
-        raise LookupError(f"no annual 10-K figures stored for {ticker}; fetch it again")
+        raise LookupError(f"no annual {report} figures stored for {ticker}; fetch it again")
     last = hist[-1]
 
     base = historical_drivers(hist)
@@ -206,31 +225,30 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
     erp = _erp(session, today, ov.erp)
     growth = _yours(ov.terminal_growth) if ov.terminal_growth is not None else Tagged(
         HOUSE_TERMINAL_GROWTH, Provenance.ASSUMPTION, source="FinanceLab house assumption")
-    price = _price(session, ticker, today, ov.price)
+    price = _price(session, ticker, today, ov.price, cur)
     since = years_before(today, BETA_YEARS)
     beta = regression_beta(_adjusted(session, ticker, since), _adjusted(session, MARKET_INDEX, since))
     beta_used = _beta_used(beta, ov)
-    rf = _risk_free(session, today, ov.risk_free, USD)  # SEC filers report in USD
+    rf = _risk_free(session, today, ov.risk_free, cur)  # a rate in the cash flows' own currency
     crp = _yours(ov.country_risk_premium) if ov.country_risk_premium is not None else Tagged(
         Decimal(0), Provenance.ASSUMPTION, source="none: a mature market (enter one for a riskier country)")
     shares = _yours(ov.diluted_shares) if ov.diluted_shares is not None else last["diluted_shares"]
 
     if ov.minority_interest is not None:
-        minority = _yours(Money(ov.minority_interest, USD))
+        minority = _yours(Money(ov.minority_interest, cur))
     elif last["minority_interest"].value is not None:
-        minority = Tagged(Money(last["minority_interest"].value, USD), Provenance.SOURCED,
-                          source=last["minority_interest"].source)
+        minority = _reported(last, "minority_interest")
     else:
-        minority = _assumed_none("minority interest")
+        minority = _assumed_none("minority interest", last, report)
     associates = _reported(last, "associates") if last["associates"].value is not None else _assumed_none(
-        "equity-method investments")
+        "equity-method investments", last, report)
     operating_lease = _reported(last, "operating_lease") if last["operating_lease"].value is not None else (
         last["operating_lease"])
 
     debt = gross_debt(last)
     if debt.value is None:
-        debt = _assumed_none("debt")
-    nd = _yours(Money(ov.net_debt, USD)) if ov.net_debt is not None else net_debt(last)
+        debt = _assumed_none("debt", last, report)
+    nd = _yours(Money(ov.net_debt, cur)) if ov.net_debt is not None else net_debt(last)
 
     if ov.cost_of_debt is not None:
         rd = _yours(ov.cost_of_debt)
@@ -261,12 +279,12 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
     if growth.value is None or last["revenue"].value is None:
         fc = Tagged(None, Provenance.ESTIMATED, missing_reason="needs terminal growth and last year's revenue")
     else:
-        fc = forecast(Money(last["revenue"].value, USD), drivers, growth.value, ov.years)
+        fc = forecast(Money(last["revenue"].value, cur), drivers, growth.value, ov.years)
 
     elapsed = Decimal((today - last.period_end).days) / 365
     date_warning = None if elapsed < 1 else (
-        f"the latest 10-K's fiscal year ended {last.period_end}, over a year ago: forecast year 1 is already over "
-        "and debt, cash and shares are from that year-end. Fetch again once the next 10-K is filed.")
+        f"the latest {report}'s fiscal year ended {last.period_end}, over a year ago: forecast year 1 is already over "
+        f"and debt, cash and shares are from that year-end. Fetch again once the next {report} is filed.")
     grid = None
     bridge = Tagged(None, Provenance.CALCULATED, missing_reason="no DCF value to bridge from")
     no_value = Tagged(None, Provenance.CALCULATED, missing_reason="needs a DCF value and a share price")
@@ -275,7 +293,7 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
         result = Tagged(None, Provenance.CALCULATED, missing_reason=f"needs input: {', '.join(needs_input)}")
     elif elapsed >= 2:
         result = Tagged(None, Provenance.CALCULATED,
-                        missing_reason="the latest 10-K's fiscal year ended over two years ago; fetch the data again")
+                        missing_reason=f"the latest {report}'s fiscal year ended over two years ago; fetch the data again")
     elif w.value is None or fc.value is None:
         result = Tagged(None, Provenance.CALCULATED, missing_reason=w.missing_reason or fc.missing_reason)
     else:
@@ -291,7 +309,7 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
             rest = args[2:]  # everything after the forecast and WACC
 
             def at_growth(gr: Decimal) -> Tagged[DCFResult]:
-                f = forecast(Money(last["revenue"].value, USD), replace(drivers, start_growth=_yours(gr)),
+                f = forecast(Money(last["revenue"].value, cur), replace(drivers, start_growth=_yours(gr)),
                              growth.value, ov.years)
                 return dcf(f.value, w.value, *rest) if f.value is not None else f
 
@@ -300,7 +318,7 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
                                    growth.value + WACC_FLOOR_GAP, WACC_CEILING)
 
     return CompanyValuation(
-        ticker=ticker, name=company.name, as_of=today, history=hist, drivers=drivers, growth_warning=warning, date_warning=date_warning,
+        ticker=ticker, name=company.name, currency=cur, as_of=today, history=hist, drivers=drivers, growth_warning=warning, date_warning=date_warning,
         erp=erp, terminal_growth=growth, beta=beta, beta_used=beta_used, risk_free=rf, country_risk_premium=crp, price=price,
         cost_of_equity=coe, cost_of_debt=rd, wacc=w, gross_debt=debt, net_debt=nd, minority_interest=minority,
         associates=associates, operating_lease=operating_lease, diluted_shares=shares, forecast=fc, dcf=result,
@@ -325,7 +343,7 @@ PERCENT_FIELDS = {
     "credit_spread": "Credit spread", "country_risk_premium": "Country risk premium",
 }
 PLAIN_FIELDS = {"beta": "Beta", "price": "Share price"}
-MILLION_FIELDS = {"minority_interest": "Minority interest", "net_debt": "Net debt", "diluted_shares": "Diluted shares"}  # typed in USD millions, as the page displays them
+MILLION_FIELDS = {"minority_interest": "Minority interest", "net_debt": "Net debt", "diluted_shares": "Diluted shares"}  # typed in millions of the reporting currency, as the page displays them
 
 
 def overrides_from_text(text: dict[str, str | None], adjusted_beta: bool = False, mid_year: bool = False,

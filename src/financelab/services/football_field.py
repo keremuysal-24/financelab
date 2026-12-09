@@ -11,7 +11,6 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from financelab.core.company import USD
 from financelab.core.returns import fifty_two_week_range
 from financelab.core.values import Money, Provenance, Tagged
 from financelab.db.models import Price
@@ -42,6 +41,7 @@ class FootballField:
     name: str
     as_of: date
     price: Tagged[Money]
+    currency: str  # the company's reporting currency, which every value per share is in
     bars: list[Bar]
 
 
@@ -71,8 +71,8 @@ def football_field(session: Session, ticker: str, overrides: Overrides, peers: l
 
     closes = dict(session.execute(select(Price.price_date, Price.close).where(
         Price.symbol == v.ticker, Price.source == REAL_SOURCE)).all())
-    w = fifty_two_week_range(closes, today, USD)
+    w = fifty_two_week_range(closes, today, v.currency)
     band = _missing(w.missing_reason) if w.value is None else Tagged(Band(w.value.low, None, w.value.high),
                                                                        Provenance.CALCULATED)
     bars.append(Bar("52-week trading range", "lowest to highest daily close over the past year", band))
-    return FootballField(v.ticker, v.name, today, v.price, bars)
+    return FootballField(v.ticker, v.name, today, v.price, v.currency, bars)

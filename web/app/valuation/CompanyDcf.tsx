@@ -11,7 +11,7 @@ type Range = { low: MoneyOut; high: MoneyOut; missing: number };
 type BridgeOut = { enterprise_value: MoneyOut; lines: { label: string; amount: Tag }[]; equity_value: MoneyOut; value_per_share: MoneyOut; reconciles: boolean };
 type Dcf = { enterprise_value: MoneyOut; equity_value: MoneyOut; value_per_share: MoneyOut; terminal_share_of_ev: Shown };
 type Valuation = {
-  ticker: string; name: string; as_of: string; history: Year[]; drivers: Record<string, Tag>;
+  ticker: string; name: string; currency: string; as_of: string; history: Year[]; drivers: Record<string, Tag>;
   growth_warning: string | null; date_warning: string | null; needs_input: string[];
   erp: Tag; terminal_growth: Tag; beta_used: Tag; risk_free: Tag; country_risk_premium: Tag; price: Tag; cost_of_equity: Tag;
   cost_of_debt: Tag; wacc: Tag; gross_debt: Tag; net_debt: Tag; minority_interest: Tag; diluted_shares: Tag;
@@ -46,13 +46,13 @@ const DRIVERS: [string, string][] = [
   ["d_and_a_pct", "D&A, % of revenue"], ["capex_pct", "CapEx, % of revenue"], ["nwc_pct_of_change", "ΔNWC, % of revenue change"],
 ];
 // Inputs that already have a fetched or calculated default; blank keeps it.
-// The fourth element marks amounts typed in millions, as shown everywhere else on the page.
+// The fourth element marks amounts typed in millions, as shown everywhere else on the page. CCY = the company's currency.
 const OTHERS: [keyof Valuation, string, string, boolean?][] = [
   ["beta_used", "beta", "Beta"], ["risk_free", "risk_free", "Risk-free rate (%)"],
   ["country_risk_premium", "country_risk_premium", "Country risk premium (%)"],
-  ["cost_of_debt", "cost_of_debt", "Pre-tax cost of debt (%)"], ["price", "price", "Share price (USD)"],
-  ["net_debt", "net_debt", "Net debt (USD millions)", true],
-  ["minority_interest", "minority_interest", "Minority interest (USD millions)", true],
+  ["cost_of_debt", "cost_of_debt", "Pre-tax cost of debt (%)"], ["price", "price", "Share price (CCY)"],
+  ["net_debt", "net_debt", "Net debt (CCY millions)", true],
+  ["minority_interest", "minority_interest", "Minority interest (CCY millions)", true],
   ["diluted_shares", "diluted_shares", "Diluted shares (millions)", true],
 ];
 
@@ -168,7 +168,7 @@ export default function CompanyDcf() {
       {v && base && (
         <>
           <div className="panel" style={{ overflowX: "auto" }}>
-            <p className="eyebrow">{v.name} · 10-K history, USD millions · hover a figure for its source</p>
+            <p className="eyebrow">{v.name} · annual report history, {v.currency} millions · hover a figure for its source</p>
             <table className="ledger">
               <thead>
                 <tr><th scope="col">Fiscal year ending</th>{v.history.map((y) => <td style={NUM} key={y.period_end}><b>{y.period_end}</b></td>)}</tr>
@@ -192,11 +192,11 @@ export default function CompanyDcf() {
             <Override name="erp" label="Equity risk premium (%)" t={base.erp} />
             <p className="meta">Default: <a href="https://pages.stern.nyu.edu/~adamodar/" target="_blank" rel="noreferrer">Damodaran&apos;s implied ERP</a>, updated monthly.</p>
             <Override name="terminal_growth" label="Terminal growth (%)" t={base.terminal_growth} />
-            <p className="meta">Must stay below WACC. 10-year Treasury: {v.risk_free.display ?? "not stored"}; long-run nominal growth rarely beats it.</p>
+            <p className="meta">Must stay below WACC. 10-year government yield: {v.risk_free.display ?? "not stored"}; long-run nominal growth rarely beats it.</p>
 
             {DRIVERS.map(([key, label]) => <Override key={key} name={key} label={label} t={base.drivers[key]} />)}
             {v.growth_warning && <p className="meta field-wide"><b>⚠ {v.growth_warning}</b></p>}
-            {OTHERS.map(([field, name, label, m]) => <Override key={name} name={name} label={label} t={base[field] as Tag} m={m} />)}
+            {OTHERS.map(([field, name, label, m]) => <Override key={name} name={name} label={label.replace("CCY", v.currency)} t={base[field] as Tag} m={m} />)}
             <label className="field">
               Credit spread (%)
               <input name="credit_spread" inputMode="decimal" autoComplete="off" placeholder="optional" />
@@ -221,14 +221,14 @@ export default function CompanyDcf() {
             <>
               {v.date_warning && <p className="meta"><b>⚠ {v.date_warning}</b></p>}
               <p className="lede" role="status">
-                <b>{v.ticker}: DCF value ${dcf.value_per_share.display} per share vs price ${v.price.display}, {up ? "upside" : "downside"} {v.upside.display ?? "—"}.</b>
-                {range && <> Range ${range.low.display}–${range.high.display} (WACC ±1pp, terminal growth ±0.5pp{range.missing > 0 && `; ${range.missing} cells left out where growth ≥ WACC`}).</>}
+                <b>{v.ticker}: DCF value {v.currency} {dcf.value_per_share.display} per share vs price {v.currency} {v.price.display}, {up ? "upside" : "downside"} {v.upside.display ?? "—"}.</b>
+                {range && <> Range {v.currency} {range.low.display}–{range.high.display} (WACC ±1pp, terminal growth ±0.5pp{range.missing > 0 && `; ${range.missing} cells left out where growth ≥ WACC`}).</>}
               </p>
               <section className="results" aria-live="polite">
-                <Figure label="Value per share (USD)" value={dcf.value_per_share.display}
+                <Figure label={`Value per share (${v.currency})`} value={dcf.value_per_share.display}
                   formula={`vs. price ${v.price.display} (${v.price.source ?? "your input"})`} />
-                <Figure label="Enterprise value (USD millions)" value={millions(dcf.enterprise_value.value)} formula="Σ PV(FCFF) + PV(terminal value)" />
-                <Figure label="Equity value (USD millions)" value={millions(dcf.equity_value.value)} formula="EV − net debt − minority interest + associates" />
+                <Figure label={`Enterprise value (${v.currency} millions)`} value={millions(dcf.enterprise_value.value)} formula="Σ PV(FCFF) + PV(terminal value)" />
+                <Figure label={`Equity value (${v.currency} millions)`} value={millions(dcf.equity_value.value)} formula="EV − net debt − minority interest + associates" />
                 <Figure label="Terminal value share of EV" value={dcf.terminal_share_of_ev.display} formula="PV(TV) / EV" />
               </section>
 
@@ -247,14 +247,14 @@ export default function CompanyDcf() {
 
               {bridge && (
                 <div className="panel">
-                  <p className="eyebrow">From enterprise value to equity value (USD millions, latest 10-K balance sheet; negative = subtracted)</p>
+                  <p className="eyebrow">From enterprise value to equity value ({v.currency} millions, latest annual balance sheet; negative = subtracted)</p>
                   <table className="ledger">
                     <tbody>
                       <tr><th scope="row">Enterprise value (DCF)</th><td style={NUM}>{millions(bridge.enterprise_value.value)} <sup>C</sup></td></tr>
                       {bridge.lines.map((l) => <Line key={l.label} label={LABEL[l.label] ?? l.label} t={l.amount} m />)}
                       <tr className="ledger-total"><th scope="row">= Equity value</th><td style={NUM}>{millions(bridge.equity_value.value)}</td></tr>
                       <tr><th scope="row">÷ Diluted shares (millions)</th><td style={NUM}>{v.diluted_shares.value !== null ? millions(raw(v.diluted_shares)) : "—"}</td></tr>
-                      <tr className="ledger-total"><th scope="row">= Value per share (USD)</th><td style={NUM}>{bridge.value_per_share.display}</td></tr>
+                      <tr className="ledger-total"><th scope="row">= Value per share ({v.currency})</th><td style={NUM}>{bridge.value_per_share.display}</td></tr>
                       <Line label="Memo: operating lease liabilities (not deducted)" t={v.operating_lease} m />
                     </tbody>
                   </table>
@@ -277,9 +277,9 @@ export default function CompanyDcf() {
                     <Line label="Cost of equity = rf + β × (ERP + CRP)" t={v.cost_of_equity} />
                     <Line label="Pre-tax cost of debt" t={v.cost_of_debt} />
                     <Line label="Tax rate" t={v.drivers.tax_rate} />
-                    <Line label="Gross debt (USD millions)" t={v.gross_debt} m />
-                    <Line label="Net debt (USD millions)" t={v.net_debt} m />
-                    <Line label="Minority interest (USD millions)" t={v.minority_interest} m />
+                    <Line label={`Gross debt (${v.currency} millions)`} t={v.gross_debt} m />
+                    <Line label={`Net debt (${v.currency} millions)`} t={v.net_debt} m />
+                    <Line label={`Minority interest (${v.currency} millions)`} t={v.minority_interest} m />
                     <Line label="Diluted shares (millions)" t={v.diluted_shares} m />
                     <tr className="ledger-total"><th scope="row">WACC = E/V × re + D/V × rd × (1 − t)</th><td style={NUM}>{v.wacc.display}</td></tr>
                   </tbody>
@@ -289,7 +289,7 @@ export default function CompanyDcf() {
 
               {v.sensitivity && v.sensitivity_axes && (
                 <div className="panel" style={{ overflowX: "auto" }}>
-                  <p className="eyebrow">Value per share (USD): WACC down, terminal growth across</p>
+                  <p className="eyebrow">Value per share ({v.currency}): WACC down, terminal growth across</p>
                   <table className="ledger">
                     <thead><tr><th scope="col">WACC \ g</th>{v.sensitivity_axes.growth.map((g) => <td style={NUM} key={g}><b>{g}</b></td>)}</tr></thead>
                     <tbody>

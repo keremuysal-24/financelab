@@ -11,7 +11,7 @@ from financelab.core.returns import cagr
 from financelab.core.valuation import BridgeLine, claim, fcff
 from financelab.core.values import Money, Provenance, Tagged
 
-USD = "USD"  # ingestion refuses non-USD filers, so every amount here is USD
+USD = "USD"  # SEC filers: EDGAR ingestion refuses any other reporting currency
 
 # Ordered fallbacks: companies tag the same line differently, and switch tags over the years.
 LINE_ITEMS: dict[str, tuple[str, ...]] = {
@@ -126,16 +126,11 @@ def annual_series(facts: list[dict], item: str, line_items: dict = LINE_ITEMS) -
     return series
 
 
-def is_usd(facts: list[dict]) -> bool:
-    """False if any fact is in a currency other than USD (units like 'shares' aren't currencies)."""
-    return not any(len(u := f["unit"]) == 3 and u.isalpha() and u.isupper() and u != "USD" for f in facts)
-
-
 # --- one fiscal year, and the history built from it ---
 
 
-def _absent(item: str) -> Tagged:
-    return Tagged(None, Provenance.SOURCED, source="SEC EDGAR", missing_reason=f"no 10-K figure for {item}")
+def _absent(item: str, report: str) -> Tagged:
+    return Tagged(None, Provenance.SOURCED, source=report, missing_reason=f"no {report} figure for {item}")
 
 
 def _calc_missing(reason: str) -> Tagged:
@@ -149,6 +144,7 @@ class YearFigures:
     change_in_nwc: Tagged[Decimal]  # reported, or rebuilt from the balance sheet
     tax_rate: Tagged[Decimal]
     fcff: Tagged[Money]
+    currency: str  # every amount above is in the company's reporting currency
     debt_warning: str | None = None  # set when long-term debt was reported the year before but not this year
 
     def __getitem__(self, item: str) -> Tagged[Decimal]:
@@ -195,28 +191,32 @@ def _tax_rate(f: dict[str, Tagged]) -> Tagged[Decimal]:
     return Tagged(tax / pretax, Provenance.CALCULATED, source="income tax / pretax income")
 
 
-def _fcff(f: dict[str, Tagged], tax_rate: Tagged, nwc: Tagged) -> Tagged[Money]:
+def _fcff(f: dict[str, Tagged], tax_rate: Tagged, nwc: Tagged, currency: str) -> Tagged[Money]:
     inputs = {"ebit": f["ebit"], "tax_rate": tax_rate, "d_and_a": f["d_and_a"], "capex": f["capex"],
               "change_in_nwc": nwc}
     for name, t in inputs.items():
         if t.value is None:
             return _calc_missing(f"{name} missing: {t.missing_reason}")
-    usd = lambda k: Money(f[k].value, USD)
-    return fcff(usd("ebit"), tax_rate.value, usd("d_and_a"), usd("capex"), Money(nwc.value, USD))
+    money = lambda k: Money(f[k].value, currency)
+    return fcff(money("ebit"), tax_rate.value, money("d_and_a"), money("capex"), Money(nwc.value, currency))
 
 
-def history(facts: list[dict], years: int = 5) -> list[YearFigures]:
-    """The most recent `years` fiscal years, oldest first."""
-    series = {item: annual_series(facts, item) for item in LINE_ITEMS}
+def history(facts: list[dict], years: int = 5, line_items: dict = LINE_ITEMS, currency: str = USD) -> list[YearFigures]:
+    """The most recent `years` fiscal years, oldest first.
+
+    US GAAP facts (the defaults) or ESEF facts (IFRS_LINE_ITEMS and the company's reporting currency).
+    """
+    report = "ESEF annual report" if line_items is IFRS_LINE_ITEMS else "10-K"
+    series = {item: annual_series(facts, item, line_items) for item in line_items}
     ends = sorted({end for s in series.values() for end in s})
-    per_year = {end: {item: series[item].get(end) or _absent(item) for item in LINE_ITEMS} for end in ends}
+    per_year = {end: {item: series[item].get(end) or _absent(item, report) for item in line_items} for end in ends}
     out = []
     for i, end in enumerate(ends):
         f = per_year[end]
         f["d_and_a"] = _d_and_a(f)
         nwc = _change_in_nwc(f, per_year[ends[i - 1]] if i else None)
         tax = _tax_rate(f)
-        out.append(YearFigures(end, f, nwc, tax, _fcff(f, tax, nwc),
+        out.append(YearFigures(end, f, nwc, tax, _fcff(f, tax, nwc, currency), currency,
                                _debt_warning(per_year[ends[i - 1]], f, ends[i - 1]) if i else None))
     return out[-years:]
 
@@ -261,7 +261,7 @@ def historical_drivers(hist: list[YearFigures], window: int = 3) -> Drivers:
     if len(w) < 2 or first is None or last is None:
         growth = _calc_missing(f"needs revenue in the first and last of FY ending {_fy_list(w)}; enter it yourself")
     else:
-        g = cagr(Money(first, USD), Money(last, USD), Decimal(len(w) - 1))
+        g = cagr(Money(first, w[0].currency), Money(last, w[-1].currency), Decimal(len(w) - 1))
         growth = (Tagged(g.value, Provenance.CALCULATED, source=f"revenue CAGR over FY ending {_fy_list(w)}")
                   if g.value is not None else _calc_missing(f"{g.missing_reason}; enter it yourself"))
 
@@ -327,7 +327,7 @@ def gross_debt(y: YearFigures) -> Tagged[Money]:
     parts = _debt_parts(y)
     if not parts:
         return _calc_missing("no debt reported in the 10-K; if the company has none, enter 0")
-    return Tagged(Money(sum(y[k].value for k in parts), USD), Provenance.CALCULATED, source=" + ".join(parts))
+    return Tagged(Money(sum(y[k].value for k in parts), y.currency), Provenance.CALCULATED, source=" + ".join(parts))
 
 
 def net_debt(y: YearFigures) -> Tagged[Money]:
@@ -339,7 +339,7 @@ def net_debt(y: YearFigures) -> Tagged[Money]:
         return _calc_missing("neither debt nor cash reported; enter net debt yourself")
     amount = sum(y[k].value for k in debt) - sum(y[k].value for k in cash)
     source = " + ".join(debt) if debt else "no debt reported"
-    return Tagged(Money(Decimal(amount), USD), Provenance.CALCULATED, source=source + "".join(f" - {k}" for k in cash))
+    return Tagged(Money(Decimal(amount), y.currency), Provenance.CALCULATED, source=source + "".join(f" - {k}" for k in cash))
 
 
 def net_debt_lines(y: YearFigures) -> list[BridgeLine]:
@@ -351,7 +351,7 @@ def net_debt_lines(y: YearFigures) -> list[BridgeLine]:
     """
     if y.debt_warning:
         return [claim("long_term_debt", _calc_missing(y.debt_warning))]
-    sourced = lambda k: Tagged(Money(y[k].value, USD), Provenance.SOURCED, source=y[k].source)
+    sourced = lambda k: Tagged(Money(y[k].value, y.currency), Provenance.SOURCED, source=y[k].source)
     return ([claim(k, sourced(k)) for k in _debt_parts(y)]
             + [BridgeLine(k, sourced(k)) for k in CASH_ITEMS if y[k].value is not None])
 
@@ -401,7 +401,7 @@ def revenue_cagr(hist: list[YearFigures], periods: int = 3) -> Tagged[Decimal]:
     first, last = hist[-periods - 1]["revenue"], hist[-1]["revenue"]
     if first.value is None or last.value is None:
         return _calc_missing(f"revenue missing for {hist[-periods - 1].period_end} or {hist[-1].period_end}")
-    g = cagr(Money(first.value, USD), Money(last.value, USD), Decimal(periods))
+    g = cagr(Money(first.value, hist[-1].currency), Money(last.value, hist[-1].currency), Decimal(periods))
     if g.value is None:
         return g
     return Tagged(g.value, Provenance.CALCULATED, source=f"revenue {hist[-periods - 1].period_end} -> {hist[-1].period_end}")

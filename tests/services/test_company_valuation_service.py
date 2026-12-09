@@ -6,7 +6,7 @@ from decimal import Decimal as D
 
 import pytest
 
-from financelab.core.company import INSTANT_ITEMS, LINE_ITEMS
+from financelab.core.company import IFRS_LINE_ITEMS, INSTANT_ITEMS, LINE_ITEMS
 from financelab.core.values import Provenance
 from financelab.db.models import Company, FinancialFact, Price, Rate
 from financelab.ingestion.market import ADJUSTED_SOURCE, ERP_SERIES, MARKET_INDEX, REAL_SOURCE
@@ -242,3 +242,49 @@ def test_eur_risk_free_is_ecb_rate_converted_to_annual(session):
 def test_cost_of_debt_and_spread_not_both():
     with pytest.raises(ValueError, match="not both"):
         overrides_from_text({"cost_of_debt": "6", "credit_spread": "2"})
+
+
+LEI, EUR_TICKER = "000000000000EXAMPLE1", "EXB.AS"
+
+
+def seed_eur(session, price_currency="EUR"):
+    """The same three years as seed(), filed under IFRS tags in EUR by an ESEF filer."""
+    session.add(Company(company_id=LEI, id_scheme="LEI", currency="EUR", ticker=EUR_TICKER, name="Example N.V.",
+                        source="illustrative"))
+    session.flush()
+    for year, revenue in ((1997, 100), (1998, 110), (1999, 121)):
+        for item, value in (YEAR | dict(revenue=revenue)).items():
+            if not IFRS_LINE_ITEMS[item]:
+                continue  # debt isn't mapped for IFRS yet (step 3b): net debt is typed below
+            start = None if item in INSTANT_ITEMS else date(year, 1, 1)
+            session.add(FinancialFact(
+                company_id=LEI, taxonomy="ifrs-full", concept=IFRS_LINE_ITEMS[item][0], unit="EUR", period_start=start,
+                period_end=date(year, 12, 31), form="ESEF", accession=f"esef-{year}", filed=date(year + 1, 3, 1),
+                value=D(value), provenance="SOURCED", source="illustrative"))
+    session.add(Price(symbol=EUR_TICKER, price_date=date(2000, 1, 31), close=D(50), currency=price_currency,
+                      provenance="SOURCED", source=REAL_SOURCE))
+    session.flush()
+
+
+# what the EUR company lacks (an AEX beta, a euro rate, IFRS debt and working capital) is typed in, the same for both
+SAME = replace(INPUTS, beta=D(2), risk_free=D("0.04"), net_debt=D(40), nwc_pct_of_change=D("0.1"))
+
+
+def test_eur_ifrs_company_values_like_its_usd_twin(session):
+    """Same figures, same inputs: the same value per share, only the currency differs."""
+    seed(session, skip=("long_term_debt",))  # no debt in either: IFRS debt only reaches the WACC weights in 3b
+    seed_eur(session)
+    usd = value_company(session, TICKER, SAME, TODAY)
+    eur = value_company(session, " exb.as ", SAME, TODAY)  # found as typed, not turned into EXB-AS
+    assert (eur.ticker, eur.currency, eur.name) == (EUR_TICKER, "EUR", "Example N.V.")
+    assert eur.history[-1]["revenue"].source.startswith("Revenue in ESEF")
+    assert usd.dcf.value is not None and eur.dcf.value is not None
+    assert eur.dcf.value.value_per_share.currency == "EUR" and usd.dcf.value.value_per_share.currency == "USD"
+    assert eur.dcf.value.value_per_share.amount == usd.dcf.value.value_per_share.amount
+
+
+def test_price_in_another_currency_is_asked_for(session):
+    seed_eur(session, price_currency="USD")
+    v = value_company(session, EUR_TICKER, SAME, TODAY)
+    assert "price" in v.needs_input
+    assert v.price.missing_reason == "the stored price is in USD but the accounts are in EUR; enter the share price in EUR"
