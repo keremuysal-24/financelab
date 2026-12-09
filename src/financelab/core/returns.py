@@ -163,6 +163,32 @@ def xirr(flows: list[tuple[date, Money]]) -> Tagged[Decimal]:
     return Tagged(((lo + hi) / 2).quantize(Decimal("1e-10")), Provenance.CALCULATED)
 
 
+def twr(points: list[tuple[date, Money, Money]]) -> Tagged[Decimal]:
+    """Time-weighted return over the whole span: TWR = prod(1 + r_i) - 1, not annualised.
+
+    Each point is (date, value just before that day's flow, flow). Flows are seen from the
+    portfolio: money added is positive, money withdrawn negative (the opposite of xirr's
+    investor view). Sub-period i runs from one point to the next:
+        r_i = V_before_i / (V_before_{i-1} + F_{i-1}) - 1
+    so flows change the money at work but never count as gain. Needs a valuation on every
+    flow date; with only month-end values it becomes an approximation.
+    """
+    if len(points) < 2:
+        return Tagged(None, Provenance.CALCULATED, missing_reason="need at least two valuation dates")
+    points = sorted(points, key=lambda p: p[0])
+    growth = Decimal(1)
+    for (d0, v0, f0), (d1, v1, _) in zip(points, points[1:]):
+        if d1 == d0:
+            return Tagged(None, Provenance.CALCULATED, missing_reason=f"two valuations on the same date {d0}")
+        start = v0 + f0  # raises CurrencyMismatchError if currencies differ
+        v1 - start  # currency check only
+        if start.amount <= 0:
+            return Tagged(None, Provenance.CALCULATED,
+                          missing_reason=f"portfolio is empty after the flow on {d0}, so the next return is undefined")
+        growth *= v1.amount / start.amount
+    return Tagged(growth - 1, Provenance.CALCULATED)
+
+
 def real_return(nominal: Decimal, inflation: Decimal) -> Tagged[Decimal]:
     """Fisher: r_real = (1 + r_nominal) / (1 + inflation) - 1, all fractions over the same period.
 

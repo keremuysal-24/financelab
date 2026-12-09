@@ -206,3 +206,47 @@ def test_52_week_range_needs_a_full_year():
 
 def test_52_week_range_no_prices():
     assert fifty_two_week_range({}, date(2025, 3, 5), "USD").value is None
+
+
+# --- TWR (time-weighted return) vs MWR. Illustrative numbers, same dates as the XIRR tests.
+# Fund: +50% in year 1, -20% in year 2. Investor puts in 100 at Y0, and another 100 at Y1
+# (after the good year, just before the bad one).
+#   Year 1: 100 -> 150.  Deposit 100 -> 250.  Year 2: 250 * 0.8 = 200.
+#   TWR = 1.5 * 0.8 - 1 = 0.20 over two years (annualised sqrt(1.2) - 1 = 9.54%): the fund's record.
+#   MWR: 200 put in, 200 back -> 0%: the investor's result, hurt by adding money before the fall.
+
+from financelab.core.returns import twr  # noqa: E402
+
+BAD_TIMING = [(Y0, usd("0"), usd("100")), (Y1, usd("150"), usd("100")), (Y2, usd("200"), usd("0"))]
+
+
+def test_twr_chains_subperiod_returns():
+    r = twr(BAD_TIMING)
+    assert r.value == Decimal("0.2") and r.provenance is Provenance.CALCULATED
+
+
+def test_twr_and_mwr_diverge_when_money_arrives_at_a_bad_time():
+    mwr = xirr([(Y0, usd("-100")), (Y1, usd("-100")), (Y2, usd("200"))])
+    assert mwr.value == 0
+    assert _q((1 + twr(BAD_TIMING).value).sqrt() - 1) == Decimal("0.095445")
+
+
+def test_twr_equals_simple_return_without_flows_in_between():
+    assert twr([(Y0, usd("0"), usd("100")), (Y2, usd("121"), usd("0"))]).value == Decimal("0.21")
+
+
+def test_twr_handles_a_withdrawal():
+    # 100 -> 110 (+10%); take out 60 -> 50; 50 -> 55 (+10%). TWR = 1.1 * 1.1 - 1 = 0.21
+    flows = [(Y0, usd("0"), usd("100")), (Y1, usd("110"), usd("-60")), (Y2, usd("55"), usd("0"))]
+    assert twr(flows).value == Decimal("0.21")
+
+
+def test_twr_missing_cases_give_reasons_not_zero():
+    assert twr([(Y0, usd("0"), usd("100"))]).missing_reason == "need at least two valuation dates"
+    assert "empty" in twr([(Y0, usd("0"), usd("0")), (Y1, usd("10"), usd("0"))]).missing_reason
+    assert "same date" in twr([(Y0, usd("0"), usd("100")), (Y0, usd("110"), usd("0"))]).missing_reason
+
+
+def test_twr_refuses_mixed_currencies():
+    with pytest.raises(CurrencyMismatchError):
+        twr([(Y0, usd("0"), usd("100")), (Y1, Money(Decimal("110"), "EUR"), usd("0"))])
