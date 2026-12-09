@@ -21,8 +21,8 @@ type Debt = { geo: string; name: string; latest_year: number; debt_ratio: Tagged
   stabilising_balance: Tagged; path: { year: number; debt_ratio: Rate }[]; history: DebtYear[]; sources: string };
 type Stats = { count: number; mean_error: Rate; mean_absolute_error: Rate; rmse: Rate };
 type TaggedStats = { value: Stats | null; missing_reason: string | null };
-type Track = { variable: string; horizon: number; stats_first: TaggedStats; stats_latest: TaggedStats;
-  rows: { year: number; forecast: Tagged; outcome_first: Tagged; outcome_latest: Tagged; error_first: Tagged; error_latest: Tagged }[] };
+type Track = { variable: string; horizon: number; stats_first: TaggedStats; stats_latest: TaggedStats; naive_stats: TaggedStats; theil_u: Tagged;
+  rows: { year: number; forecast: Tagged; outcome_first: Tagged; outcome_latest: Tagged; error_first: Tagged; error_latest: Tagged; naive: Tagged; naive_error: Tagged }[] };
 type Month = { month: string; cpi: Tagged; published: Tagged; ours: Tagged; agrees: boolean | null };
 type Inflation = { source: string; unit: string; loaded_at: string; months: Month[] };
 
@@ -719,7 +719,7 @@ function CpbForecasts() {
         <>
           <table className="tool-table">
             <thead>
-              <tr><th scope="col">Forecast</th><th scope="col">n</th><th scope="col">Bias (ME)</th><th scope="col">MAE</th><th scope="col">RMSE</th><th scope="col">RMSE vs latest</th></tr>
+              <tr><th scope="col">Forecast</th><th scope="col">n</th><th scope="col">Bias (ME)</th><th scope="col">MAE</th><th scope="col">RMSE</th><th scope="col">Naive RMSE</th><th scope="col">Theil&apos;s U</th><th scope="col">RMSE vs latest</th></tr>
             </thead>
             <tbody>
               {tracks.map((k, i) => {
@@ -729,13 +729,19 @@ function CpbForecasts() {
                     <th scope="row"><button type="button" onClick={() => setPick(i)} style={{ font: "inherit", color: "inherit", background: "none", border: 0, padding: 0, cursor: "pointer", textDecoration: "underline", textAlign: "left" }}>{label(k)}</button></th>
                     {s ? <><td>{s.count}</td><td>{s.mean_error.display}</td><td>{s.mean_absolute_error.display}</td><td>{s.rmse.display}</td></>
                        : <td colSpan={4}>{k.stats_first.missing_reason}</td>}
+                    <td>{k.naive_stats.value?.rmse.display ?? "–"}</td>
+                    <td title={k.theil_u.missing_reason ?? ""}>{k.theil_u.display ?? "–"}</td>
                     <td>{l?.rmse.display ?? "–"}</td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
-          <p className="tool-meta">Against first-published outcomes unless marked · click a row for its years · calculated</p>
+          <p className="tool-meta">
+            Against first-published outcomes unless marked · naive forecast = the last full year&apos;s outcome as first
+            published, i.e. &quot;no change&quot; · Theil&apos;s U = CPB RMSE ÷ naive RMSE on the same years; below 1 means CPB
+            beats it · click a row for its years · calculated
+          </p>
 
           <p className="tool-label" style={{ marginTop: "1.5rem" }}>{label(t)}: forecast vs first-published outcome</p>
           <svg viewBox={`0 0 ${FW} ${FH}`} width="100%" style={{ display: "block", overflow: "visible", maxWidth: FW }} role="img"
@@ -765,7 +771,7 @@ function CpbForecasts() {
 
           <table className="tool-table" style={{ marginTop: "1rem" }}>
             <thead>
-              <tr><th scope="col">Year</th><th scope="col">CPB forecast</th><th scope="col">First published</th><th scope="col">Error</th><th scope="col">Latest</th><th scope="col">Error</th></tr>
+              <tr><th scope="col">Year</th><th scope="col">CPB forecast</th><th scope="col">First published</th><th scope="col">Error</th><th scope="col">Latest</th><th scope="col">Error</th><th scope="col">Naive</th><th scope="col">Naive error</th></tr>
             </thead>
             <tbody>
               {rows.map((r) => (
@@ -774,6 +780,7 @@ function CpbForecasts() {
                   <td title={r.forecast.source ?? r.forecast.missing_reason ?? ""}>{r.forecast.display ?? "–"}</td>
                   <td>{r.outcome_first.display ?? "–"}</td><td>{r.error_first.display ?? "–"}</td>
                   <td>{r.outcome_latest.display ?? "–"}</td><td>{r.error_latest.display ?? "–"}</td>
+                  <td title={r.naive.source ?? r.naive.missing_reason ?? ""}>{r.naive.display ?? "–"}</td><td>{r.naive_error.display ?? "–"}</td>
                 </tr>
               ))}
             </tbody>

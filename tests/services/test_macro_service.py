@@ -192,8 +192,8 @@ def test_cpb_forecast_accuracy_both_vintages(session):
     # guide 7.8, illustrative GDP current-year forecasts: 2.0% (2997), none (2998), 1.0% (2999)
     add(forecast_series("GDP", 0), 2997, "0.02", "ESTIMATED", "round A")
     add(forecast_series("GDP", 0), 2999, "0.01", "ESTIMATED", "round C")
-    # first published 3.0% and 2.0%; 2997 later revised to 3.4%
-    for year, first, latest in ((2997, "0.03", "0.034"), (2999, "0.02", "0.02")):
+    # first published 3.0% and 2.0%; 2997 later revised to 3.4%. Naive forecasts: 2996 = 4.0% (for 2997), 2998 = 2.5% (for 2999)
+    for year, first, latest in ((2996, "0.04", "0.04"), (2997, "0.03", "0.034"), (2998, "0.025", "0.025"), (2999, "0.02", "0.02")):
         add(outcome_series("GDP", "first"), year, first, "SOURCED", "first")
         add(outcome_series("GDP"), year, latest, "SOURCED", "latest")
     session.flush()
@@ -204,3 +204,6 @@ def test_cpb_forecast_accuracy_both_vintages(session):
     # real-time: errors +1.0 and +1.0 -> ME +1.0, RMSE 1.0; latest: +1.4 and +1.0 -> ME +1.2
     assert (t.stats_first.value.count, t.stats_first.value.mean_error, t.stats_first.value.rmse) == (2, Decimal("0.01"), Decimal("0.01"))
     assert t.stats_latest.value.mean_error == Decimal("0.012")
+    # naive errors: 3.0 - 4.0 = -1.0 and 2.0 - 2.5 = -0.5 -> RMSE sqrt((1 + 0.25) / 2) = 0.79; U = 1.0 / 0.79 = 1.26 (naive wins)
+    assert t.rows[0].naive.value == Decimal("0.04") and t.rows[2].naive_error.value == Decimal("-0.005")
+    assert round(t.theil_u.value, 2) == Decimal("1.26")

@@ -135,3 +135,10 @@ def forecast_errors(pairs: list[tuple[Decimal, Decimal]]) -> Tagged[ForecastErro
     n = Decimal(len(errors))
     return Tagged(ForecastErrors(len(errors), sum(errors) / n, sum(abs(e) for e in errors) / n,
                                  (sum(e * e for e in errors) / n).sqrt()), Provenance.CALCULATED)
+
+
+def theil_u(model_rmse: Decimal, naive_rmse: Decimal) -> Tagged[Decimal]:
+    """Theil's U = RMSE(model) / RMSE(naive), both on the same years. Below 1: the model beats the naive forecast."""
+    if naive_rmse == 0:
+        return Tagged(None, Provenance.CALCULATED, missing_reason="the naive forecast made no error, so the ratio is undefined")
+    return Tagged(model_rmse / naive_rmse, Provenance.CALCULATED)

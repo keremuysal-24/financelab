@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 
 from financelab.core.macro import (
-    debt_path, debt_stabilising_balance, debt_year, forecast_errors, gap, period_inflation, taylor_rule, year_on_year, term_spread,
+    debt_path, debt_stabilising_balance, debt_year, forecast_errors, theil_u, gap, period_inflation, taylor_rule, year_on_year, term_spread,
 )
 from financelab.core.values import Provenance
 
@@ -119,3 +119,9 @@ def test_rmse_flags_one_big_miss():
     pairs = [(Decimal("0.00"), Decimal("0.04"))] + [(Decimal("0.02"), Decimal("0.02"))] * 3
     e = forecast_errors(pairs).value
     assert (e.mean_error, e.mean_absolute_error, e.rmse) == (Decimal("0.01"), Decimal("0.01"), Decimal("0.02"))
+
+
+def test_theil_u_hand_checkable():
+    # guide 7.8: CPB errors +2, +2, -2, +2 points (RMSE 2); naive errors +4, +4, -4, +4 (RMSE 4) -> U = 2 / 4 = 0.5
+    assert theil_u(Decimal("0.02"), Decimal("0.04")).value == Decimal("0.5")
+    assert theil_u(Decimal("0.02"), Decimal("0")).missing_reason

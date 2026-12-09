@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from financelab.services.parsing import number
 
 from financelab.core.macro import (
-    ForecastErrors, PeriodInflation, debt_path, debt_stabilising_balance, debt_year, forecast_errors, gap, period_inflation, taylor_rule, term_spread,
+    ForecastErrors, PeriodInflation, debt_path, debt_stabilising_balance, debt_year, forecast_errors, gap, theil_u, period_inflation, taylor_rule, term_spread,
     year_on_year,
 )
 from financelab.core.returns import real_return, years_before
@@ -399,6 +399,8 @@ class ForecastRow:
     outcome_latest: Tagged[Decimal]  # SOURCED: today's figure
     error_first: Tagged[Decimal]  # CALCULATED: outcome - forecast
     error_latest: Tagged[Decimal]
+    naive: Tagged[Decimal]  # benchmark: last full year's outcome as first published, known at the round
+    naive_error: Tagged[Decimal]  # first-published outcome - naive
 
 
 @dataclass(frozen=True)
@@ -408,6 +410,8 @@ class ForecastTrack:
     rows: list[ForecastRow]  # oldest first
     stats_first: Tagged[ForecastErrors]
     stats_latest: Tagged[ForecastErrors]
+    naive_stats: Tagged[ForecastErrors]  # naive forecast on the same years as CPB, first-published outcomes
+    theil_u: Tagged[Decimal]  # RMSE(CPB) / RMSE(naive) on those years; < 1 = CPB beats "no change"
 
 
 def _tagged_series(session: Session, series: str) -> dict[int, Tagged[Decimal]]:
@@ -440,11 +444,20 @@ def cpb_forecast_accuracy(session: Session) -> list[ForecastTrack]:
                                             missing_reason="no CPB September round with an Excel table for this year"))
                 not_yet = Tagged(None, Provenance.SOURCED, "CBS via CPB", missing_reason="not realised yet")
                 o1, o2 = first.get(y, not_yet), latest.get(y, not_yet)
-                rows.append(ForecastRow(y, f, o1, o2, _error(f, o1), _error(f, o2)))
+                known = first.get(y - h - 1)  # the round is in Sep of year y - h; year y - h - 1 is the last one known
+                naive = (Tagged(None, Provenance.ESTIMATED, missing_reason=f"no first-published figure for {y - h - 1}")
+                         if known is None or f.value is None else
+                         Tagged(known.value, Provenance.ESTIMATED, f"naive: {y - h - 1} outcome ({known.source})"))
+                rows.append(ForecastRow(y, f, o1, o2, _error(f, o1), _error(f, o2), naive, _error(naive, o1)))
             pairs = lambda pick: [(r.forecast.value, pick(r).value) for r in rows
                                   if r.forecast.value is not None and pick(r).value is not None]
+            both = [r for r in rows if None not in (r.forecast.value, r.naive.value, r.outcome_first.value)]
+            cpb_same = forecast_errors([(r.forecast.value, r.outcome_first.value) for r in both])
+            naive_stats = forecast_errors([(r.naive.value, r.outcome_first.value) for r in both])
+            u = (theil_u(cpb_same.value.rmse, naive_stats.value.rmse) if naive_stats.value
+                 else Tagged(None, Provenance.CALCULATED, missing_reason=naive_stats.missing_reason))
             tracks.append(ForecastTrack(CPB_LABELS[var], h, rows, forecast_errors(pairs(lambda r: r.outcome_first)),
-                                        forecast_errors(pairs(lambda r: r.outcome_latest))))
+                                        forecast_errors(pairs(lambda r: r.outcome_latest)), naive_stats, u))
     if not tracks:
         raise LookupError("no CPB forecasts loaded yet: run python -m financelab.ingestion.cpb")
     return tracks
