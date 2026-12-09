@@ -1,8 +1,10 @@
 """Load market data for one company: its latest real close, 6 years of adjusted weekly closes for it and
-the S&P 500 (beta uses the last 5; returns need a close from before 5 years ago), the 10-year Treasury yield
-(the risk-free rate) and Damodaran's monthly implied equity risk premium.
+its home market index (beta uses the last 5; returns need a close from before 5 years ago), a 10-year
+government yield in its currency (the risk-free rate) and Damodaran's monthly implied equity risk premium.
 
-Usage:  python -m financelab.ingestion.market TICKER
+Prices must be in the company's reporting currency: a USD listing of a euro reporter is refused, never converted.
+
+Usage:  python -m financelab.ingestion.market TICKER   (a stored company's ticker, e.g. AAPL or WKL.AS)
 Each part succeeds or fails on its own, so a Yahoo outage doesn't stop the Treasury rate from loading.
 """
 
@@ -20,13 +22,16 @@ from sqlalchemy import delete, func
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from financelab.db.models import Price, Rate
+from financelab.db.models import Company, Price, Rate
 from financelab.ingestion.edgar import normalize_ticker
-from financelab.providers import damodaran, treasury, yahoo
+from financelab.providers import damodaran, ecb, treasury, yahoo
 
 REAL_SOURCE = "yahoo-finance (unofficial, personal use)"
 ADJUSTED_SOURCE = "yahoo-finance adjusted (unofficial, personal use)"
-MARKET_INDEX = "^GSPC"  # S&P 500, the market in the beta regression
+# The market in the beta regression, by the company's currency.
+# shortcut: EUR means the AEX, right for the Dutch ESEF filers loaded today; a German one would want the DAX
+MARKET_INDEXES = {"USD": "^GSPC", "EUR": "^AEX"}  # S&P 500, AEX
+MARKET_INDEX = MARKET_INDEXES["USD"]
 RATE_SERIES = "UST10Y"
 ERP_SERIES = "ERP_DAMODARAN"
 ERP_SHEET = "Historical ERP"
@@ -64,15 +69,15 @@ def _price_row(symbol: str, day: date, close: Decimal, currency: str, source: st
     return dict(symbol=symbol, price_date=day, close=close, currency=currency, provenance="SOURCED", source=source)
 
 
-def _require_usd(currency: str) -> None:
-    if currency != "USD":
-        raise ValueError(f"currency is {currency}, not USD")
+def _require(currency: str, expected: str) -> None:
+    if currency != expected:
+        raise ValueError(f"currency is {currency}, not {expected}")
 
 
-def _load_close(session: Session, ticker: str, close: Callable) -> None:
+def _load_close(session: Session, ticker: str, close: Callable, expected: str) -> None:
     """A year of real daily closes: the latest is the share price, the year gives the 52-week range."""
     series, currency = close(ticker)
-    _require_usd(currency)
+    _require(currency, expected)
     rows = [_price_row(ticker, day, amount, currency, REAL_SOURCE)
             for day, value in series if (amount := to_decimal(value)) is not None]
     if not rows:
@@ -84,10 +89,12 @@ def _load_close(session: Session, ticker: str, close: Callable) -> None:
                                                set_={"close": stmt.excluded.close, "loaded_at": func.now()}))
 
 
-def _load_adjusted(session: Session, ticker: str, weekly: Callable) -> None:
-    for symbol in (ticker, MARKET_INDEX):
+def _load_adjusted(session: Session, ticker: str, weekly: Callable, expected: str) -> None:
+    if expected not in MARKET_INDEXES:
+        raise ValueError(f"no market index set for {expected} companies")
+    for symbol in (ticker, MARKET_INDEXES[expected]):
         series, currency = weekly(symbol, years=WEEKLY_YEARS)
-        _require_usd(currency)
+        _require(currency, expected)
         rows = [_price_row(symbol, day, amount, currency, ADJUSTED_SOURCE)
                 for day, value in series if (amount := to_decimal(value)) is not None]
         if not rows:
@@ -149,14 +156,22 @@ def _attempt(session: Session, load: Callable[[], None]) -> str:
         return f"missing ({e})"
 
 
-def ingest_market(session: Session, ticker: str, *, close: Callable = yahoo.daily_closes,
+def _load_eur_rate(session: Session, ecb_csv: Callable, today: date) -> None:
+    from financelab.ingestion import ecb as ecb_ingestion  # here, not at the top: ecb.py imports this module
+    ecb_ingestion.ingest_curve(session, fetch=ecb_csv, today=today)  # the 10-year point is the euro risk-free rate
+
+
+def ingest_market(session: Session, ticker: str, *, currency: str = "USD", close: Callable = yahoo.daily_closes,
                   weekly: Callable = yahoo.weekly_adjusted, treasury_csv: Callable = treasury.daily_csv,
-                  erp_xlsx: Callable = damodaran.erp_xlsx, today: date) -> MarketResult:
-    ticker = normalize_ticker(ticker)  # Yahoo also writes class shares as BRK-B
+                  ecb_csv: Callable = ecb.series_csv, erp_xlsx: Callable = damodaran.erp_xlsx,
+                  today: date) -> MarketResult:
+    """`ticker` as stored for the company (Yahoo's symbol), `currency` its reporting currency."""
+    rate = (lambda: _load_eur_rate(session, ecb_csv, today)) if currency == "EUR" else (
+        lambda: _load_rate(session, treasury_csv, today))
     return MarketResult(
-        price=_attempt(session, lambda: _load_close(session, ticker, close)),
-        adjusted=_attempt(session, lambda: _load_adjusted(session, ticker, weekly)),
-        rate=_attempt(session, lambda: _load_rate(session, treasury_csv, today)),
+        price=_attempt(session, lambda: _load_close(session, ticker, close, currency)),
+        adjusted=_attempt(session, lambda: _load_adjusted(session, ticker, weekly, currency)),
+        rate=_attempt(session, rate),
         erp=_attempt(session, lambda: _load_erp(session, erp_xlsx)),
     )
 
@@ -168,7 +183,12 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 2
     with get_sessionmaker().begin() as session:
-        r = ingest_market(session, argv[0], today=date.today())
+        typed = argv[0].strip().upper()
+        company = session.query(Company).filter(Company.ticker.in_({typed, normalize_ticker(typed)})).first()
+        if company is None:
+            print(f"{typed} isn't stored; load its filings first (ingestion.edgar or ingestion.esef)")
+            return 1
+        r = ingest_market(session, company.ticker, currency=company.currency, today=date.today())
     print(f"price: {r.price}\nadjusted weekly prices: {r.adjusted}\nrisk-free rate: {r.rate}\n"
           f"equity risk premium: {r.erp}")
     return 0 if r.price == r.adjusted == r.rate == r.erp == "ok" else 1

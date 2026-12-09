@@ -21,7 +21,7 @@ type Valuation = {
   value_range: (Tag & { value: Range | null }) | null; upside: Tag; implied_growth: Tag; implied_wacc: Tag;
   sensitivity: Tag[][] | null; sensitivity_axes: { wacc: string[]; growth: string[] } | null;
 };
-type FetchSummary = { edgar: { name: string; cik: string; facts_inserted: number; facts_skipped: number }; market: Record<string, string> };
+type FetchSummary = { filings: { source: string; company_id: string; name: string; facts_inserted: number; facts_skipped: number }; market: Record<string, string> };
 
 // Number cells never wrap (a figure and its tag stay together); the panel scrolls sideways instead.
 export const NUM = { whiteSpace: "nowrap", paddingLeft: 16 } as const;
@@ -139,34 +139,35 @@ export default function CompanyDcf() {
 
   return (
     <section className="tool-calc" id="company-dcf" aria-labelledby="company-dcf-title">
-      <p className="tool-label" id="company-dcf-title">Value a listed company (10-K DCF):</p>
+      <p className="tool-label" id="company-dcf-title">Value a listed company (DCF from annual reports):</p>
       <p className="tool-hint">
-        The same DCF on a real US company. It fetches the 10-K history, builds free cash flow from EBIT, tax, D&amp;A,
-        capex and working capital, builds the WACC from beta, the Treasury yield and the equity risk premium, then
+        The same DCF on a real listed company: a US company from its 10-K filings, or a Dutch one from its ESEF annual
+        reports. It builds free cash flow from EBIT, tax, D&amp;A, capex and working capital, builds the WACC from beta
+        against the home market (S&amp;P 500 or AEX), a 10-year government yield and the equity risk premium, then
         bridges to equity and compares the value with the share price. Override any assumption to see its effect.
       </p>
 
       <form className="panel form" onSubmit={onFetch}>
         <label className="field">
-          US ticker
-          <input name="ticker" placeholder="e.g. AAPL" autoComplete="off" required maxLength={12} />
+          Ticker
+          <input name="ticker" placeholder="e.g. AAPL or WKL.AS" autoComplete="off" required maxLength={12} />
         </label>
         <div className="form-actions">
           <button className="button" disabled={busy !== null}>{busy === "Fetching…" ? busy : "Fetch data"}</button>
         </div>
-        <p className="meta field-wide">Financials from SEC EDGAR 10-K filings; prices from Yahoo Finance (unofficial, personal use). Banks are out of scope.</p>
+        <p className="meta field-wide">Financials from SEC EDGAR 10-K filings or ESEF annual reports (filings.xbrl.org); prices from Yahoo Finance (unofficial, personal use). A Dutch company is loaded once by its LEI first: python -m financelab.ingestion.esef TICKER LEI. Banks are out of scope.</p>
       </form>
 
       {error && <p className="error" role="alert">{error}</p>}
 
       {fetched && (
         <div className="panel" role="status">
-          <p className="eyebrow">{fetched.edgar.name} · CIK {fetched.edgar.cik}</p>
+          <p className="eyebrow">{fetched.filings.name} · {fetched.filings.company_id}</p>
           <ul className="meta">
-            <li>SEC figures: {fetched.edgar.facts_inserted} new, {fetched.edgar.facts_skipped} already stored</li>
+            <li>Figures from {fetched.filings.source}: {fetched.filings.facts_inserted} new, {fetched.filings.facts_skipped} already stored</li>
             <li>Latest close: {fetched.market.price}</li>
             <li>Weekly prices for beta: {fetched.market.adjusted}</li>
-            <li>10-year Treasury yield: {fetched.market.rate}</li>
+            <li>10-year government yield: {fetched.market.rate}</li>
           </ul>
         </div>
       )}

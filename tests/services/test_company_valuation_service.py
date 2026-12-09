@@ -289,3 +289,35 @@ def test_price_in_another_currency_is_asked_for(session):
     v = value_company(session, EUR_TICKER, SAME, TODAY)
     assert "price" in v.needs_input
     assert v.price.missing_reason == "the stored price is in USD but the accounts are in EUR; enter the share price in EUR"
+
+
+
+def test_eur_beta_is_against_the_aex_and_erp_is_labelled_an_assumption(session):
+    seed_eur(session)
+    m = st = D(100)  # the AEX alternates +1% / -1%, the stock +2% / -2% -> beta 2
+    for week in range(60):
+        day = date(1998, 11, 1) + timedelta(weeks=week)
+        session.add_all([Price(symbol="^AEX", price_date=day, close=round(m, 6), currency="EUR",
+                               provenance="SOURCED", source=ADJUSTED_SOURCE),
+                         Price(symbol=EUR_TICKER, price_date=day, close=round(st, 6), currency="EUR",
+                               provenance="SOURCED", source=ADJUSTED_SOURCE)])
+        sign = 1 if week % 2 == 0 else -1
+        m, st = m * (1 + sign * D("0.01")), st * (1 + sign * D("0.02"))
+    add_erp(session, date(2000, 1, 1), "0.0441")
+    v = value_company(session, EUR_TICKER, Overrides(), TODAY)
+    assert abs(v.beta.value.beta - 2) < D("0.0001")
+    assert v.erp.provenance == Provenance.ASSUMPTION and "mature-market premium for a EUR company" in v.erp.source
+
+
+def test_fetch_of_a_stored_esef_company_refreshes_market_data_only(session, monkeypatch):
+    from financelab.ingestion.market import MarketResult
+    from financelab.services import company_valuation as cv
+    seed_eur(session)
+    calls = []
+    monkeypatch.setattr(cv, "ingest_market", lambda s, t, currency, today: calls.append((t, currency)) or
+                        MarketResult("ok", "ok", "ok", "ok"))
+    monkeypatch.setattr(cv, "ingest_company", lambda *a: pytest.fail("a stored ESEF company must not go to the SEC"))
+    out = cv.fetch_company(session, "exb.as", TODAY)
+    assert calls == [(EUR_TICKER, "EUR")]
+    assert out["filings"]["company_id"] == LEI and out["filings"]["facts_inserted"] == 0
+    assert out["filings"]["facts_skipped"] > 0 and "ingestion.esef EXB.AS" in out["filings"]["source"]

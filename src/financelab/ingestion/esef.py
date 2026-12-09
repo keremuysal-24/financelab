@@ -13,7 +13,10 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+
+from financelab.db.models import Company, FinancialFact
 
 from financelab.ingestion.edgar import store_company
 from financelab.providers.xbrl_filings import BASE_URL, ENTITY_FILINGS_URL, ENTITY_URL, entity_search_url, fetch_json
@@ -73,14 +76,19 @@ def fact_rows(filing_json: dict, lei: str, filing: dict) -> list[dict]:
     return rows
 
 
-def company_rows(lei: str, fetch: Callable[[str], dict] = fetch_json) -> list[dict]:
-    """Fact rows from every ESEF filing of one company. Refilings are kept: the newest filed fact wins in core."""
+def company_rows(lei: str, fetch: Callable[[str], dict] = fetch_json, skip: frozenset[str] = frozenset()) -> list[dict]:
+    """Fact rows from every ESEF filing of one company, except those in `skip` (by fxo_id).
+
+    Refilings are kept: the newest filed fact wins in core.
+    """
     filings = fetch(ENTITY_FILINGS_URL.format(lei=lei)).get("data", [])
     if not filings:
         raise ValueError(f"no ESEF filings for LEI {lei} on filings.xbrl.org")
     rows = []
     for f in filings:
         a = f["attributes"]
+        if a["fxo_id"] in skip:  # already stored, and a published filing never changes: don't download it again
+            continue
         rows += fact_rows(fetch(BASE_URL + a["json_url"]), lei, a)
     return rows
 
@@ -116,14 +124,21 @@ def ingest_company(session: Session, ticker: str, lei: str, fetch: Callable[[str
     entity = fetch(ENTITY_URL.format(lei=lei)).get("data")
     if not entity:
         raise ValueError(f"LEI {lei} not found on filings.xbrl.org")
-    rows = company_rows(lei, fetch)
+    stored = dict(session.execute(select(FinancialFact.accession, func.count()).where(FinancialFact.company_id == lei)
+                                  .group_by(FinancialFact.accession)).all())
+    rows = company_rows(lei, fetch, skip=frozenset(stored))
+    known = session.get(Company, lei)
+    if not rows:  # nothing new since the last load
+        return IngestResult(ticker, lei, known.name, known.currency, 0, sum(stored.values()))
     currency = reporting_currency(rows)
+    if known is not None and known.currency != currency:
+        raise ValueError(f"new filings are in {currency}, the stored ones in {known.currency}; not mixing currencies")
     last_end = max(r["period_end"] for r in rows)
     company = dict(company_id=lei, id_scheme="LEI", currency=currency, ticker=ticker,
                    name=entity["attributes"]["name"], sic=None, fiscal_year_end=last_end.strftime("%m%d"),
                    source=ENTITY_URL.format(lei=lei))
     inserted = store_company(session, company, rows)
-    return IngestResult(ticker, lei, company["name"], currency, inserted, len(rows) - inserted)
+    return IngestResult(ticker, lei, company["name"], currency, inserted, len(rows) - inserted + sum(stored.values()))
 
 
 def main(argv: list[str]) -> int:

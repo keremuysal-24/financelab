@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, fields, replace
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from financelab.core.beta import BetaResult, blume, regression_beta
@@ -26,7 +26,7 @@ from financelab.db.models import Company, FinancialFact, Price, Rate
 from financelab.ingestion.ecb import EUR_RATE_SERIES
 from financelab.ingestion.edgar import ingest_company, normalize_ticker
 from financelab.ingestion.market import (
-    ADJUSTED_SOURCE, ERP_SERIES, MARKET_INDEX, RATE_SERIES, REAL_SOURCE, ingest_market,
+    ADJUSTED_SOURCE, ERP_SERIES, MARKET_INDEXES, RATE_SERIES, REAL_SOURCE, ingest_market,
 )
 from financelab.services.parsing import number
 
@@ -177,13 +177,17 @@ def _risk_free(session: Session, today: date, override: Decimal | None, currency
     return Tagged(row.value, Provenance.SOURCED, source=f"10-year Treasury par yield on {row.rate_date}: {row.source}")
 
 
-def _erp(session: Session, today: date, override: Decimal | None) -> Tagged[Decimal]:
+def _erp(session: Session, today: date, override: Decimal | None, currency: str = "USD") -> Tagged[Decimal]:
     if override is not None:
         return _yours(override)
     row = session.execute(select(Rate).where(Rate.series == ERP_SERIES, Rate.rate_date <= today)
                           .order_by(Rate.rate_date.desc())).scalar()
     if row is None:
         return _ask("no stored Damodaran ERP; enter the equity risk premium")
+    if currency != "USD":  # applying a US-market figure elsewhere is a judgement, so it's labelled one
+        return Tagged(row.value, Provenance.ASSUMPTION,
+                      source=f"A. Damodaran's US implied ERP on {row.rate_date}, used as the mature-market premium "
+                             f"for a {currency} company (his method; add a country risk premium below Aaa): {row.source}")
     return Tagged(row.value, Provenance.SOURCED,
                   source=f"A. Damodaran, NYU Stern, implied ERP on {row.rate_date}: {row.source}")
 
@@ -222,12 +226,13 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
                          else getattr(base, f.name) for f in fields(Drivers)})
     warning = growth_warning(drivers.start_growth.value) if drivers.start_growth.value is not None else None
 
-    erp = _erp(session, today, ov.erp)
+    erp = _erp(session, today, ov.erp, cur)
     growth = _yours(ov.terminal_growth) if ov.terminal_growth is not None else Tagged(
         HOUSE_TERMINAL_GROWTH, Provenance.ASSUMPTION, source="FinanceLab house assumption")
     price = _price(session, ticker, today, ov.price, cur)
     since = years_before(today, BETA_YEARS)
-    beta = regression_beta(_adjusted(session, ticker, since), _adjusted(session, MARKET_INDEX, since))
+    index = MARKET_INDEXES.get(cur, "")  # the company's home market: S&P 500 for USD, AEX for EUR
+    beta = regression_beta(_adjusted(session, ticker, since), _adjusted(session, index, since))
     beta_used = _beta_used(beta, ov)
     rf = _risk_free(session, today, ov.risk_free, cur)  # a rate in the cash flows' own currency
     crp = _yours(ov.country_risk_premium) if ov.country_risk_premium is not None else Tagged(
@@ -328,10 +333,27 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
 
 
 def fetch_company(session: Session, ticker: str, today: date) -> dict:
-    """Fetch SEC facts (raises ValueError/RuntimeError on refusal), then market data (never raises)."""
-    facts = ingest_company(session, ticker)
-    market = ingest_market(session, ticker, today=today)
-    return {"edgar": asdict(facts), "market": asdict(market)}
+    """Refresh filings (raises ValueError/RuntimeError on refusal), then market data (never raises).
+
+    A stored ESEF company keeps its stored filings and gets fresh market data only: filings.xbrl.org can take
+    over 30 s a request, longer than the page waits. Its filings are loaded and refreshed from the command line:
+    python -m financelab.ingestion.esef TICKER LEI (which downloads only filings not yet stored).
+    """
+    stored = find_company(session, ticker)
+    if stored is not None and stored.id_scheme == "LEI":
+        count = session.scalar(select(func.count()).where(FinancialFact.company_id == stored.company_id))
+        filings = dict(source="stored ESEF annual reports (refresh: python -m financelab.ingestion.esef "
+                              f"{stored.ticker} {stored.company_id})", company_id=stored.company_id,
+                       name=stored.name, facts_inserted=0, facts_skipped=count)
+        return {"filings": filings, "market": asdict(
+            ingest_market(session, stored.ticker, currency=stored.currency, today=today))}
+    else:
+        r = ingest_company(session, ticker)
+        filings = dict(source="SEC 10-K filings", company_id=r.cik, name=r.name,
+                       facts_inserted=r.facts_inserted, facts_skipped=r.facts_skipped)
+    company = find_company(session, r.ticker)
+    market = ingest_market(session, company.ticker, currency=company.currency, today=today)
+    return {"filings": filings, "market": asdict(market)}
 
 
 # Field labels for error messages; the percent ones are typed like the DCF form ("5" = 5%).

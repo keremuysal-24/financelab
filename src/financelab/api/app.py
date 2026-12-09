@@ -251,12 +251,12 @@ def _show(value, key: str | None) -> str | None:
 def company_fetch(ticker: str, session: Session = Depends(get_session, scope="function")) -> dict:
     try:
         return fetch_company(session, ticker, date.today())
-    except ValueError as e:  # refused: unknown ticker, bank, IFRS filer, non-USD
+    except ValueError as e:  # refused: unknown ticker, bank, unstored IFRS filer, mixed currencies
         raise HTTPException(status_code=422, detail=str(e))
     except RuntimeError as e:  # setup problem, e.g. SEC_USER_AGENT missing
         raise HTTPException(status_code=500, detail=str(e))
     except OSError as e:  # network
-        raise HTTPException(status_code=502, detail=f"could not reach the SEC: {getattr(e, 'reason', e)}")
+        raise HTTPException(status_code=502, detail=f"could not reach the filings source: {getattr(e, 'reason', e)}")
 
 
 class OverridesIn(BaseModel):

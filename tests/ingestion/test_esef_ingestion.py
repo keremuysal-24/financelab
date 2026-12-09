@@ -117,8 +117,12 @@ def test_ingest_refuses_a_malformed_lei():
 def test_ingest_stores_company_and_facts_once(session):
     first = ingest_company(session, " exa.as ", LEI, fake_fetch)
     assert (first.ticker, first.name, first.currency, first.facts_inserted) == ("EXA.AS", "Example N.V.", "EUR", 4)
-    again = ingest_company(session, "EXA.AS", LEI, fake_fetch)
-    assert (again.facts_inserted, again.facts_skipped) == (0, 4)
+    def no_report(url):  # the stored filing must not be downloaded again
+        assert url != BASE_URL + "/ex/report.json", "re-downloaded a stored filing"
+        return fake_fetch(url)
+
+    again = ingest_company(session, "EXA.AS", LEI, no_report)
+    assert (again.name, again.currency, again.facts_inserted, again.facts_skipped) == ("Example N.V.", "EUR", 0, 4)
 
     company = session.get(Company, LEI)
     assert (company.id_scheme, company.currency, company.fiscal_year_end) == ("LEI", "EUR", "1231")

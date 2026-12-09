@@ -84,7 +84,7 @@ export default function ValuationPage() {
         </div>
         <div>
           <p className="tool-label">Inputs:</p>
-          <p className="tool-list">Your FCFF, WACC and growth<br />or a US ticker (10-K, beta, rates)</p>
+          <p className="tool-list">Your FCFF, WACC and growth<br />or a US or Dutch ticker (annual reports, beta, rates)</p>
         </div>
         <div>
           <p className="tool-label">Output:</p>

@@ -160,3 +160,19 @@ def test_erp_in_percent_points_refused():
     wb.save(buf)
     with pytest.raises(ValueError, match="fraction"):
         parse_erp_by_month(buf.getvalue())
+
+
+@needs_db
+def test_eur_company_loads_the_aex_and_refuses_a_usd_listing(session):
+    asked = []
+
+    def weekly_eur(symbol, years=5):
+        asked.append(symbol)
+        return [(date(1999, 11, 19), 100.0), (date(1999, 11, 26), 101.0)], "EUR"
+
+    r = ingest_market(session, "EXB.AS", currency="EUR", ecb_csv=boom,
+                      **fakes(close=lambda s: ([(date(1999, 11, 26), 10.0)], "USD"), weekly=weekly_eur))
+    assert asked == ["EXB.AS", "^AEX"]  # the home index, not the S&P 500
+    assert r.adjusted == "ok"
+    assert r.price == "missing (currency is USD, not EUR)"  # a US listing of a euro reporter: never converted
+    assert r.rate.startswith("missing (") and "yahoo is down" in r.rate  # the ECB fake failed, not the Treasury
