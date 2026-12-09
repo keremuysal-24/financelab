@@ -116,3 +116,22 @@ def debt_path(start_ratio: Decimal, r: Decimal, g: Decimal, primary_balance: Dec
 def debt_stabilising_balance(debt_ratio: Decimal, r: Decimal, g: Decimal) -> Tagged[Decimal]:
     """Primary balance that keeps the debt ratio flat: pb* = (r - g) / (1 + g) * d."""
     return Tagged((r - g) / (1 + g) * debt_ratio, Provenance.CALCULATED)
+
+
+@dataclass(frozen=True)
+class ForecastErrors:
+    count: int
+    mean_error: Decimal  # bias: positive = forecasts too low on average
+    mean_absolute_error: Decimal
+    rmse: Decimal  # root mean squared error: punishes big misses more
+
+
+def forecast_errors(pairs: list[tuple[Decimal, Decimal]]) -> Tagged[ForecastErrors]:
+    """Accuracy of (forecast, outcome) pairs, error e = outcome - forecast:
+    ME = mean(e), MAE = mean(|e|), RMSE = sqrt(mean(e^2)). Needs at least one pair."""
+    if not pairs:
+        return Tagged(None, Provenance.CALCULATED, missing_reason="no forecast with a known outcome")
+    errors = [outcome - forecast for forecast, outcome in pairs]
+    n = Decimal(len(errors))
+    return Tagged(ForecastErrors(len(errors), sum(errors) / n, sum(abs(e) for e in errors) / n,
+                                 (sum(e * e for e in errors) / n).sqrt()), Provenance.CALCULATED)

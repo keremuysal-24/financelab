@@ -23,7 +23,7 @@ from financelab.services.football_field import football_field
 from financelab.services.company_valuation import fetch_company, overrides_from_text, value_company
 from financelab.services.macro import (
     dutch_inflation, dutch_period_inflation, euro_real_policy_rate, euro_yield_curve, nl_vs_euro_area,
-    taylor_vs_ecb, debt_dynamics,
+    taylor_vs_ecb, debt_dynamics, cpb_forecast_accuracy,
 )
 from financelab.services.parsing import number
 from financelab.services.risk import risk_metrics
@@ -188,8 +188,9 @@ RATE_KEYS = {"erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate"
              "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence"}
 BETA_KEYS = {"beta", "beta_used"}
 BP_KEYS = {"slope_10y_2y", "actual_minus_rule"}  # spreads in basis points: 0.0052 -> "+52 bp"
-PP_KEYS = {"gap": 1, "r_minus_g": 2, "change": 2, "snowball": 2, "stock_flow": 2}  # percentage points, to n decimals
-ONE_DP_KEYS = {"nl", "euro_area"}  # Eurostat publishes rates to 0.1 point: 0.03 -> "3.0%"
+PP_KEYS = {"gap": 1, "r_minus_g": 2, "change": 2, "snowball": 2, "stock_flow": 2, "error_first": 1, "error_latest": 1,
+           "mean_error": 2, "mean_absolute_error": 2, "rmse": 2}  # percentage points, to n decimals
+ONE_DP_KEYS = {"nl", "euro_area", "forecast", "outcome_first", "outcome_latest"}  # Eurostat publishes rates to 0.1 point: 0.03 -> "3.0%"
 MULTIPLE_KEYS = {"net_debt_to_ebitda", "ev_ebitda", "ev_ebit", "pe",
                  "low", "q1", "median", "q3", "high"}  # the last five: PeerStats fields (ValueRange low/high are Money)
 
@@ -450,6 +451,15 @@ def macro_debt_dynamics(geo: str = "NL", r: str = "", g: str = "", pb: str = "",
         return _jsonable(debt_dynamics(session, geo, r, g, pb))
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/macro/cpb-forecasts")
+def macro_cpb_forecasts(session: Session = Depends(get_session, scope="function")) -> list:
+    """CPB September forecasts vs outcomes (first published and latest), with ME, MAE and RMSE per horizon."""
+    try:
+        return _jsonable(cpb_forecast_accuracy(session))
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
 

@@ -10,7 +10,7 @@ from financelab.providers.ecb import CURVE_MATURITIES
 from financelab.ingestion.eurostat import FISCAL_UNIT, INDICATORS, fiscal_series, fiscal_source, ingest_indicator
 from financelab.services.macro import (
     dutch_inflation, dutch_period_inflation, euro_real_policy_rate, euro_yield_curve, nl_vs_euro_area, taylor_vs_ecb,
-    debt_dynamics,
+    debt_dynamics, cpb_forecast_accuracy,
 )
 from tests.conftest import needs_db
 
@@ -179,3 +179,28 @@ def test_debt_dynamics_history_and_projection(session):
 def test_debt_dynamics_rejects_unknown_country():
     with pytest.raises(ValueError, match="Country"):
         debt_dynamics(None, "XX")
+
+
+@needs_db
+def test_cpb_forecast_accuracy_both_vintages(session):
+    from sqlalchemy import delete
+    from financelab.ingestion.cpb import forecast_series, outcome_series
+    # this transaction only (rolled back): drop real CPB rows so the statistics see the illustrative ones alone
+    session.execute(delete(MacroObservation).where(MacroObservation.series.like("CPB_%")))
+    add = lambda series, year, v, prov, src: session.add(MacroObservation(
+        series=series, period=date(year, 1, 1), value=Decimal(v), unit="fraction", provenance=prov, source=src))
+    # guide 7.8, illustrative GDP current-year forecasts: 2.0% (2997), none (2998), 1.0% (2999)
+    add(forecast_series("GDP", 0), 2997, "0.02", "ESTIMATED", "round A")
+    add(forecast_series("GDP", 0), 2999, "0.01", "ESTIMATED", "round C")
+    # first published 3.0% and 2.0%; 2997 later revised to 3.4%
+    for year, first, latest in ((2997, "0.03", "0.034"), (2999, "0.02", "0.02")):
+        add(outcome_series("GDP", "first"), year, first, "SOURCED", "first")
+        add(outcome_series("GDP"), year, latest, "SOURCED", "latest")
+    session.flush()
+    (t,) = cpb_forecast_accuracy(session)
+    assert (t.variable, t.horizon, [r.year for r in t.rows]) == ("GDP volume growth", 0, [2997, 2998, 2999])
+    assert t.rows[1].forecast.missing_reason and t.rows[1].error_first.value is None  # the gap year stays missing
+    assert t.rows[0].error_first.value == Decimal("0.01") and t.rows[0].error_latest.value == Decimal("0.014")
+    # real-time: errors +1.0 and +1.0 -> ME +1.0, RMSE 1.0; latest: +1.4 and +1.0 -> ME +1.2
+    assert (t.stats_first.value.count, t.stats_first.value.mean_error, t.stats_first.value.rmse) == (2, Decimal("0.01"), Decimal("0.01"))
+    assert t.stats_latest.value.mean_error == Decimal("0.012")

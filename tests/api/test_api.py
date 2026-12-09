@@ -191,3 +191,13 @@ def test_debt_dynamics_display_and_errors(monkeypatch):
     finally:
         app.dependency_overrides.clear()
     assert r.status_code == 422 and "Country" in r.json()["detail"]
+
+
+def test_cpb_forecast_errors_display_in_points():
+    from financelab.api import app as api
+    from financelab.core.macro import forecast_errors
+    from financelab.services.macro import ForecastTrack
+    # illustrative: forecast 2.0%, outcome 3.0% -> ME "+1.00 pp"
+    stats = forecast_errors([(Decimal("0.02"), Decimal("0.03"))])
+    body = api._jsonable(ForecastTrack("GDP volume growth", 0, [], stats, stats))
+    assert body["stats_first"]["value"]["mean_error"]["display"] == "+1.00 pp" and body["stats_first"]["value"]["count"] == 1

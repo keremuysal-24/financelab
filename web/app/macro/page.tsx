@@ -19,6 +19,10 @@ type Taylor = { month: string; inflation: Tagged; inflation_target: Tagged; neut
 type DebtYear = { year: number; debt_ratio: Rate; interest_rate: Rate; growth: Rate; r_minus_g: Rate; primary_balance: Rate; change: Rate; snowball: Rate; stock_flow: Rate };
 type Debt = { geo: string; name: string; latest_year: number; debt_ratio: Tagged; interest_rate: Tagged; growth: Tagged; primary_balance: Tagged;
   stabilising_balance: Tagged; path: { year: number; debt_ratio: Rate }[]; history: DebtYear[]; sources: string };
+type Stats = { count: number; mean_error: Rate; mean_absolute_error: Rate; rmse: Rate };
+type TaggedStats = { value: Stats | null; missing_reason: string | null };
+type Track = { variable: string; horizon: number; stats_first: TaggedStats; stats_latest: TaggedStats;
+  rows: { year: number; forecast: Tagged; outcome_first: Tagged; outcome_latest: Tagged; error_first: Tagged; error_latest: Tagged }[] };
 type Month = { month: string; cpi: Tagged; published: Tagged; ours: Tagged; agrees: boolean | null };
 type Inflation = { source: string; unit: string; loaded_at: string; months: Month[] };
 
@@ -59,7 +63,7 @@ export default function MacroPage() {
         </nav>
         <h1>macro</h1>
         <p className="tool-hero-kind">Inflation and rates</p>
-        <p className="tool-hero-tag">CBS · ECB · Eurostat</p>
+        <p className="tool-hero-tag">CBS · ECB · Eurostat · CPB</p>
       </header>
 
       <main className="tool-body">
@@ -130,6 +134,7 @@ export default function MacroPage() {
         <RealPolicyRate />
         <TaylorRule />
         <DebtDynamics />
+        <CpbForecasts />
         <YieldCurve />
 
         <p className="tool-foot"><Link href="/">All tools</Link></p>
@@ -663,6 +668,120 @@ function DebtDynamics() {
             All calculated from euro amounts: r = interest paid / last year&apos;s debt, g = nominal GDP growth, pb = (budget
             balance + interest) / GDP; a positive pb lowers debt · the latest year is often provisional · {d.sources} ·
             refresh with python -m financelab.ingestion.eurostat
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+const HORIZON = ["current year", "next year"];
+const FW = 720, FH = 260, FP = { top: 16, right: 110, bottom: 30, left: 44 };
+
+// CPB's September forecasts against what happened. Errors and statistics come from the API; the chart only
+// places points with Number().
+function CpbForecasts() {
+  const [tracks, setTracks] = useState<Track[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pick, setPick] = useState(1);  // next-year GDP: the headline forecast
+
+  useEffect(() => {
+    fetch("/api/macro/cpb-forecasts")
+      .then(async (res) => {
+        const body = await res.json();
+        if (res.ok) setTracks(body);
+        else setError(typeof body.detail === "string" ? body.detail : "Could not load the CPB forecasts.");
+      })
+      .catch(() => setError("Can't reach the finlab API. Is it running on port 8010?"));
+  }, []);
+
+  const t = tracks?.[pick];
+  const rows = t?.rows ?? [];
+  const vals = rows.flatMap((r) => [r.forecast.value, r.outcome_first.value].filter((v): v is string => v !== null).map((v) => Number(v) * 100));
+  const step = Math.max(...vals) - Math.min(...vals) > 8 ? 2 : 1;
+  const lo = Math.floor(Math.min(...vals) / step) * step, hi = Math.ceil(Math.max(...vals) / step) * step;
+  const x = (i: number) => FP.left + ((i + 0.5) / Math.max(1, rows.length)) * (FW - FP.left - FP.right);
+  const y = (v: number) => FP.top + (1 - (v * 100 - lo) / (hi - lo || 1)) * (FH - FP.top - FP.bottom);
+  const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, i) => lo + i * step);
+  const label = (k: Track) => `${k.variable}, ${HORIZON[k.horizon]}`;
+
+  return (
+    <section className="tool-calc" aria-labelledby="cpb-title">
+      <p className="tool-label" id="cpb-title">CPB forecasts vs outcomes:</p>
+      <p className="tool-hint">
+        Every September CPB forecasts the current year and the next; the budget is built on it. Error = outcome −
+        forecast, so positive means CPB was too low. &quot;First published&quot; compares with the figure as CBS first
+        reported it, on the basis the forecasters had; &quot;latest&quot; uses today&apos;s revised figures.
+      </p>
+      {error && <p className="tool-error" role="alert">{error}</p>}
+      {!tracks && !error && <p className="tool-hint">Loading…</p>}
+      {tracks && t && (
+        <>
+          <table className="tool-table">
+            <thead>
+              <tr><th scope="col">Forecast</th><th scope="col">n</th><th scope="col">Bias (ME)</th><th scope="col">MAE</th><th scope="col">RMSE</th><th scope="col">RMSE vs latest</th></tr>
+            </thead>
+            <tbody>
+              {tracks.map((k, i) => {
+                const s = k.stats_first.value, l = k.stats_latest.value;
+                return (
+                  <tr key={label(k)} style={i === pick ? { fontWeight: 700 } : undefined}>
+                    <th scope="row"><button type="button" onClick={() => setPick(i)} style={{ font: "inherit", color: "inherit", background: "none", border: 0, padding: 0, cursor: "pointer", textDecoration: "underline", textAlign: "left" }}>{label(k)}</button></th>
+                    {s ? <><td>{s.count}</td><td>{s.mean_error.display}</td><td>{s.mean_absolute_error.display}</td><td>{s.rmse.display}</td></>
+                       : <td colSpan={4}>{k.stats_first.missing_reason}</td>}
+                    <td>{l?.rmse.display ?? "–"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p className="tool-meta">Against first-published outcomes unless marked · click a row for its years · calculated</p>
+
+          <p className="tool-label" style={{ marginTop: "1.5rem" }}>{label(t)}: forecast vs first-published outcome</p>
+          <svg viewBox={`0 0 ${FW} ${FH}`} width="100%" style={{ display: "block", overflow: "visible", maxWidth: FW }} role="img"
+               aria-label={`${label(t)}: CPB September forecast and first-published outcome by year`}>
+            {ticks.map((v) => (
+              <g key={v}>
+                <line x1={FP.left} x2={FW - FP.right} y1={y(v / 100)} y2={y(v / 100)} stroke="currentColor" strokeOpacity={v === 0 ? 0.45 : 0.12} />
+                <text x={FP.left - 8} y={y(v / 100) + 4} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity={0.65}>{v}%</text>
+              </g>
+            ))}
+            {rows.map((r, i) => {
+              const f = r.forecast.value === null ? null : Number(r.forecast.value), o = r.outcome_first.value === null ? null : Number(r.outcome_first.value);
+              return (
+                <g key={r.year}>
+                  <text x={x(i)} y={FH - 8} textAnchor="middle" fontSize="11" fill="currentColor" fillOpacity={0.65}>{r.year}</text>
+                  {f !== null && o !== null && <line x1={x(i)} x2={x(i)} y1={y(f)} y2={y(o)} stroke="currentColor" strokeOpacity={0.35} strokeWidth={2} />}
+                  {f !== null && <circle cx={x(i)} cy={y(f)} r={5} fill="none" stroke="currentColor" strokeWidth={1.5}><title>{`${r.year} forecast ${r.forecast.display} (${r.forecast.source})`}</title></circle>}
+                  {o !== null && <circle cx={x(i)} cy={y(o)} r={5} fill="currentColor"><title>{`${r.year} outcome ${r.outcome_first.display}, error ${r.error_first.display ?? "n/a"}`}</title></circle>}
+                </g>
+              );
+            })}
+            <circle cx={FW - FP.right + 18} cy={FP.top + 6} r={5} fill="none" stroke="currentColor" strokeWidth={1.5} />
+            <text x={FW - FP.right + 28} y={FP.top + 10} fontSize="12" fill="currentColor">CPB forecast</text>
+            <circle cx={FW - FP.right + 18} cy={FP.top + 26} r={5} fill="currentColor" />
+            <text x={FW - FP.right + 28} y={FP.top + 30} fontSize="12" fill="currentColor">Outcome</text>
+          </svg>
+
+          <table className="tool-table" style={{ marginTop: "1rem" }}>
+            <thead>
+              <tr><th scope="col">Year</th><th scope="col">CPB forecast</th><th scope="col">First published</th><th scope="col">Error</th><th scope="col">Latest</th><th scope="col">Error</th></tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.year}>
+                  <th scope="row">{r.year}</th>
+                  <td title={r.forecast.source ?? r.forecast.missing_reason ?? ""}>{r.forecast.display ?? "–"}</td>
+                  <td>{r.outcome_first.display ?? "–"}</td><td>{r.error_first.display ?? "–"}</td>
+                  <td>{r.outcome_latest.display ?? "–"}</td><td>{r.error_latest.display ?? "–"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="tool-meta">
+            &quot;–&quot; = missing: MEV 2024 (Sep 2023) was published as PDF only; recent years are not realised yet · hover a
+            forecast for its round · Source: CPB, Macro Economische Verkenning 2018–2027, Bijlage 1 (CC BY 3.0 NL); outcomes
+            are CBS figures as published by CPB · refresh with python -m financelab.ingestion.cpb
           </p>
         </>
       )}

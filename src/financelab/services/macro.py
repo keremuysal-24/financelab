@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from financelab.services.parsing import number
 
 from financelab.core.macro import (
-    PeriodInflation, debt_path, debt_stabilising_balance, debt_year, gap, period_inflation, taylor_rule, term_spread,
+    ForecastErrors, PeriodInflation, debt_path, debt_stabilising_balance, debt_year, forecast_errors, gap, period_inflation, taylor_rule, term_spread,
     year_on_year,
 )
 from financelab.core.returns import real_return, years_before
@@ -18,6 +18,7 @@ from financelab.core.valuation import annual_from_continuous
 from financelab.core.values import Provenance, Tagged
 from financelab.db.models import MacroObservation, Rate
 from financelab.ingestion.cbs import CPI_SERIES, CPI_UNIT, INFLATION_SERIES, SOURCE
+from financelab.ingestion.cpb import LABELS as CPB_LABELS, VARIABLES as CPB_VARIABLES, forecast_series, outcome_series
 from financelab.ingestion.ecb import DFR_SERIES, DFR_SOURCE, SPF_SERIES, SPF_SOURCE, curve_series, curve_source
 from financelab.ingestion.eurostat import (
     FISCAL, FISCAL_GEOS, FISCAL_UNIT, GEOS, INDICATORS, Indicator, fiscal_series, fiscal_source, series, source,
@@ -388,3 +389,62 @@ def debt_dynamics(session: Session, geo: str, r_text: str = "", g_text: str = ""
         replace(debt_stabilising_balance(last.debt_ratio, r.value, g.value), source="(r - g) / (1 + g) x d"),
         [DebtPathYear(last.year + i + 1, d) for i, d in enumerate(path)], history,
         "; ".join(fiscal_source(ds) for ds, _, _ in FISCAL))
+
+
+@dataclass(frozen=True)
+class ForecastRow:
+    year: int
+    forecast: Tagged[Decimal]  # ESTIMATED, source = the CPB round
+    outcome_first: Tagged[Decimal]  # SOURCED: as first published (real-time)
+    outcome_latest: Tagged[Decimal]  # SOURCED: today's figure
+    error_first: Tagged[Decimal]  # CALCULATED: outcome - forecast
+    error_latest: Tagged[Decimal]
+
+
+@dataclass(frozen=True)
+class ForecastTrack:
+    variable: str
+    horizon: int  # 0 = current year, 1 = next year
+    rows: list[ForecastRow]  # oldest first
+    stats_first: Tagged[ForecastErrors]
+    stats_latest: Tagged[ForecastErrors]
+
+
+def _tagged_series(session: Session, series: str) -> dict[int, Tagged[Decimal]]:
+    rows = session.execute(select(MacroObservation.period, MacroObservation.value, MacroObservation.provenance,
+                                  MacroObservation.source).where(MacroObservation.series == series)).all()
+    return {p.year: Tagged(v, Provenance(prov), src) for p, v, prov, src in rows}
+
+
+def _error(forecast: Tagged[Decimal], outcome: Tagged[Decimal]) -> Tagged[Decimal]:
+    if forecast.value is None or outcome.value is None:
+        return Tagged(None, Provenance.CALCULATED, missing_reason="needs both a forecast and an outcome")
+    return replace(gap(outcome.value, forecast.value), source="outcome - forecast")
+
+
+def cpb_forecast_accuracy(session: Session) -> list[ForecastTrack]:
+    """CPB September forecasts vs outcomes, per variable and horizon, against first-published and latest figures.
+
+    Raises LookupError if nothing is loaded.
+    """
+    tracks = []
+    for var in CPB_VARIABLES:
+        first, latest = _tagged_series(session, outcome_series(var, "first")), _tagged_series(session, outcome_series(var))
+        for h in (0, 1):
+            forecasts = _tagged_series(session, forecast_series(var, h))
+            if not forecasts:
+                continue
+            rows = []
+            for y in range(min(forecasts), max(forecasts) + 1):
+                f = forecasts.get(y, Tagged(None, Provenance.ESTIMATED,
+                                            missing_reason="no CPB September round with an Excel table for this year"))
+                not_yet = Tagged(None, Provenance.SOURCED, "CBS via CPB", missing_reason="not realised yet")
+                o1, o2 = first.get(y, not_yet), latest.get(y, not_yet)
+                rows.append(ForecastRow(y, f, o1, o2, _error(f, o1), _error(f, o2)))
+            pairs = lambda pick: [(r.forecast.value, pick(r).value) for r in rows
+                                  if r.forecast.value is not None and pick(r).value is not None]
+            tracks.append(ForecastTrack(CPB_LABELS[var], h, rows, forecast_errors(pairs(lambda r: r.outcome_first)),
+                                        forecast_errors(pairs(lambda r: r.outcome_latest))))
+    if not tracks:
+        raise LookupError("no CPB forecasts loaded yet: run python -m financelab.ingestion.cpb")
+    return tracks

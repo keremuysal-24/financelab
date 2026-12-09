@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal
 
 from financelab.core.macro import (
-    debt_path, debt_stabilising_balance, debt_year, gap, period_inflation, taylor_rule, year_on_year, term_spread,
+    debt_path, debt_stabilising_balance, debt_year, forecast_errors, gap, period_inflation, taylor_rule, year_on_year, term_spread,
 )
 from financelab.core.values import Provenance
 
@@ -98,3 +98,24 @@ def test_debt_path_and_stabilising_balance():
     pb = debt_stabilising_balance(Decimal("0.6"), Decimal("0.03"), Decimal("0.04")).value
     assert pb.quantize(Q) == Decimal("-0.005769")
     assert debt_path(Decimal("0.6"), Decimal("0.03"), Decimal("0.04"), pb, 3)[-1].quantize(Q) == Decimal("0.6")
+
+
+def test_forecast_errors_hand_checkable():
+    # guide 7.8, illustrative: forecast 2.0%, outcome 3.0% -> error +1.0 point
+    assert forecast_errors([(Decimal("0.02"), Decimal("0.03"))]).value.mean_error == Decimal("0.01")
+    # errors +2, +2, -2, +2 points: ME = 4/4 = +1 (too low on average), MAE = 8/4 = 2, RMSE = sqrt(16/4) = 2
+    pairs = [(Decimal("0.01"), Decimal("0.03")), (Decimal("0.02"), Decimal("0.04")),
+             (Decimal("0.03"), Decimal("0.01")), (Decimal("0.00"), Decimal("0.02"))]
+    e = forecast_errors(pairs).value
+    assert (e.count, e.mean_error, e.mean_absolute_error, e.rmse) == (4, Decimal("0.01"), Decimal("0.02"), Decimal("0.02"))
+
+
+def test_forecast_errors_needs_data():
+    assert forecast_errors([]).missing_reason == "no forecast with a known outcome"
+
+
+def test_rmse_flags_one_big_miss():
+    # guide 7.8: errors +4, 0, 0, 0 points -> same ME (+1) as above, MAE only 1, but RMSE = sqrt(16/4) = 2
+    pairs = [(Decimal("0.00"), Decimal("0.04"))] + [(Decimal("0.02"), Decimal("0.02"))] * 3
+    e = forecast_errors(pairs).value
+    assert (e.mean_error, e.mean_absolute_error, e.rmse) == (Decimal("0.01"), Decimal("0.01"), Decimal("0.02"))
