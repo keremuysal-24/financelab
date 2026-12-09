@@ -77,6 +77,7 @@ class CompanyValuation:
     drivers: Drivers
     growth_warning: str | None
     date_warning: str | None  # set when the latest fiscal year ended over a year ago
+    elapsed_years: Decimal  # valuation date minus the latest fiscal year-end, / 365: the DCF's timing offset
     erp: Tagged[Decimal]
     terminal_growth: Tagged[Decimal]
     beta: Tagged[BetaResult]
@@ -324,6 +325,7 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
 
     return CompanyValuation(
         ticker=ticker, name=company.name, currency=cur, as_of=today, history=hist, drivers=drivers, growth_warning=warning, date_warning=date_warning,
+        elapsed_years=elapsed,
         erp=erp, terminal_growth=growth, beta=beta, beta_used=beta_used, risk_free=rf, country_risk_premium=crp, price=price,
         cost_of_equity=coe, cost_of_debt=rd, wacc=w, gross_debt=debt, net_debt=nd, minority_interest=minority,
         associates=associates, operating_lease=operating_lease, diluted_shares=shares, forecast=fc, dcf=result,

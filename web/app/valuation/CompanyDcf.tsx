@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type MouseEvent } from "react";
 
 // Every number arrives from the API as a string (never a float); this page only displays them.
 export type Tag = { value: unknown; display: string | null; provenance: string; source: string | null; missing_reason: string | null };
@@ -124,11 +124,36 @@ export default function CompanyDcf() {
     });
   }
 
+  function formBody(el: HTMLFormElement) {
+    const form = new FormData(el);
+    return { ...Object.fromEntries(form), adjusted_beta: form.has("adjusted_beta"), mid_year: form.has("mid_year") };
+  }
+
   function onValue(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const form = new FormData(e.currentTarget);
-    const body = { ...Object.fromEntries(form), adjusted_beta: form.has("adjusted_beta"), mid_year: form.has("mid_year") };
+    const body = formBody(e.currentTarget);
     run("Calculating…", async () => setV(await post(`/api/companies/${v!.ticker}/valuation`, body)));
+  }
+
+  // The API rebuilds the valuation from the form as it stands, so the file matches what "Value it" would show.
+  function onDownload(e: MouseEvent<HTMLButtonElement>) {
+    const body = formBody(e.currentTarget.form!);
+    run("Building Excel…", async () => {
+      const res = await fetch(`/api/companies/${v!.ticker}/valuation.xlsx`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(typeof data.detail === "string" ? data.detail : `The API answered ${res.status}.`);
+      }
+      const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "dcf.xlsx";
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
   }
 
   const dcf = v?.dcf.value;
@@ -214,6 +239,11 @@ export default function CompanyDcf() {
             <label className="field field-check"><input type="checkbox" name="mid_year" /> Mid-year discounting</label>
             <div className="form-actions">
               <button className="button" disabled={busy !== null}>{busy === "Calculating…" ? busy : "Value it"}</button>
+              {dcf && (
+                <button type="button" className="button" style={{ marginLeft: 8 }} disabled={busy !== null} onClick={onDownload}>
+                  {busy === "Building Excel…" ? busy : "Download Excel"}
+                </button>
+              )}
             </div>
           </form>
 

@@ -74,7 +74,7 @@ def dcf_workbook(
     last = ws.max_row
     _name(wb, "Years", f"Inputs!$A${first}:$A${last}")
     _name(wb, "FCFF", f"Inputs!$B${first}:$B${last}")
-    for col, width in zip("ABCDE", (28, 16, 10, 14, 60)):
+    for col, width in zip("ABCDE", (28, 22, 10, 14, 60)):
         ws.column_dimensions[col].width = width
 
     d = wb.create_sheet("DCF")
@@ -116,7 +116,7 @@ def dcf_workbook(
     for r in (s + 3, s + 7, s + 9):
         d.cell(r, 1).font = d.cell(r, 2).font = BOLD
     d.cell(s + 11, 2).font = INPUT  # pasted from the app, so it doesn't move with the inputs
-    for col, width in zip("ABCDE", (34, 16, 18, 16, 16)):
+    for col, width in zip("ABCDE", (34, 22, 18, 16, 22)):
         d.column_dimensions[col].width = width
 
     g = wb.create_sheet("Sensitivity")

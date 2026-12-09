@@ -203,3 +203,54 @@ def test_cpb_forecast_errors_display_in_points():
     body = api._jsonable(ForecastTrack("GDP volume growth", 0, [], stats, stats, stats, u))
     assert body["stats_first"]["value"]["mean_error"]["display"] == "+1.00 pp" and body["stats_first"]["value"]["count"] == 1
     assert body["theil_u"]["display"] == "0.50"
+
+
+def _fake_valuation(dcf_result):
+    from types import SimpleNamespace
+
+    from financelab.core.values import Money, Provenance, Tagged
+    eur = lambda x: Money(Decimal(x), "EUR")  # noqa: E731
+    sourced = lambda v: Tagged(v, Provenance.SOURCED, source="annual report 2025 (illustrative)")  # noqa: E731
+    return SimpleNamespace(
+        ticker="EXA.AS", name="Example NV", currency="EUR", as_of=date(2026, 12, 9), elapsed_years=Decimal(0),
+        forecast=Tagged([eur("100"), eur("100")], Provenance.ESTIMATED, source="driver forecast"),
+        wacc=Tagged(Decimal("0.10"), Provenance.ASSUMPTION, source="your input"),
+        terminal_growth=Tagged(Decimal("0"), Provenance.ASSUMPTION, source="your input"),
+        net_debt=sourced(eur("200")), minority_interest=sourced(eur("0")), associates=sourced(eur("0")),
+        diluted_shares=sourced(Decimal("10")), dcf=dcf_result,
+    )
+
+
+def _post_xlsx(monkeypatch, valuation):
+    from financelab.api import app as api
+    monkeypatch.setattr(api, "value_company", lambda session, ticker, ov, today: valuation)
+    app.dependency_overrides[api.get_session] = lambda: None
+    try:
+        return client.post("/api/companies/EXA.AS/valuation.xlsx", json={"mid_year": False})
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_valuation_xlsx_downloads_the_workbook(monkeypatch):
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from financelab.core.valuation import dcf
+    from financelab.core.values import Money
+    eur = lambda x: Money(Decimal(x), "EUR")  # noqa: E731
+    result = dcf([eur("100"), eur("100")], Decimal("0.10"), Decimal("0"), eur("200"), eur("0"), Decimal("10"))
+    r = _post_xlsx(monkeypatch, _fake_valuation(result))
+    assert r.status_code == 200
+    assert r.headers["content-disposition"] == 'attachment; filename="EXA-AS-dcf-2026-12-09.xlsx"'
+    wb = load_workbook(BytesIO(r.content))
+    assert wb.sheetnames == ["Inputs", "DCF", "Sensitivity"]
+    rows = {row[0].value: row for row in wb["DCF"].iter_rows() if row[0].value}
+    assert rows["FinanceLab value per share"][1].value == 80  # the hand example: (1,000 - 200) / 10
+
+
+def test_valuation_xlsx_without_a_dcf_is_409_with_the_reason(monkeypatch):
+    from financelab.core.values import Provenance, Tagged
+    missing = Tagged(None, Provenance.CALCULATED, missing_reason="needs input: price")
+    r = _post_xlsx(monkeypatch, _fake_valuation(missing))
+    assert r.status_code == 409 and r.json()["detail"] == "no DCF value to export: needs input: price"

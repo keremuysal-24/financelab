@@ -9,14 +9,16 @@ from collections.abc import Iterator
 from datetime import date
 from decimal import Decimal
 from functools import cache
+from io import BytesIO
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Response
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from financelab.core.valuation import GROWTH_STEPS, WACC_STEPS
 from financelab.core.values import Money, Tagged
 from financelab.db.session import get_sessionmaker
+from financelab.reports.dcf_workbook import dcf_workbook
 from financelab.services.company_snapshot import company_snapshot
 from financelab.services.comps import compute_comps
 from financelab.services.football_field import football_field
@@ -307,6 +309,29 @@ def company_valuation(ticker: str, body: OverridesIn, session: Session = Depends
         "growth": [f"{v.terminal_growth.value + d:.2%}" for d in GROWTH_STEPS],
     }
     return out
+
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+@app.post("/api/companies/{ticker}/valuation.xlsx")
+def company_valuation_xlsx(ticker: str, body: OverridesIn,
+                           session: Session = Depends(get_session, scope="function")) -> Response:
+    """The same valuation as /valuation, as an Excel model with live formulas."""
+    overrides = _overrides(body)
+    try:
+        v = value_company(session, ticker, overrides, body.today or date.today())
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    if v.dcf.value is None:
+        raise HTTPException(status_code=409, detail=f"no DCF value to export: {v.dcf.missing_reason}")
+    wb = dcf_workbook(v.name, v.currency, v.as_of, v.forecast, v.wacc, v.terminal_growth, v.net_debt,
+                      v.minority_interest, v.associates, v.diluted_shares, overrides.mid_year, v.elapsed_years,
+                      v.dcf.value)
+    buf = BytesIO()
+    wb.save(buf)
+    name = f"{v.ticker.replace('.', '-')}-dcf-{v.as_of}.xlsx"
+    return Response(buf.getvalue(), media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.post("/api/companies/{ticker}/snapshot")
