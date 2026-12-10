@@ -15,8 +15,8 @@ export default function Home() {
             <h1 className="wordmark">
               {/* one line over "Fin": a shark fin that doubles as a roof */}
               <span className="wordmark-surf">
-                <svg className="wordmark-fin" viewBox="0 0 130 54" aria-hidden="true">
-                  <path d="M0 45 C46 45 62 10 112 8 C96 19 95 34 104 45 H130" />
+                <svg className="wordmark-fin" viewBox="0 0 130 50" aria-hidden="true">
+                  <path d="M0 50V41C44 40 62 3 111 0Q117 0 113 4C101 15 98 29 106 41H130V50Z" />
                 </svg>
                 Fin
               </span>

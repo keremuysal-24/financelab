@@ -78,7 +78,7 @@ a { color: var(--link); text-decoration: none; }
   font-size: clamp(48px, 5vw, 72px); line-height: 0.95; letter-spacing: -0.035em; color: #000000; margin: 0;
 }
 .wordmark-surf { position: relative; display: inline-block; }
-.wordmark-fin { position: absolute; bottom: 0.93em; left: 0.07em; width: calc(100% - 0.08em); height: auto; fill: none; stroke: currentColor; stroke-width: 14; }
+.wordmark-fin { position: absolute; bottom: 0.98em; left: 0.07em; width: calc(100% - 0.08em); height: auto; fill: currentColor; }
 
 /* --- home: box row; layout and motion after eugenewan.art --- */
 .ticker { position: relative; width: 100%; overflow: hidden; padding: 60px 20px 0; }
