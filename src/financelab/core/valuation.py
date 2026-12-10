@@ -104,7 +104,8 @@ def dcf(
 ) -> Tagged[DCFResult]:
     """FCFF DCF: EV = Σ FCFF_t / (1 + WACC)^t + TV_N / (1 + WACC)^N; equity = EV - net debt - minorities + associates.
 
-    mid_year discounts year t at t - 0.5 (cash arrives through the year); TV stays at N.
+    mid_year discounts year t at t - 0.5 (cash arrives through the year), and the Gordon TV at N - 0.5:
+    its first cash flow then arrives at N + 0.5, and the formula values it one period earlier.
     If FCFF is after IFRS 16 (lease payments excluded), include lease liabilities in net_debt.
     elapsed_years: time already passed since the start of year 1 (valuing today, not at the last year-end);
     every cash flow and the TV are discounted that much less. Past 1, year 1's exponent is negative.
@@ -128,7 +129,7 @@ def dcf(
 
     offset = (Decimal("0.5") if mid_year else Decimal(0)) + elapsed_years
     pv_fcffs = [pv(f, Decimal(t) - offset) for t, f in enumerate(forecast_fcff, start=1)]
-    pv_tv = pv(tv.value, Decimal(len(forecast_fcff)) - elapsed_years)
+    pv_tv = pv(tv.value, Decimal(len(forecast_fcff)) - offset)
     ev = sum(pv_fcffs[1:], pv_fcffs[0]) + pv_tv  # Money + Money checks currencies
     if ev.amount <= 0:
         return _missing("enterprise value is not positive; check the forecast")

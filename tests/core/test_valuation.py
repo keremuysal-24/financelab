@@ -158,8 +158,14 @@ def test_dcf_mid_year_discounts_half_a_year_less():
     # 1.1025 = 1.05², so year 1 at t = 0.5: 105 / 1.1025^0.5 = 105 / 1.05 = 100
     r = run_dcf(forecast_fcff=[eur("105")], discount_rate=D("0.1025"), mid_year=True).value
     assert r.pv_fcffs == [eur("100")]
-    # the terminal value is still discounted a full year: TV / 1.1025
-    assert r.pv_terminal_value == Money(r.terminal_value.amount / D("1.1025"), "EUR")
+    # Gordon TV values cash from N + 0.5 on, so it sits at N - 0.5 = 0.5: TV / 1.05
+    assert r.pv_terminal_value == Money(r.terminal_value.amount / D("1.05"), "EUR")
+
+
+def test_dcf_mid_year_matches_a_mid_year_perpetuity():
+    # 100 a year forever, paid mid-year, at 10%: 100 / 0.10 x 1.1^0.5 = 1048.81 (the guide's worked check)
+    r = run_dcf(forecast_fcff=[eur("100")], mid_year=True).value
+    assert round(r.enterprise_value.amount, 2) == D("1048.81")
 
 
 def test_dcf_equity_can_be_negative():

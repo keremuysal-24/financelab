@@ -53,7 +53,7 @@ def dcf_workbook(
         cell = ws.cell(ws.max_row, 2)
         cell.font, cell.number_format = INPUT, fmt
         _name(wb, name, f"Inputs!$B${ws.max_row}")
-    # The model's timing choices, not market inputs: dcf() discounts year t at t - MidYear - Elapsed.
+    # The model's timing choices, not market inputs: dcf() discounts year t at t - MidYear - Elapsed, the TV at N - MidYear - Elapsed.
     ws.append(["Mid-year adjustment", Decimal("0.5") if mid_year else 0, "years", "ASSUMPTION",
                "0.5 = cash arrives through the year; 0 = at year-end"])
     _name(wb, "MidYear", f"Inputs!$B${ws.max_row}")
@@ -96,7 +96,7 @@ def dcf_workbook(
     summary = [
         ("Sum of PV of FCFF", f"=SUM(E{top}:E{bottom})", NUM),
         ("Terminal value (end of last year)", f"=INDEX(FCFF,ROWS(FCFF))*(1+Growth)/(WACC-Growth)", NUM),
-        ("PV of terminal value", f"=B{s + 1}/(1+WACC)^(ROWS(FCFF)-Elapsed)", NUM),
+        ("PV of terminal value", f"=B{s + 1}/(1+WACC)^(ROWS(FCFF)-MidYear-Elapsed)", NUM),
         ("Enterprise value", f"=B{s}+B{s + 2}", NUM),
         ("Less: net debt", "=-NetDebt", NUM),
         ("Less: minority interest", "=-Minority", NUM),
@@ -133,7 +133,7 @@ def dcf_workbook(
             w, gr = f"$A{r}", f"{col}$4"
             cells.append(
                 f'=IF({gr}>={w},"n/a",(SUMPRODUCT(FCFF/(1+{w})^(Years-MidYear-Elapsed))'
-                f"+INDEX(FCFF,ROWS(FCFF))*(1+{gr})/({w}-{gr})/(1+{w})^(ROWS(FCFF)-Elapsed)"
+                f"+INDEX(FCFF,ROWS(FCFF))*(1+{gr})/({w}-{gr})/(1+{w})^(ROWS(FCFF)-MidYear-Elapsed)"
                 f"-NetDebt-Minority+Associates)/Shares)"
             )
         g.append(cells)
