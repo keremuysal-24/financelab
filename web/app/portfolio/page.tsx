@@ -70,7 +70,7 @@ export default function PortfolioPage() {
           </div>
           <div>
             <p className="tool-label">Output:</p>
-            <p className="tool-list">Volatility, per year<br />Sharpe ratio<br />Max drawdown<br />VaR and expected shortfall<br />Minimum-variance weights</p>
+            <p className="tool-list">Volatility, per year<br />Sharpe ratio<br />Max drawdown<br />VaR and expected shortfall<br />Minimum-variance weights<br />Factor regression</p>
           </div>
         </section>
 
@@ -121,6 +121,7 @@ export default function PortfolioPage() {
           )}
         </section>
         <MinVariance />
+        <FactorRegression />
         <p className="tool-foot"><Link href="/">All tools</Link></p>
       </main>
     </div>
@@ -206,6 +207,101 @@ function MinVariance() {
             {result.observations} shared weekly returns, closes {result.start_date} to {result.end_date} ·
             {" "}{result.portfolio_volatility.provenance.toLowerCase()} · rounded for display · past covariances, not a forecast
           </p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+type Factors = {
+  symbol: string; currency: string; region: string; start_month: string | null; end_month: string | null;
+  observations: number | null; r_squared: string | null;
+  terms: { name: string; estimate: string; t_stat: string | null }[];
+  provenance: string; missing_reason: string | null; sources: string[]; warnings: string[];
+};
+
+function FactorRegression() {
+  const [result, setResult] = useState<Factors | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/portfolio/factors", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(Object.fromEntries(new FormData(e.currentTarget))),
+      });
+      const data = await res.json();
+      setResult(res.ok ? data : null);
+      if (!res.ok) setError(typeof data.detail === "string" ? data.detail : "Please check the inputs.");
+    } catch {
+      setError("Can't reach the finlab API. Is it running on port 8010?");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="tool-calc" aria-labelledby="factors-title">
+      <p className="tool-label" id="factors-title">Factor regression:</p>
+      <p className="tool-hint">
+        How much of a stock&rsquo;s monthly return comes from the market, from small companies beating big ones (SMB)
+        and from cheap beating expensive ones (HML)? What is left over is alpha:
+        R − R_f = α + β·MKT + s·SMB + h·HML + ε. Dollar stocks use US factors; euro stocks use European factors,
+        with returns converted to dollars. Uses the last 5 years of monthly returns (at least 3 years).
+      </p>
+      <form className="tool-form" onSubmit={onSubmit}>
+        <label className="tool-field">
+          Ticker (USD or EUR)
+          <input name="symbol" placeholder="e.g. AAPL or ASML.AS" autoComplete="off" required maxLength={16} />
+        </label>
+        <button className="tool-button" disabled={busy}>{busy ? "Fetching…" : "Calculate"}</button>
+      </form>
+
+      {error && <p className="tool-error" role="alert">{error}</p>}
+
+      {result && (
+        <div aria-live="polite">
+          {result.missing_reason ? (
+            <p className="tool-missing">Not available: {result.missing_reason}</p>
+          ) : (
+            <table className="tool-table">
+              <thead>
+                <tr><th>Term</th><th>Estimate</th><th>t-stat</th></tr>
+              </thead>
+              <tbody>
+                {result.terms.map((t) => (
+                  <tr key={t.name}>
+                    <th scope="row">{t.name}</th>
+                    <td>{t.estimate}</td>
+                    <td>{t.t_stat ?? "n/a"}</td>
+                  </tr>
+                ))}
+                <tr>
+                  <th scope="row">R²</th>
+                  <td>{result.r_squared}</td>
+                  <td />
+                </tr>
+              </tbody>
+            </table>
+          )}
+          {result.warnings.map((w) => <p key={w} className="tool-missing">{w}</p>)}
+          {result.start_month && (
+            <p className="tool-meta">
+              {result.symbol}: {result.region} factors, months {result.start_month} to {result.end_month}
+              {result.observations ? ` (${result.observations})` : ""}
+              {result.currency === "EUR" ? " · returns converted from EUR to USD" : ""} · {result.provenance.toLowerCase()}
+            </p>
+          )}
+          <p className="tool-meta">
+            A t-stat between −2 and 2 means the number could easily be luck. Alpha from five years is very noisy, and
+            betas drift over time. A foreign company listed in the US gets US factors, which fit it poorly.
+          </p>
+          <p className="tool-meta">{result.sources.map((s) => s.split(", http")[0]).join(" · ")}</p>
         </div>
       )}
     </section>

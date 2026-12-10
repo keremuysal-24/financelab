@@ -12,7 +12,7 @@ from functools import cache
 from io import BytesIO
 
 from fastapi import Depends, FastAPI, HTTPException, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from financelab.core.valuation import GROWTH_STEPS, WACC_STEPS
@@ -21,6 +21,7 @@ from financelab.db.session import get_sessionmaker
 from financelab.reports.dcf_workbook import dcf_workbook
 from financelab.services.company_snapshot import company_snapshot
 from financelab.services.comps import compute_comps
+from financelab.services.factors import factor_regression
 from financelab.services.football_field import football_field
 from financelab.services.company_valuation import fetch_company, overrides_from_text, value_company
 from financelab.services.macro import (
@@ -521,3 +522,32 @@ def portfolio_min_variance(symbols: str, years: int = 5, today: date | None = No
         raise HTTPException(status_code=422, detail=str(e))
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+class FactorsIn(BaseModel):
+    symbol: str = Field(min_length=1, max_length=16)
+
+
+FACTOR_TERMS = ("Alpha, per month", "Market beta", "Size (SMB)", "Value (HML)")
+
+
+@app.post("/api/portfolio/factors")  # POST: it downloads and stores data before calculating
+def portfolio_factors(body: FactorsIn, today: date | None = None,
+                      session: Session = Depends(get_session, scope="function")) -> dict:
+    """Fama-French 3-factor regression on monthly returns."""
+    try:
+        r = factor_regression(session, body.symbol, today or date.today())
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    v = r.regression.value
+    terms = [] if v is None else [
+        {"name": name, "estimate": f"{b:.2%}" if i == 0 else f"{b:.2f}", "t_stat": None if t is None else f"{t:.2f}"}
+        for i, (name, b, t) in enumerate(zip(FACTOR_TERMS, v.coefficients, v.t_stats))]
+    return {
+        "symbol": r.symbol, "currency": r.currency, "region": r.region,
+        "start_month": r.start_month and r.start_month.isoformat()[:7],
+        "end_month": r.end_month and r.end_month.isoformat()[:7],
+        "observations": v and v.observations, "r_squared": v and f"{v.r_squared:.2f}", "terms": terms,
+        "provenance": str(r.regression.provenance), "missing_reason": r.regression.missing_reason,
+        "sources": r.sources, "warnings": r.warnings,
+    }

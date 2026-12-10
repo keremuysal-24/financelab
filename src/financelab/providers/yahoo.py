@@ -28,3 +28,12 @@ def weekly_adjusted(symbol: str, years: int = 5) -> tuple[list[tuple[date, float
     if h.empty:
         raise LookupError(f"Yahoo returned no weekly prices for {symbol}")
     return [(ts.date(), float(c)) for ts, c in h["Close"].items()], t.fast_info.currency
+
+
+def monthly_adjusted(symbol: str, years: int = 6) -> tuple[list[tuple[date, float]], str]:
+    """Monthly bars adjusted for splits and dividends (dated the 1st, close = month end), plus their currency."""
+    t = yf.Ticker(symbol)
+    h = t.history(period=f"{years}y", interval="1mo", auto_adjust=True)
+    if h.empty:
+        raise LookupError(f"Yahoo returned no monthly prices for {symbol}")
+    return [(ts.date(), float(c)) for ts, c in h["Close"].items()], t.fast_info.currency

@@ -115,23 +115,31 @@ def portfolio_variance(weights: list[Decimal], cov: Matrix) -> Decimal:
     return sum(wi * wj * cov[i][j] for i, wi in enumerate(weights) for j, wj in enumerate(weights))
 
 
-def minimum_variance_weights(cov: Matrix) -> Tagged[list[Decimal]]:
-    """w = Sigma^-1 1 / (1' Sigma^-1 1): the fully invested mix with the lowest variance. Short sales allowed (weights can be < 0).
-
-    Solves Sigma x = 1 by Gauss-Jordan elimination with partial pivoting, then scales x to sum to 1.
-    """
-    k = len(cov)
-    a = [row[:] + [Decimal(1)] for row in cov]  # augmented [Sigma | 1]
+def solve(matrix: Matrix, rhs: Matrix) -> Matrix | None:
+    """X in matrix X = rhs, by Gauss-Jordan elimination with partial pivoting. None if the matrix is singular."""
+    k = len(matrix)
+    a = [row[:] + extra[:] for row, extra in zip(matrix, rhs)]  # augmented [matrix | rhs]
     for c in range(k):
         p = max(range(c, k), key=lambda r: abs(a[r][c]))
         if abs(a[p][c]) < _SINGULAR:
-            return _missing("covariance matrix is singular (an asset is a mix of the others), so the weights are not unique")
+            return None
         a[c], a[p] = a[p], a[c]
         a[c] = [v / a[c][c] for v in a[c]]
         for r in range(k):
             if r != c:
                 a[r] = [v - a[r][c] * pv for v, pv in zip(a[r], a[c])]
-    x = [row[k] for row in a]
+    return [row[k:] for row in a]
+
+
+def minimum_variance_weights(cov: Matrix) -> Tagged[list[Decimal]]:
+    """w = Sigma^-1 1 / (1' Sigma^-1 1): the fully invested mix with the lowest variance. Short sales allowed (weights can be < 0).
+
+    Solves Sigma x = 1 by Gauss-Jordan elimination with partial pivoting, then scales x to sum to 1.
+    """
+    solved = solve(cov, [[Decimal(1)] for _ in cov])
+    if solved is None:
+        return _missing("covariance matrix is singular (an asset is a mix of the others), so the weights are not unique")
+    x = [row[0] for row in solved]
     total = sum(x)
     if total <= 0:  # 1' Sigma^-1 1 > 0 for any valid covariance matrix; otherwise the input is not one
         return _missing("covariance matrix is not positive definite")

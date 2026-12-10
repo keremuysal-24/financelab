@@ -21,3 +21,5 @@ def series_csv(key: str, start: str) -> str:
     req = urllib.request.Request(DATA_URL.format(key=key, start=start), headers={"User-Agent": "financelab"})
     with urllib.request.urlopen(req, timeout=30) as resp:
         return resp.read().decode("utf-8-sig")
+# Euro reference rate: US dollars per 1 euro, one row per business day
+EURUSD_KEY = "EXR/D.USD.EUR.SP00.A"
