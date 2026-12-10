@@ -19,3 +19,13 @@ def test_funding_hand_checkable_as_strings():
 def test_funding_bad_years_is_422():
     r = client.get("/api/portfolio/funding", params={**Q, "years": "1.5"})
     assert r.status_code == 422 and "whole number" in r.json()["detail"]
+
+
+def test_funding_workbook_downloads():
+    r = client.get("/api/portfolio/funding.xlsx", params=Q)
+    assert r.status_code == 200 and r.content[:2] == b"PK"  # an xlsx is a zip file
+
+
+def test_funding_workbook_needs_a_rate_when_flat():
+    r = client.get("/api/portfolio/funding.xlsx", params={**Q, "rate": ""})
+    assert r.status_code == 422

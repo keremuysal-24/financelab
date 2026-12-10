@@ -95,6 +95,33 @@ export default function TradingComps({ ticker }: { ticker: string | null }) {
     }
   }
 
+  // The same peer set and net debt as on screen, as an Excel sheet with live formulas.
+  async function onDownload() {
+    setBusy("Building the sheet…");
+    setError(null);
+    try {
+      const res = await fetch(`/api/companies/${encodeURIComponent(asked!.target)}/comps.xlsx`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ peers: asked!.peers, net_debt: typed }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(typeof data.detail === "string" ? data.detail : `The API answered ${res.status}.`);
+      }
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${asked!.target}-comps.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof TypeError ? "Can't reach the finlab API. Is it running on port 8010?" : (err as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   // Companies whose 10-K net debt can't be read, plus any you already overrode.
   const needDebt = c ? [c.target, ...c.peers].filter((r) => r.claims.value === null || typed[r.ticker]) : [];
 
@@ -159,6 +186,11 @@ export default function TradingComps({ ticker }: { ticker: string | null }) {
               peer statistics leave the target out
             </p>
             {excluded.length > 0 && <p className="meta">Left out: {excluded.join("; ")}</p>}
+            <div className="form-actions">
+              <button type="button" className="button" onClick={onDownload} disabled={!!busy || !asked}>
+                {busy ?? "Download Excel (live formulas)"}
+              </button>
+            </div>
           </div>
 
           {needDebt.length > 0 && (

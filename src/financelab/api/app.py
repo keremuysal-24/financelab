@@ -33,10 +33,12 @@ from financelab.services.macro import (
     taylor_vs_ecb, debt_dynamics, cpb_forecast_accuracy,
 )
 from financelab.core.lbo import lbo
+from financelab.reports.comps_workbook import comps_workbook
+from financelab.reports.funding_workbook import funding_workbook
 from financelab.reports.lbo_workbook import lbo_workbook
 from financelab.services.lbo import compute_lbo, parse_lbo_inputs
 from financelab.services.parsing import number
-from financelab.services.pension import compute_funding, compute_funding_on_curve
+from financelab.services.pension import compute_funding, compute_funding_on_curve, funding_export
 from financelab.services.rebalance import compute_rebalance
 from financelab.services.scenarios import dcf_scenarios
 from financelab.services.tracking import tracking_report
@@ -441,6 +443,20 @@ def company_comps(ticker: str, body: CompsIn, session: Session = Depends(get_ses
         raise HTTPException(status_code=404, detail=str(e))
 
 
+@app.post("/api/companies/{ticker}/comps.xlsx")
+def company_comps_xlsx(ticker: str, body: CompsIn, session: Session = Depends(get_session, scope="function")) -> Response:
+    """The same comps as an Excel sheet: figures as inputs, multiples, MEDIAN/QUARTILE and implied value as formulas."""
+    typed = _typed_net_debt(body.net_debt)
+    try:
+        c = compute_comps(session, ticker, body.peers, body.today or date.today(), typed)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    buf = BytesIO()
+    comps_workbook(c).save(buf)
+    name = f"{c.target.ticker.replace('.', '-')}-comps-{c.as_of}.xlsx"
+    return Response(buf.getvalue(), media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 class FootballFieldIn(OverridesIn):
     """The DCF inputs as on the company DCF form, plus the comps peer set."""
 
@@ -634,6 +650,23 @@ def portfolio_bond(coupon: str, years: str, ytm: str = "", today: date | None = 
         raise HTTPException(status_code=422, detail=str(e))
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/portfolio/funding.xlsx")
+def portfolio_funding_xlsx(assets: str, asset_duration: str, payment: str, years: str, rate: str = "",
+                           currency: str = "EUR", discount: str = "flat", today: date | None = None,
+                           session: Session = Depends(get_session, scope="function")) -> Response:
+    """The funding ratio as an Excel sheet: one row per payment year, rate shocks re-priced with live formulas."""
+    try:
+        x = funding_export(session, today or date.today(), assets, asset_duration, payment, years, rate, currency,
+                           discount == "curve")
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    buf = BytesIO()
+    funding_workbook(x).save(buf)
+    return Response(buf.getvalue(), media_type=XLSX, headers={"Content-Disposition": 'attachment; filename="funding-ratio.xlsx"'})
 
 
 @app.get("/api/portfolio/funding-curve")

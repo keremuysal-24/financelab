@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type MouseEvent } from "react";
 
 // Values arrive as strings from the API so they are never turned into floats.
 type Shown = { value: string; display: string };
@@ -22,6 +22,12 @@ const FIELDS = [
 
 const NUM = { whiteSpace: "nowrap", paddingLeft: 16 } as const;
 
+// What the form can't send to the API as it stands, or null.
+const problem = (form: Record<string, string>) =>
+  form.discount !== "curve" && !form.rate.trim() ? "Type a flat discount rate, or discount on the euro curve."
+  : form.discount === "curve" && form.currency.trim().toUpperCase() !== "EUR" ? "The euro curve discounts euro liabilities only: set the currency to EUR."
+  : null;
+
 // The pension fund's view: are the promised pensions covered, and what does a rate move do to that cover?
 export default function PensionFunding() {
   const [out, setOut] = useState<Out | null>(null);
@@ -33,11 +39,8 @@ export default function PensionFunding() {
     e.preventDefault();
     const form = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
     const onCurve = form.discount === "curve";
-    const problem = !onCurve && !form.rate.trim() ? "Type a flat discount rate, or discount on the euro curve."
-      : onCurve && form.currency.trim().toUpperCase() !== "EUR" ? "The euro curve discounts euro liabilities only: set the currency to EUR."
-      : null;
-    setError(problem);
-    if (problem) return;
+    setError(problem(form));
+    if (problem(form)) return;
     setBusy(true);
     try {
       const res = await fetch(`/api/portfolio/${onCurve ? "funding-curve" : "funding"}?${new URLSearchParams(form)}`);
@@ -51,6 +54,31 @@ export default function PensionFunding() {
       }
     } catch {
       setError("Can't reach the finlab API. Is it running on port 8010?");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Rebuilt from the form as it stands, so the sheet matches what "Calculate" would show.
+  async function onDownload(e: MouseEvent<HTMLButtonElement>) {
+    const form = Object.fromEntries(new FormData(e.currentTarget.form!)) as Record<string, string>;
+    setError(problem(form));
+    if (problem(form)) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/portfolio/funding.xlsx?${new URLSearchParams(form)}`);
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(typeof data.detail === "string" ? data.detail : `The API answered ${res.status}.`);
+      }
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "funding-ratio.xlsx";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err instanceof TypeError ? "Can't reach the finlab API. Is it running on port 8010?" : (err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -82,6 +110,7 @@ export default function PensionFunding() {
           </select>
         </label>
         <button className="tool-button" disabled={busy}>{busy ? "Calculating…" : "Calculate"}</button>
+        <button type="button" className="tool-button" onClick={onDownload} disabled={busy}>Download Excel</button>
       </form>
 
       {error && <p className="tool-error" role="alert">{error}</p>}

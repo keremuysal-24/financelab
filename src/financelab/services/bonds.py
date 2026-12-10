@@ -2,19 +2,13 @@
 
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
-
 from sqlalchemy.orm import Session
 
 from financelab.core.bonds import Bond, bond
 from financelab.core.pension import zero_rates
 from financelab.core.values import Tagged
-from financelab.services.macro import _curve_on
+from financelab.services.macro import CURVE_SOURCE, curve_points
 from financelab.services.parsing import number
-
-CURVE_SOURCE = ("ECB euro area AAA government bond spot curve (Svensson), converted to annual rates; "
-                "linear between maturities, flat beyond 30 years")
-
 
 @dataclass(frozen=True)
 class PricedBond:
@@ -33,8 +27,5 @@ def price_bond(session: Session, today: date, coupon_pct: str, years: str, ytm_p
     n = int(n)
     if ytm_pct.strip():
         return PricedBond("yield", None, None, bond(coupon, n, [number("Yield", ytm_pct) / 100] * n))
-    curve = _curve_on(session, today)
-    if curve is None:
-        raise LookupError("no ECB yield curve loaded yet: run python -m financelab.ingestion.ecb")
-    points: dict[Decimal, Decimal] = {p.years: p.spot.value for p in curve.points if p.spot.value is not None}
-    return PricedBond("curve", curve.curve_date, CURVE_SOURCE, bond(coupon, n, zero_rates(points, n)))
+    day, points = curve_points(session, today)
+    return PricedBond("curve", day, CURVE_SOURCE, bond(coupon, n, zero_rates(points, n)))
