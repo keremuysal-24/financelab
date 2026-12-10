@@ -106,3 +106,21 @@ def test_minimum_variance_inputs(session):
     session.flush()
     with pytest.raises(ValueError, match="different currencies"):
         minimum_variance(session, ["AAA", "EEE"], START + timedelta(weeks=8))
+
+
+def test_euro_ticker_uses_the_euro_risk_free_rate(session):
+    """A EUR stock's Sharpe is measured against the ECB euro 10y yield, not the US Treasury (illustrative rates)."""
+    from financelab.ingestion.ecb import EUR_RATE_SERIES
+
+    p = D(100)
+    for week in range(11):
+        session.add(Price(symbol="EURO", price_date=START + timedelta(weeks=week), close=round(p, 6),
+                          currency="EUR", provenance="SOURCED", source=ADJUSTED_SOURCE))
+        p *= D("1.03") if week % 2 == 0 else D("0.99")
+    session.add(Rate(series="UST10Y", rate_date=START, value=D("0.04"), provenance="SOURCED", source="illustrative"))
+    # ECB curve rates are continuously compounded: 2% continuous = e^0.02 - 1 = 2.0201% a year
+    session.add(Rate(series=EUR_RATE_SERIES, rate_date=START, value=D("0.02"), provenance="SOURCED", source="illustrative"))
+    session.flush()
+    r = risk_metrics(session, "EURO", TODAY)
+    assert r.risk_free.value == pytest.approx(D("0.020201"), abs=D("1e-6"))
+    assert "continuously compounded" in r.risk_free.source

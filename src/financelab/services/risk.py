@@ -14,12 +14,17 @@ from financelab.core.risk import (
     sharpe, volatility,
 )
 from financelab.core.values import Provenance, Tagged
-from financelab.core.company import USD
 from financelab.db.models import Price
 from financelab.ingestion.market import ADJUSTED_SOURCE
 from financelab.services.company_valuation import _adjusted, _risk_free
 
 WEEKS_PER_YEAR = 52  # the stored adjusted closes are weekly bars
+
+
+def _currencies(session: Session, symbols: list[str]) -> dict[str, str]:
+    """The currency each symbol's adjusted closes are stored in (symbols with no closes are left out)."""
+    return dict(session.execute(select(Price.symbol, Price.currency).distinct()
+                                .where(Price.symbol.in_(symbols), Price.source == ADJUSTED_SOURCE)).all())
 
 
 @dataclass(frozen=True)
@@ -48,7 +53,7 @@ def risk_metrics(session: Session, symbol: str, today: date, years: int = 5,
         raise LookupError(f"no close for {symbol} within {STALE_DAYS} days before {today}; fetch prices again")
     window = sorted(d for d in closes if years_before(end, years) <= d <= end)
     returns = simple_returns([closes[d] for d in window])
-    rf = _risk_free(session, today, risk_free, USD)  # prices are stored only after a USD check
+    rf = _risk_free(session, today, risk_free, _currencies(session, [symbol])[symbol])  # a yield in the prices' own currency
     return RiskMetrics(
         symbol=symbol, start_date=window[0], end_date=end, observations=len(returns),
         volatility=volatility(returns, WEEKS_PER_YEAR),
@@ -85,8 +90,7 @@ def minimum_variance(session: Session, symbols: list[str], today: date, years: i
     symbols = list(dict.fromkeys(s.strip().upper() for s in symbols if s.strip()))
     if not 2 <= len(symbols) <= MAX_ASSETS:
         raise ValueError(f"Tickers: enter between 2 and {MAX_ASSETS} different tickers")
-    currencies = dict(session.execute(select(Price.symbol, Price.currency).distinct()
-                                      .where(Price.symbol.in_(symbols), Price.source == ADJUSTED_SOURCE)).all())
+    currencies = _currencies(session, symbols)
     if len(set(currencies.values())) > 1:  # a EUR return and a USD return are different bets for one investor
         listed = ", ".join(f"{s} {currencies.get(s, 'no prices')}" for s in symbols)
         raise ValueError(f"Tickers: prices are in different currencies ({listed}); pick tickers in one currency")
