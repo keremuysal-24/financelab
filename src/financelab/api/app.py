@@ -38,7 +38,7 @@ from financelab.reports.funding_workbook import funding_workbook
 from financelab.reports.lbo_workbook import lbo_workbook
 from financelab.services.lbo import compute_lbo, parse_lbo_inputs
 from financelab.services.parsing import number
-from financelab.services.pension import compute_funding, compute_funding_on_curve, funding_export
+from financelab.services.pension import compute_funding, compute_funding_on_curve, funding_curve_risk, funding_export
 from financelab.services.rebalance import compute_rebalance
 from financelab.services.scenarios import dcf_scenarios
 from financelab.services.tracking import tracking_report
@@ -239,13 +239,13 @@ def get_session() -> Iterator[Session]:
 # Rates get a percent display, beta three decimals, everything else money-style.
 RATE_KEYS = {"erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
              "nwc_pct_of_change", "risk_free", "country_risk_premium", "cost_of_equity", "cost_of_debt", "wacc", "r_squared",
-             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence", "weight", "portfolio_volatility", "irr", "irr_grid", "move", "funding_ratio", "hedge_ratio", "tracking_error", "active_return", "target", "turnover", "cumulative", "annualised", "currency_effect", "hedge_carry", "ours", "real", "ytm", "price_change", "duration_only", "with_convexity"}
+             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence", "weight", "portfolio_volatility", "irr", "irr_grid", "move", "funding_ratio", "hedge_ratio", "tracking_error", "active_return", "target", "turnover", "cumulative", "annualised", "currency_effect", "hedge_carry", "ours", "real", "ytm", "price_change", "duration_only", "with_convexity", "share", "value_change", "estimate"}
 BETA_KEYS = {"beta", "beta_used", "convexity", "dv01"}  # three decimals
-PLAIN_KEYS = {"price_per_100"}  # bare Decimals shown money-style, 2 decimals
-YEAR_KEYS = {"liability_duration", "macaulay", "modified"}  # durations: 12.3456 -> "12.35 years"
+PLAIN_KEYS = {"price_per_100", "repriced"}  # bare Decimals shown money-style, 2 decimals
+YEAR_KEYS = {"liability_duration", "macaulay", "modified", "key_rate_duration", "total_duration"}  # durations: 12.3456 -> "12.35 years"
 BP_KEYS = {"slope_10y_2y", "actual_minus_rule", "rate_shock"}  # spreads in basis points: 0.0052 -> "+52 bp"
 PP_KEYS = {"gap": 1, "r_minus_g": 2, "change": 2, "snowball": 2, "stock_flow": 2, "error_first": 1, "error_latest": 1, "naive_error": 1,
-           "mean_error": 2, "mean_absolute_error": 2, "rmse": 2, "drift": 1, "band": 1}  # percentage points, to n decimals
+           "mean_error": 2, "mean_absolute_error": 2, "rmse": 2, "drift": 1, "band": 1, "funding_change": 2}  # percentage points, to n decimals
 ONE_DP_KEYS = {"nl", "euro_area", "forecast", "outcome_first", "outcome_latest", "naive", "published"}  # Eurostat publishes rates to 0.1 point: 0.03 -> "3.0%"
 MULTIPLE_KEYS = {"net_debt_to_ebitda", "ev_ebitda", "ev_ebit", "pe", "moic",
                  "low", "q1", "median", "q3", "high"}  # the last five: PeerStats fields (ValueRange low/high are Money)
@@ -646,6 +646,20 @@ def portfolio_bond(coupon: str, years: str, ytm: str = "", today: date | None = 
     """Price, yield, duration and convexity of an annual-coupon bond: at a typed yield, or on the stored ECB AAA curve."""
     try:
         return _jsonable(price_bond(session, today or date.today(), coupon, years, ytm))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/portfolio/funding-curve-risk")
+def portfolio_funding_curve_risk(assets: str, asset_duration: str, payment: str, years: str, rate: str = "",
+                                 currency: str = "EUR", discount: str = "flat", today: date | None = None,
+                                 session: Session = Depends(get_session, scope="function")) -> dict:
+    """Key-rate durations of the liabilities and the funding ratio under curve twists."""
+    try:
+        return _jsonable(funding_curve_risk(session, today or date.today(), assets, asset_duration, payment, years,
+                                            rate, currency, discount == "curve"))
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except LookupError as e:

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import KeyRates, { type CurveRisk } from "./KeyRates";
 
 // Values arrive as strings from the API so they are never turned into floats.
 type Shown = { value: string; display: string };
@@ -8,9 +9,11 @@ type Shock = { rate_shock: Shown; price_per_100: Shown; price_change: Shown; dur
 type Bond = {
   price_per_100: Shown; ytm: Shown; macaulay: Shown; modified: Shown; convexity: Shown; dv01: Shown; shocked: Shock[];
 };
+type Twist = { scenario: string; repriced: Shown; value_change: Shown; estimate: Shown };
 type Out = {
   discounting: "yield" | "curve"; curve_date: string | null; source: string | null;
   bond: { value: Bond | null; missing_reason: string | null };
+  curve_risk: { value: (CurveRisk & { twists: Twist[] }) | null; missing_reason: string | null };
 };
 
 const NUM = { whiteSpace: "nowrap", paddingLeft: 16 } as const;
@@ -96,6 +99,32 @@ export default function BondPricing() {
               ))}
             </tbody>
           </table>
+          {out.curve_risk.value && (
+            <>
+              <KeyRates risk={out.curve_risk.value} label="Where the duration sits" />
+              <table className="ledger">
+                <thead>
+                  <tr>
+                    <th scope="col">Curve scenario</th><td style={NUM}><b>Price</b></td><td style={NUM}><b>Exact change</b></td>
+                    <td style={NUM}><b>Key-rate estimate</b></td>
+                  </tr>
+                </thead>
+                <tbody>
+                  {out.curve_risk.value.twists.map((t) => (
+                    <tr key={t.scenario}>
+                      <th scope="row">{t.scenario}</th>
+                      <td style={NUM}>{t.repriced.display}</td><td style={NUM}><b>{t.value_change.display}</b></td>
+                      <td style={NUM}>{t.estimate.display}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
+          )}
+          <p className="tool-meta">
+            Key-rate durations split the duration over the 2, 5, 10, 20 and 30-year points of the curve. Steepener: −50 bp
+            at 2y rising to +50 bp at 30y; flattener the reverse (illustrative scenarios, not regulatory shocks).
+          </p>
           <p className="tool-meta">
             {out.discounting === "curve"
               ? `Discounted on the ECB curve of ${out.curve_date}: ${out.source}. Shocks move the whole curve in parallel. `

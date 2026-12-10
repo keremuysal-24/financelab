@@ -42,3 +42,11 @@ def test_on_the_stored_curve(session):
 def test_no_curve_is_a_lookup_error(session):
     with pytest.raises(LookupError, match="no ECB yield curve"):
         price_bond(session, date(1990, 1, 1), "10", "2")
+
+
+def test_key_rate_durations_come_with_the_bond():
+    # a 2-year bond has all its cash flows under the 2y key rate: KRD_2 = the whole duration, 1.74 years at 10%
+    r = TestClient(app).get("/api/portfolio/bond", params={"coupon": "10", "years": "2", "ytm": "10"})
+    risk = r.json()["curve_risk"]["value"]
+    assert risk["key_rates"][0]["key_rate_duration"]["display"] == "1.74 years"
+    assert risk["key_rates"][0]["share"]["display"] == "100.00%" and risk["total_duration"]["display"] == "1.74 years"

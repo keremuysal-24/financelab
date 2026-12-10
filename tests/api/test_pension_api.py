@@ -29,3 +29,11 @@ def test_funding_workbook_downloads():
 def test_funding_workbook_needs_a_rate_when_flat():
     r = client.get("/api/portfolio/funding.xlsx", params={**Q, "rate": ""})
     assert r.status_code == 422
+
+
+def test_funding_curve_risk_by_hand():
+    # Q: 100 in years 1 and 2 at 0%: the steepener moves the 2y key rate -50 bp: 100/0.995 + 100/0.995^2 = 201.51
+    r = client.get("/api/portfolio/funding-curve-risk", params=Q)
+    assert r.status_code == 200
+    steep = next(t for t in r.json()["twists"]["value"] if t["scenario"] == "Steepener")
+    assert steep["liabilities"]["display"] == "201.51" and steep["funding_ratio"]["display"] == "109.18%"

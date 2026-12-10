@@ -64,3 +64,15 @@ def test_funding_on_a_curve_by_hand():
     f = funding_on_curve(eur(220), D(0), eur(100), 2, {D(1): D(0), D(2): D("0.1")}).value
     assert round(f.liabilities.amount, 2) == D("182.64") and round(f.funding_ratio, 4) == D("1.2045")
     assert round(f.liability_duration, 3) == D("1.370")
+
+
+def test_funding_under_a_steepener_by_hand():
+    # 100 in years 1 and 2 at 0%: both years sit under the 2y key rate, which the steepener moves -50 bp:
+    # liabilities 100 / 0.995 + 100 / 0.995^2 = 100.5025 + 101.0076 = 201.5101.
+    # Assets 220 of duration 20 feel the shift at 20y, +25 bp: 220 x (1 - 20 x 0.0025) = 209; FR 209 / 201.5101 = 103.72%
+    from financelab.core.pension import funding_twists
+
+    tw = {t.scenario: t for t in funding_twists(eur(220), D(20), eur(100), [D(0), D(0)]).value}
+    s = tw["Steepener"]
+    assert round(s.liabilities.amount, 4) == D("201.5101") and s.assets.amount == 209
+    assert round(s.funding_ratio, 4) == D("1.0372") and round(s.funding_change, 4) == D("-0.0628")  # base 110%

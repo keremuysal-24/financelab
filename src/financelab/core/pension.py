@@ -12,11 +12,16 @@ On a curve (funding_on_curve) each payment is discounted at its own zero rate z_
     PV_L = sum_t C / (1 + z_t)^t;  D_mod = sum_t t x C / (1 + z_t)^(t+1) / PV_L  (sensitivity to a parallel shift)
 With every z_t = r this is the flat case above. Zero rates between the curve's maturities are interpolated linearly;
 beyond the longest one they stay flat (DNB's own curve instead converges to an ultimate forward rate).
+
+Under a curve twist (funding_twists) the liabilities are re-priced exactly at z_t + s(t) (see core.curve_risk). The
+assets have no cash flows here, so they are treated as one bond of duration D_A: A x (1 - D_A x s(D_A)), the shift at
+the maturity their duration points to. Matching total duration then still leaves the funding ratio exposed to twists.
 """
 
 from dataclasses import dataclass
 from decimal import Decimal
 
+from financelab.core.curve_risk import SCENARIOS, shift_at
 from financelab.core.values import CurrencyMismatchError, Money, Provenance, Tagged
 
 RATE_SHOCKS = tuple(Decimal(x) for x in ("-0.01", "-0.005", "0", "0.005", "0.01"))
@@ -93,3 +98,28 @@ def funding_on_curve(assets: Money, asset_duration: Decimal, payment: Money, yea
         shocked.append(Shocked(dr, Money(a, ccy), Money(pv_s, ccy), a / pv_s))
     return Tagged(Funding(Money(pv, ccy), assets / pv, modified, assets * asset_duration / (pv * modified), shocked),
                   Provenance.CALCULATED)
+
+
+@dataclass(frozen=True)
+class TwistFunding:
+    scenario: str  # a key of core.curve_risk.SCENARIOS
+    assets: Money
+    liabilities: Money
+    funding_ratio: Decimal
+    funding_change: Decimal  # minus the base funding ratio
+
+
+def funding_twists(assets: Money, asset_duration: Decimal, payment: Money, zeros: list[Decimal]) -> Tagged[list[TwistFunding]]:
+    """The funding ratio after each curve scenario; zeros[t-1] discounts year t's payment."""
+    if assets.currency != payment.currency:
+        raise CurrencyMismatchError(f"assets in {assets.currency}, payments in {payment.currency}: convert explicitly first")
+    if not zeros or payment.amount <= 0 or assets.amount < 0:
+        return _missing("needs positive payments, assets not negative and at least one year")
+    ccy, c = assets.currency, payment.amount
+    base = assets.amount / _pv(c, zeros)[0]
+    out = []
+    for name, shifts in SCENARIOS.items():
+        a = assets.amount * (1 - asset_duration * shift_at(asset_duration, shifts))
+        pv = _pv(c, [z + shift_at(t, shifts) for t, z in enumerate(zeros, start=1)])[0]
+        out.append(TwistFunding(name, Money(a, ccy), Money(pv, ccy), a / pv, a / pv - base))
+    return Tagged(out, Provenance.CALCULATED)

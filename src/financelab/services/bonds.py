@@ -2,13 +2,16 @@
 
 from dataclasses import dataclass
 from datetime import date
+
 from sqlalchemy.orm import Session
 
-from financelab.core.bonds import Bond, bond
+from financelab.core.bonds import Bond, bond, cash_flows
+from financelab.core.curve_risk import CurveRisk, curve_risk
 from financelab.core.pension import zero_rates
 from financelab.core.values import Tagged
 from financelab.services.macro import CURVE_SOURCE, curve_points
 from financelab.services.parsing import number
+
 
 @dataclass(frozen=True)
 class PricedBond:
@@ -16,6 +19,7 @@ class PricedBond:
     curve_date: date | None  # the ECB business day used; None at a typed yield
     source: str | None
     bond: Tagged[Bond]
+    curve_risk: Tagged[CurveRisk]  # key-rate durations and twist scenarios
 
 
 def price_bond(session: Session, today: date, coupon_pct: str, years: str, ytm_pct: str = "") -> PricedBond:
@@ -26,6 +30,8 @@ def price_bond(session: Session, today: date, coupon_pct: str, years: str, ytm_p
         raise ValueError("Years to maturity: a whole number from 1 to 50")
     n = int(n)
     if ytm_pct.strip():
-        return PricedBond("yield", None, None, bond(coupon, n, [number("Yield", ytm_pct) / 100] * n))
-    day, points = curve_points(session, today)
-    return PricedBond("curve", day, CURVE_SOURCE, bond(coupon, n, zero_rates(points, n)))
+        how, day, source, zeros = "yield", None, None, [number("Yield", ytm_pct) / 100] * n
+    else:
+        day, points = curve_points(session, today)
+        how, source, zeros = "curve", CURVE_SOURCE, zero_rates(points, n)
+    return PricedBond(how, day, source, bond(coupon, n, zeros), curve_risk(cash_flows(coupon, n), zeros))

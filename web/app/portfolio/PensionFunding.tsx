@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent, type MouseEvent } from "react";
+import KeyRates, { type CurveRisk } from "./KeyRates";
 
 // Values arrive as strings from the API so they are never turned into floats.
 type Shown = { value: string; display: string };
@@ -9,6 +10,8 @@ type Shocked = { rate_shock: Shown; assets: Money; liabilities: Money; funding_r
 type Funding = { liabilities: Money; funding_ratio: Shown; liability_duration: Shown; hedge_ratio: Shown; shocked: Shocked[] };
 type Out = { value: Funding | null; missing_reason: string | null };
 type CurveOut = { curve_date: string; source: string; funding: Out };
+type TwistFunding = { scenario: string; assets: Money; liabilities: Money; funding_ratio: Shown; funding_change: Shown };
+type Risk = { liabilities: { value: CurveRisk | null }; twists: { value: TwistFunding[] | null; missing_reason: string | null } };
 
 // Placeholders are an illustrative fund, not real data.
 const FIELDS = [
@@ -32,6 +35,7 @@ const problem = (form: Record<string, string>) =>
 export default function PensionFunding() {
   const [out, setOut] = useState<Out | null>(null);
   const [curve, setCurve] = useState<{ date: string; source: string } | null>(null);
+  const [risk, setRisk] = useState<Risk | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -43,8 +47,13 @@ export default function PensionFunding() {
     if (problem(form)) return;
     setBusy(true);
     try {
-      const res = await fetch(`/api/portfolio/${onCurve ? "funding-curve" : "funding"}?${new URLSearchParams(form)}`);
+      const query = new URLSearchParams(form);
+      const [res, riskRes] = await Promise.all([
+        fetch(`/api/portfolio/${onCurve ? "funding-curve" : "funding"}?${query}`),
+        fetch(`/api/portfolio/funding-curve-risk?${query}`),
+      ]);
       const data = await res.json();
+      setRisk(riskRes.ok ? await riskRes.json() : null);
       if (!res.ok) {
         setOut(null);
         setError(typeof data.detail === "string" ? data.detail : "Please check the inputs.");
@@ -138,6 +147,33 @@ export default function PensionFunding() {
               ))}
             </tbody>
           </table>
+          {risk?.liabilities.value && <KeyRates risk={risk.liabilities.value} label="Where the liabilities sit" />}
+          {risk?.twists.value && (
+            <table className="ledger">
+              <thead>
+                <tr>
+                  <th scope="col">Curve scenario</th><td style={NUM}><b>Assets</b></td><td style={NUM}><b>Liabilities</b></td>
+                  <td style={NUM}><b>Funding ratio</b></td><td style={NUM}><b>Change</b></td>
+                </tr>
+              </thead>
+              <tbody>
+                {risk.twists.value.map((t) => (
+                  <tr key={t.scenario}>
+                    <th scope="row">{t.scenario}</th>
+                    <td style={NUM}>{t.assets.display}</td><td style={NUM}>{t.liabilities.display}</td>
+                    <td style={NUM}><b>{t.funding_ratio.display}</b></td><td style={NUM}>{t.funding_change.display}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {risk?.twists.value && (
+            <p className="tool-meta">
+              Steepener: −50 bp at 2y rising to +50 bp at 30y; flattener the reverse (illustrative, not DNB&rsquo;s shocks).
+              The assets have no cash flows here, so they move as one bond of their duration: by the curve&rsquo;s shift
+              at that maturity. Matching the total duration still leaves the funding ratio exposed to twists.
+            </p>
+          )}
           <p className="tool-meta">
             {curve ? `Discounted on the ECB curve of ${curve.date}: ${curve.source}. Shocks move the whole curve. ` : ""}
             Liabilities are re-priced exactly at each rate; assets move by their duration only (first order). A hedge below

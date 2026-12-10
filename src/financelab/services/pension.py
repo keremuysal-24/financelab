@@ -6,7 +6,8 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
-from financelab.core.pension import Funding, funding, funding_on_curve, zero_rates
+from financelab.core.curve_risk import CurveRisk, curve_risk
+from financelab.core.pension import Funding, TwistFunding, funding, funding_on_curve, funding_twists, zero_rates
 from financelab.core.values import Money, Tagged
 from financelab.services.macro import CURVE_SOURCE, curve_points
 from financelab.services.parsing import number
@@ -55,9 +56,21 @@ class FundingExport:
     funding: Funding
 
 
-def funding_export(session: Session, today: date, assets: str, asset_duration: str, payment: str, years: str,
-                   rate_pct: str, currency: str, on_curve: bool) -> FundingExport:
-    """Raises ValueError on bad input or a result that can't be computed, LookupError with no curve stored."""
+@dataclass(frozen=True)
+class _Inputs:
+    assets: Money
+    asset_duration: Decimal
+    payment: Money
+    years: int
+    flat_rate: Decimal | None
+    zeros: list[Decimal]
+    points: dict[Decimal, Decimal] | None  # the curve's own points, when discounting on it
+    curve_date: date | None
+    source: str | None
+
+
+def _inputs(session: Session, today: date, assets: str, asset_duration: str, payment: str, years: str,
+            rate_pct: str, currency: str, on_curve: bool) -> _Inputs:
     ccy = currency.strip().upper()
     if on_curve and ccy != "EUR":
         raise ValueError("the euro curve discounts euro liabilities only")
@@ -65,11 +78,32 @@ def funding_export(session: Session, today: date, assets: str, asset_duration: s
     d, n = number("Asset duration", asset_duration), _whole_years(years)
     if on_curve:
         day, points = curve_points(session, today)
-        flat, zeros, source = None, zero_rates(points, n), CURVE_SOURCE
-        result = funding_on_curve(a, d, c, n, points)
-    else:
-        flat, day, source = number("Discount rate", rate_pct) / Decimal(100), None, None
-        zeros, result = [flat] * n, funding(a, d, c, n, flat)
+        return _Inputs(a, d, c, n, None, zero_rates(points, n), points, day, CURVE_SOURCE)
+    flat = number("Discount rate", rate_pct) / Decimal(100)
+    return _Inputs(a, d, c, n, flat, [flat] * n, None, None, None)
+
+
+def funding_export(session: Session, today: date, assets: str, asset_duration: str, payment: str, years: str,
+                   rate_pct: str, currency: str, on_curve: bool) -> FundingExport:
+    """Raises ValueError on bad input or a result that can't be computed, LookupError with no curve stored."""
+    x = _inputs(session, today, assets, asset_duration, payment, years, rate_pct, currency, on_curve)
+    result = (funding_on_curve(x.assets, x.asset_duration, x.payment, x.years, x.points) if on_curve
+              else funding(x.assets, x.asset_duration, x.payment, x.years, x.flat_rate))
     if result.value is None:
         raise ValueError(f"no funding ratio to export: {result.missing_reason}")
-    return FundingExport(a, d, c, flat, zeros, day, source, result.value)
+    return FundingExport(x.assets, x.asset_duration, x.payment, x.flat_rate, x.zeros, x.curve_date, x.source, result.value)
+
+
+@dataclass(frozen=True)
+class FundingCurveRisk:
+    curve_date: date | None
+    liabilities: Tagged[CurveRisk]  # where on the curve the promised payments are exposed
+    twists: Tagged[list[TwistFunding]]  # assets, liabilities and funding ratio under each scenario
+
+
+def funding_curve_risk(session: Session, today: date, assets: str, asset_duration: str, payment: str, years: str,
+                       rate_pct: str, currency: str, on_curve: bool) -> FundingCurveRisk:
+    """Raises ValueError on bad input, LookupError with no curve stored."""
+    x = _inputs(session, today, assets, asset_duration, payment, years, rate_pct, currency, on_curve)
+    return FundingCurveRisk(x.curve_date, curve_risk([x.payment.amount] * x.years, x.zeros),
+                            funding_twists(x.assets, x.asset_duration, x.payment, x.zeros))
