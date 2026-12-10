@@ -8,14 +8,17 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from financelab.core.beta import simple_returns
+from financelab.core.fx import usd_to_eur
 from financelab.core.returns import STALE_DAYS, years_before
 from financelab.core.risk import (
     Drawdown, TailRisk, historical_tail_risk, max_drawdown, minimum_variance_weights, portfolio_variance, sample_covariance,
     sharpe, volatility,
 )
 from financelab.core.values import Provenance, Tagged
-from financelab.db.models import Price
-from financelab.ingestion.market import ADJUSTED_SOURCE
+from financelab.db.models import Price, Rate
+from financelab.ingestion import ecb as ecb_data
+from financelab.ingestion.market import ADJUSTED_SOURCE, _attempt
+from financelab.providers import ecb
 from financelab.services.company_valuation import _adjusted, _risk_free
 
 WEEKS_PER_YEAR = 52  # the stored adjusted closes are weekly bars
@@ -39,21 +42,35 @@ class RiskMetrics:
     max_drawdown: Tagged[Drawdown]  # on weekly closes, so intra-week lows are missed
     confidence: Decimal
     tail: Tagged[TailRisk]  # one-week historical VaR and expected shortfall
+    currency: str = "USD"  # the currency the returns are measured in
+    conversion: str | None = None  # how dollar closes were turned into euros, when asked
 
 
 def risk_metrics(session: Session, symbol: str, today: date, years: int = 5,
-                 risk_free: Decimal | None = None, confidence: Decimal = Decimal("0.95")) -> RiskMetrics:
-    """Volatility, Sharpe, max drawdown and one-week VaR / ES over the last `years` of weekly total returns (adjusted closes include dividends)."""
+                 risk_free: Decimal | None = None, confidence: Decimal = Decimal("0.95"),
+                 in_eur: bool = False, *, fx=ecb.series_csv) -> RiskMetrics:
+    """Volatility, Sharpe, max drawdown and one-week VaR / ES over the last `years` of weekly total returns (adjusted closes include dividends).
+
+    in_eur: measure a dollar share as a euro investor holds it, each weekly close converted at the ECB rate of its week.
+    """
     symbol = symbol.strip().upper()
     closes = _adjusted(session, symbol)
     if not closes:
         raise LookupError(f"no stored prices for {symbol}; fetch it on the Company page first")
+    currency = _currencies(session, [symbol])[symbol]
+    conversion = None
+    if in_eur and currency != "EUR":
+        if currency != "USD":
+            raise ValueError(f"{symbol} trades in {currency}; only dollar prices can be converted to euros")
+        usd_per_eur, status = _usd_per_eur(session, today, fx)
+        closes, currency = usd_to_eur(closes, usd_per_eur, WEEK_DAYS), "EUR"
+        conversion = conversion_note(status)
     end = max((d for d in closes if d <= today), default=None)
     if end is None or (today - end).days > STALE_DAYS:
         raise LookupError(f"no close for {symbol} within {STALE_DAYS} days before {today}; fetch prices again")
     window = sorted(d for d in closes if years_before(end, years) <= d <= end)
     returns = simple_returns([closes[d] for d in window])
-    rf = _risk_free(session, today, risk_free, _currencies(session, [symbol])[symbol])  # a yield in the prices' own currency
+    rf = _risk_free(session, today, risk_free, currency)  # a yield in the currency the returns are measured in
     return RiskMetrics(
         symbol=symbol, start_date=window[0], end_date=end, observations=len(returns),
         volatility=volatility(returns, WEEKS_PER_YEAR),
@@ -63,6 +80,7 @@ def risk_metrics(session: Session, symbol: str, today: date, years: int = 5,
         max_drawdown=max_drawdown({d: closes[d] for d in window}),
         confidence=confidence,
         tail=historical_tail_risk(returns, confidence),
+        currency=currency, conversion=conversion,
     )
 
 
@@ -83,17 +101,42 @@ class MinimumVariance:
     observations: int  # weekly returns every asset has
     assets: list[AssetWeight]
     portfolio_volatility: Tagged[Decimal]  # per year, at the minimum-variance weights
+    currency: str = "EUR"  # the currency every return is measured in
+    conversion: str | None = None  # how USD closes were turned into euros, when they were
 
 
-def minimum_variance(session: Session, symbols: list[str], today: date, years: int = 5) -> MinimumVariance:
-    """Minimum-variance weights (short sales allowed) from weekly total returns on the weeks all symbols share."""
+WEEK_DAYS = 5  # a weekly bar is dated Monday and closes on the week's last trading day
+
+
+def conversion_note(status: str) -> str:
+    return ("Dollar closes converted to euros at the ECB euro reference rate of the same week "
+            f"(close / USD per EUR). {ecb_data.FX_DAILY_SOURCE}."
+            + ("" if status == "ok" else f" Rates not refreshed, stored ones used: {status}."))
+
+
+def _usd_per_eur(session: Session, today: date, fx) -> tuple[dict[date, Decimal], str]:
+    status = _attempt(session, lambda: ecb_data.ingest_eurusd_daily(session, today, fetch=fx))
+    rates = dict(session.execute(select(Rate.rate_date, Rate.value).where(
+        Rate.series == ecb_data.FX_DAILY_SERIES, Rate.source == ecb_data.FX_DAILY_SOURCE)).all())
+    if not rates:
+        raise LookupError(f"no stored EUR/USD rates to convert dollar prices: {status}")
+    return rates, status
+
+
+def minimum_variance(session: Session, symbols: list[str], today: date, years: int = 5, *, fx=ecb.series_csv) -> MinimumVariance:
+    """Minimum-variance weights (short sales allowed) from weekly total returns on the weeks all symbols share.
+
+    A mix of euro and dollar tickers is measured in euros, the investor's base currency: each dollar close is
+    converted at the ECB reference rate of its own week. Any other mix is refused.
+    """
     symbols = list(dict.fromkeys(s.strip().upper() for s in symbols if s.strip()))
     if not 2 <= len(symbols) <= MAX_ASSETS:
         raise ValueError(f"Tickers: enter between 2 and {MAX_ASSETS} different tickers")
     currencies = _currencies(session, symbols)
-    if len(set(currencies.values())) > 1:  # a EUR return and a USD return are different bets for one investor
+    mixed = len(set(currencies.values())) > 1
+    if mixed and set(currencies.values()) != {"USD", "EUR"}:  # only the EUR/USD rate is stored
         listed = ", ".join(f"{s} {currencies.get(s, 'no prices')}" for s in symbols)
-        raise ValueError(f"Tickers: prices are in different currencies ({listed}); pick tickers in one currency")
+        raise ValueError(f"Tickers: prices are in different currencies ({listed}); only a EUR and USD mix can be converted")
     closes = {}
     for s in symbols:
         closes[s] = _adjusted(session, s)
@@ -102,6 +145,13 @@ def minimum_variance(session: Session, symbols: list[str], today: date, years: i
         last = max((d for d in closes[s] if d <= today), default=None)
         if last is None or (today - last).days > STALE_DAYS:
             raise LookupError(f"no close for {s} within {STALE_DAYS} days before {today}; fetch prices again")
+    conversion = None
+    if mixed:
+        usd_per_eur, status = _usd_per_eur(session, today, fx)
+        for s in symbols:
+            if currencies[s] == "USD":
+                closes[s] = usd_to_eur(closes[s], usd_per_eur, WEEK_DAYS)
+        conversion = conversion_note(status)
     # only weeks every asset has a close, so each return covers the same period for all of them
     common = set.intersection(*(set(c) for c in closes.values()))
     end = max((d for d in common if d <= today), default=None)
@@ -119,4 +169,6 @@ def minimum_variance(session: Session, symbols: list[str], today: date, years: i
                 for i, s in enumerate(symbols)],
         portfolio_volatility=vol(portfolio_variance(weights.value, cov)) if weights.value
         else Tagged(None, Provenance.CALCULATED, missing_reason=weights.missing_reason),
+        currency="EUR" if mixed else next(iter(currencies.values())),
+        conversion=conversion,
     )

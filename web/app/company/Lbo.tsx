@@ -7,7 +7,7 @@ import { NUM } from "./CompanyDcf";
 type Money = { value: string; display: string; currency: string };
 type Shown = { value: string; display: string };
 type Tag = { value: string | null; display: string | null; missing_reason: string | null };
-type Year = { ebitda: Money; interest: Money; free_cash_flow: Money; net_debt: Money };
+type Year = { ebitda: Money; interest: Money; free_cash_flow: Money; net_debt: Money; deductible_interest: Money; carried_forward: Money };
 type Result = {
   entry_ev: Money; entry_debt: Money; entry_equity: Money; years: Year[]; exit_ev: Money; exit_equity: Money;
   moic: Shown; irr: Shown; equity_gain: Money; from_ebitda_growth: Money; from_multiple: Money; from_deleveraging: Money; bridge_check: Money; wiped_out: boolean;
@@ -24,6 +24,7 @@ const FIELDS = [
   { name: "cash_conversion", label: "Cash conversion (% of EBITDA)", placeholder: "e.g. 50" },
   { name: "tax_rate", label: "Tax rate (%)", placeholder: "e.g. 25.8", defaultValue: "25.8" },
   { name: "exit_multiple", label: "Exit multiple (x EBITDA)", placeholder: "e.g. 10" },
+  { name: "interest_cap", label: "Interest deduction cap (% of EBITDA)", placeholder: "blank = none", defaultValue: "24.5", optional: true },
   { name: "years", label: "Holding period (years)", placeholder: "e.g. 5", defaultValue: "5" },
   { name: "currency", label: "Currency (ISO)", placeholder: "EUR", defaultValue: "EUR", maxLength: 3 },
 ];
@@ -94,13 +95,15 @@ export default function Lbo() {
       <p className="tool-hint">
         A fund buys the company at an entry multiple, funds part of the price with debt, uses every euro of cash flow to
         repay that debt and sells after a few years. Every input is your assumption. The placeholders are an illustrative
-        worked example, not company data; 25.8% is the Dutch corporate income tax rate on profit above €200,000 (Belastingdienst, 2023–2026; check the year you model).
+        worked example, not company data; 25.8% is the Dutch corporate income tax rate on profit above €200,000 (Belastingdienst, 2023–2026; check the year you model). The 24.5% interest cap is the Dutch earnings-stripping rule
+        (art. 15b Wet Vpb, years from 1 January 2025; Belastingdienst, checked 10 December 2026): net interest is deductible up
+        to 24.5% of tax EBITDA, the rest carries forward. Clear it to deduct all interest.
       </p>
       <form className="panel form" onSubmit={onSubmit} aria-labelledby="lbo-title">
         {FIELDS.map((f) => (
           <label key={f.name} className="field">
             {f.label}
-            <input name={f.name} placeholder={f.placeholder} defaultValue={f.defaultValue} maxLength={f.maxLength} inputMode={f.name === "currency" ? "text" : "decimal"} autoComplete="off" required />
+            <input name={f.name} placeholder={f.placeholder} defaultValue={f.defaultValue} maxLength={f.maxLength} inputMode={f.name === "currency" ? "text" : "decimal"} autoComplete="off" required={!f.optional} />
           </label>
         ))}
         <div className="form-actions">
@@ -130,11 +133,13 @@ export default function Lbo() {
               <tbody>
                 <tr><th scope="row">EBITDA</th><td style={NUM}>—</td>{r.years.map((y, i) => <td style={NUM} key={i}>{y.ebitda.display}</td>)}</tr>
                 <tr><th scope="row">Interest (before tax)</th><td style={NUM}>—</td>{r.years.map((y, i) => <td style={NUM} key={i}>{y.interest.display}</td>)}</tr>
+                <tr><th scope="row">Deductible interest</th><td style={NUM}>—</td>{r.years.map((y, i) => <td style={NUM} key={i}>{y.deductible_interest.display}</td>)}</tr>
+                <tr><th scope="row">Interest carried forward</th><td style={NUM}>—</td>{r.years.map((y, i) => <td style={NUM} key={i}>{y.carried_forward.display}</td>)}</tr>
                 <tr><th scope="row">Cash to repay debt</th><td style={NUM}>—</td>{r.years.map((y, i) => <td style={NUM} key={i}>{y.free_cash_flow.display}</td>)}</tr>
                 <tr className="ledger-total"><th scope="row">Net debt, closing</th><td style={NUM}>{r.entry_debt.display}</td>{r.years.map((y, i) => <td style={NUM} key={i}>{y.net_debt.display}</td>)}</tr>
               </tbody>
             </table>
-            <p className="meta">Cash = conversion × EBITDA − interest × (1 − tax). Interest on the opening balance. Negative net debt is a cash pile.</p>
+            <p className="meta">Cash = conversion × EBITDA − interest + tax × deductible interest; deductible = min(interest + carried, cap × EBITDA). Interest on the opening balance. Negative net debt is a cash pile.</p>
           </div>
 
           <div className="panel">

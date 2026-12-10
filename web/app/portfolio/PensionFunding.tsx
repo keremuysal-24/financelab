@@ -8,6 +8,7 @@ type Money = Shown & { currency: string };
 type Shocked = { rate_shock: Shown; assets: Money; liabilities: Money; funding_ratio: Shown };
 type Funding = { liabilities: Money; funding_ratio: Shown; liability_duration: Shown; hedge_ratio: Shown; shocked: Shocked[] };
 type Out = { value: Funding | null; missing_reason: string | null };
+type CurveOut = { curve_date: string; source: string; funding: Out };
 
 // Placeholders are an illustrative fund, not real data.
 const FIELDS = [
@@ -15,7 +16,7 @@ const FIELDS = [
   { name: "asset_duration", label: "Asset modified duration (years)", placeholder: "e.g. 5" },
   { name: "payment", label: "Pension paid a year", placeholder: "e.g. 50" },
   { name: "years", label: "Years of payments", placeholder: "e.g. 30" },
-  { name: "rate", label: "Discount rate (%)", placeholder: "e.g. 2.5" },
+  { name: "rate", label: "Flat discount rate (%)", placeholder: "e.g. 2.5", optional: true },
   { name: "currency", label: "Currency (ISO)", placeholder: "EUR", defaultValue: "EUR" },
 ];
 
@@ -24,22 +25,29 @@ const NUM = { whiteSpace: "nowrap", paddingLeft: 16 } as const;
 // The pension fund's view: are the promised pensions covered, and what does a rate move do to that cover?
 export default function PensionFunding() {
   const [out, setOut] = useState<Out | null>(null);
+  const [curve, setCurve] = useState<{ date: string; source: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const form = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+    const onCurve = form.discount === "curve";
+    const problem = !onCurve && !form.rate.trim() ? "Type a flat discount rate, or discount on the euro curve."
+      : onCurve && form.currency.trim().toUpperCase() !== "EUR" ? "The euro curve discounts euro liabilities only: set the currency to EUR."
+      : null;
+    setError(problem);
+    if (problem) return;
     setBusy(true);
-    setError(null);
     try {
-      const params = new URLSearchParams(Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>);
-      const res = await fetch(`/api/portfolio/funding?${params}`);
+      const res = await fetch(`/api/portfolio/${onCurve ? "funding-curve" : "funding"}?${new URLSearchParams(form)}`);
       const data = await res.json();
       if (!res.ok) {
         setOut(null);
         setError(typeof data.detail === "string" ? data.detail : "Please check the inputs.");
       } else {
-        setOut(data);
+        setOut(onCurve ? (data as CurveOut).funding : data);
+        setCurve(onCurve ? { date: data.curve_date, source: data.source } : null);
       }
     } catch {
       setError("Can't reach the finlab API. Is it running on port 8010?");
@@ -63,9 +71,16 @@ export default function PensionFunding() {
         {FIELDS.map((x) => (
           <label key={x.name} className="tool-field">
             {x.label}
-            <input name={x.name} placeholder={x.placeholder} defaultValue={x.defaultValue} inputMode={x.name === "currency" ? "text" : "decimal"} autoComplete="off" required />
+            <input name={x.name} placeholder={x.placeholder} defaultValue={x.defaultValue} inputMode={x.name === "currency" ? "text" : "decimal"} autoComplete="off" required={!x.optional} />
           </label>
         ))}
+        <label className="tool-field">
+          Discount at
+          <select name="discount" defaultValue="flat">
+            <option value="flat">The flat rate</option>
+            <option value="curve">ECB euro AAA curve</option>
+          </select>
+        </label>
         <button className="tool-button" disabled={busy}>{busy ? "Calculating…" : "Calculate"}</button>
       </form>
 
@@ -76,8 +91,8 @@ export default function PensionFunding() {
         <>
           <div className="tool-results" aria-live="polite">
             <Figure label="Funding ratio" value={f.funding_ratio.display} formula="assets / PV(liabilities)" />
-            <Figure label={`Liabilities, PV (${f.liabilities.currency})`} value={f.liabilities.display} formula="Σ payment / (1 + r)^t" />
-            <Figure label="Liability duration" value={f.liability_duration.display} formula="modified: Σ t·PV_t / PV / (1 + r)" />
+            <Figure label={`Liabilities, PV (${f.liabilities.currency})`} value={f.liabilities.display} formula={curve ? "Σ payment / (1 + z_t)^t, z_t from the curve" : "Σ payment / (1 + r)^t"} />
+            <Figure label="Liability duration" value={f.liability_duration.display} formula={curve ? "modified: Σ t·C / (1 + z_t)^(t+1) / PV" : "modified: Σ t·PV_t / PV / (1 + r)"} />
             <Figure label="Interest-rate hedge" value={f.hedge_ratio.display} formula="(assets × D_A) / (PV_L × D_mod,L)" />
           </div>
           <table className="ledger">
@@ -95,6 +110,7 @@ export default function PensionFunding() {
             </tbody>
           </table>
           <p className="tool-meta">
+            {curve ? `Discounted on the ECB curve of ${curve.date}: ${curve.source}. Shocks move the whole curve. ` : ""}
             Liabilities are re-priced exactly at each rate; assets move by their duration only (first order). A hedge below
             100% means falling rates hurt the funding ratio. Calculated from your assumptions; not advice.
           </p>

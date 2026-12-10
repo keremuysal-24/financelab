@@ -1,4 +1,4 @@
-"""Dutch CPI from CBS StatLine: load it into the DB, then check it against CBS's own published inflation rate.
+"""Dutch CPI and house prices from CBS StatLine: load them into the DB, then check the CPI against CBS's own inflation rate.
 
 Usage:  python -m financelab.ingestion.cbs
 Stores every month since Dec 2009 (re-running updates revised values), then prints the last 13 months:
@@ -20,6 +20,13 @@ ALL_SPENDING = "T001112  "  # "Alle bestedingen": the headline CPI. CBS pads thi
 SOURCE = f"CBS StatLine {CPI_TABLE} (CC BY 4.0)"
 CPI_SERIES, CPI_UNIT = "NL_CPI", "2025=100"
 INFLATION_SERIES = "NL_CPI_YOY"  # CBS's published year-on-year change, stored as a fraction (3.4% -> 0.034)
+
+HOUSE_TABLE = "85773NED"  # Bestaande koopwoningen; verkoopprijzen prijsindex 2020=100 (replaced 83906NED, stopped 2023)
+HOUSE_SOURCE = f"CBS StatLine {HOUSE_TABLE} (CC BY 4.0)"
+HOUSE_INDEX, HOUSE_INDEX_UNIT = "NL_HPI", "2020=100"
+HOUSE_YOY = "NL_HPI_YOY"  # CBS's year-on-year change of the index, as a fraction
+HOUSE_SALES = "NL_HOUSE_SALES"  # existing owner-occupied homes sold that month
+HOUSE_AVG_PRICE = "NL_HOUSE_AVG_PRICE"  # average sale price in euros (a mix effect: not a price index)
 
 
 def parse_monthly(rows: list[dict], field: str) -> dict[date, Decimal]:
@@ -50,12 +57,38 @@ def load_cpi(session: Session, fetch: Callable[[], list[dict]] = fetch_cpi) -> t
     values = [dict(series=s, period=m, value=v, unit=u, provenance="SOURCED", source=SOURCE)
               for s, u, data in ((CPI_SERIES, CPI_UNIT, index), (INFLATION_SERIES, "fraction", inflation))
               for m, v in data.items()]
+    _upsert(session, values)
+    return index, inflation
+
+
+def _upsert(session: Session, values: list[dict]) -> None:
     stmt = insert(MacroObservation).values(values)
     # Update, not skip: CBS revises figures, and a flash-estimate month later gets its final value.
     session.execute(stmt.on_conflict_do_update(constraint="uq_macro_series_period_source",
                                                set_=dict(value=stmt.excluded.value, unit=stmt.excluded.unit,
                                                          loaded_at=stmt.excluded.loaded_at)))
-    return index, inflation
+
+
+def fetch_house_prices() -> list[dict]:
+    return cbs.typed_dataset(HOUSE_TABLE, "substringof('MM',Perioden)",
+                             "Perioden,PrijsindexVerkoopprijzen_1,OntwikkelingTOVEenJaarEerder_3,VerkochteWoningen_4,GemiddeldeVerkoopprijs_7")
+
+
+def load_house_prices(session: Session, fetch: Callable[[], list[dict]] = fetch_house_prices) -> dict[date, Decimal]:
+    """Store CBS's house price index, its year-on-year change, monthly sales and the average price; returns the index."""
+    rows = fetch()
+    index = parse_monthly(rows, "PrijsindexVerkoopprijzen_1")
+    if not index:
+        raise LookupError(f"CBS table {HOUSE_TABLE} returned no months; the table layout may have changed")
+    series = (
+        (HOUSE_INDEX, HOUSE_INDEX_UNIT, index),
+        (HOUSE_YOY, "fraction", {m: v / 100 for m, v in parse_monthly(rows, "OntwikkelingTOVEenJaarEerder_3").items()}),
+        (HOUSE_SALES, "count", parse_monthly(rows, "VerkochteWoningen_4")),
+        (HOUSE_AVG_PRICE, "EUR", parse_monthly(rows, "GemiddeldeVerkoopprijs_7")),
+    )
+    _upsert(session, [dict(series=s, period=m, value=v, unit=u, provenance="SOURCED", source=HOUSE_SOURCE)
+                      for s, u, data in series for m, v in data.items()])
+    return index
 
 
 def main() -> None:
@@ -65,6 +98,8 @@ def main() -> None:
     with get_sessionmaker().begin() as session:
         index, published = load_cpi(session)
         print(f"Stored {len(index)} CPI months and {len(published)} inflation months from {SOURCE}")
+        houses = load_house_prices(session)
+        print(f"Stored {len(houses)} house price months from {HOUSE_SOURCE}")
         print(f"{'month':<8} {'CPI':>7} {'CBS %':>6} {'ours %':>7}  check")
         for r in reversed(dutch_inflation(session).months):
             ours = "-" if r.ours.value is None else f"{r.ours.value:.1%}"

@@ -32,8 +32,11 @@ def test_schedule_is_formulas_with_one_column_per_year():
     _, wb = _book()
     rows = _rows(wb["LBO"])
     assert [c.value for c in rows["Debt schedule"][1:]] == ["Year 0", "Year 1", "Year 2"]
-    assert rows["Net debt, closing"][3].value == "=C11-D10"  # year 2 = year 1 closing - year 2 cash
-    assert rows["Interest (before tax)"][2].value == "=InterestRate*B11"  # on the opening balance
+    assert rows["Net debt, closing"][3].value == "=C13-D12"  # year 2 = year 1 closing - year 2 cash
+    assert rows["Interest (before tax)"][2].value == "=InterestRate*B13"  # on the opening balance
+    # the earnings-stripping cap: deduct up to cap x EBITDA, carry the rest; no cap ("none") deducts it all
+    assert rows["Deductible interest"][2].value == "=IF(ISNUMBER(InterestCap),MIN(C9+B11,InterestCap*C8),C9+B11)"
+    assert rows["Cash to repay debt"][2].value == "=CashConversion*C8-C9+TaxRate*C10"
 
 
 def test_exit_formulas_point_at_their_own_rows():
@@ -49,7 +52,7 @@ def test_check_cell_ties_to_financelab_irr():
     result, wb = _book()
     rows = _rows(wb["LBO"])
     assert round(D(str(rows["FinanceLab IRR at the downloaded inputs"][1].value)), 4) == D("0.2050")
-    assert rows["Check"][1].value.startswith("=IF(ABS(B17-B26)")
+    assert rows["Check"][1].value.startswith("=IF(ABS(B19-B28)")
     assert "EBITDA_N" in wb.defined_names and "NetDebt_N" in wb.defined_names
     # The holding period counts the schedule's year columns (C..D for 2 years), so it can't drift from them.
     assert _rows(wb["Inputs"])["Holding period"][1].value == "=COLUMNS(LBO!C7:D7)"

@@ -2,7 +2,8 @@
 
 Entry:  EV_0 = entry multiple x EBITDA_0;  net debt_0 = leverage x EBITDA_0;  equity_0 = EV_0 - net debt_0.
 Year t: EBITDA_t = EBITDA_t-1 x (1 + g)
-        cash_t   = cash conversion x EBITDA_t - interest rate x net debt_t-1 x (1 - tax)
+        interest_t = interest rate x net debt_t-1
+        cash_t   = cash conversion x EBITDA_t - interest_t + tax x deductible interest_t
         net debt_t = net debt_t-1 - cash_t   (every euro of cash pays down debt: a full "cash sweep")
 Exit:   equity_N = max(0, exit multiple x EBITDA_N - net debt_N);  MOIC = equity_N / equity_0;  IRR = MOIC^(1/N) - 1.
 
@@ -10,6 +11,13 @@ Cash conversion is unlevered free cash flow / EBITDA (after tax on EBIT, capex a
 FCFF minus after-tax interest: the cash left for lenders after the interest tax shield. Interest is charged on the
 opening balance, which avoids the circularity of interest on the average balance (a workbook would need iteration).
 Fees, dividends during the hold and debt tranches are left out. Rates are Decimal fractions (0.10 = 10%).
+
+Interest cap (optional): the Dutch earnings-stripping rule (art. 15b Wet Vpb 1969) lets net interest be deducted only
+up to 24.5% of tax EBITDA ("gecorrigeerde winst"), or EUR 1 million if higher, for years from 1 January 2025
+(Belastingdienst, checked 10 December 2026). What doesn't fit is carried forward without time limit:
+        deductible_t = min(interest_t + carried_t-1, cap x EBITDA_t);  carried_t = interest_t + carried_t-1 - deductible_t
+EBITDA stands in for tax EBITDA, and the EUR 1 million floor is left out (it matters only for small deals).
+Interest still carried forward at exit is not valued.
 """
 
 from dataclasses import dataclass
@@ -29,6 +37,7 @@ class LboInputs:
     tax_rate: Decimal
     exit_multiple: Decimal  # EV / EBITDA received at exit
     years: int  # holding period
+    interest_cap: Decimal | None = None  # deductible net interest / EBITDA; None = all interest deductible
 
 
 @dataclass(frozen=True)
@@ -37,6 +46,8 @@ class LboYear:
     interest: Money  # before tax
     free_cash_flow: Money  # after after-tax interest; all of it repays debt
     net_debt: Money  # closing
+    deductible_interest: Money  # this year's deduction, carried-forward interest included
+    carried_forward: Money  # interest not yet deducted, at year end
 
 
 @dataclass(frozen=True)
@@ -66,6 +77,8 @@ def lbo(i: LboInputs) -> Tagged[LboResult]:
         return _missing("holding period must be at least one year")
     if not 0 <= i.tax_rate < 1:
         return _missing("tax rate must be at least 0% and below 100%")
+    if i.interest_cap is not None and i.interest_cap < 0:
+        return _missing("the interest deduction cap can't be negative")
     if i.entry_ebitda.amount <= 0:
         return _missing("an LBO needs positive EBITDA to borrow against")
     ccy = i.entry_ebitda.currency
@@ -74,13 +87,17 @@ def lbo(i: LboInputs) -> Tagged[LboResult]:
     equity = entry_ev - debt
     if equity <= 0:
         return _missing("debt is at least the purchase price, so the fund puts in no equity and returns are undefined")
-    ebitda, rows = i.entry_ebitda.amount, []
+    ebitda, rows, carried = i.entry_ebitda.amount, [], Decimal(0)
     for _ in range(i.years):
         ebitda *= 1 + i.ebitda_growth
         interest = i.interest_rate * debt
-        cash = i.cash_conversion * ebitda - interest * (1 - i.tax_rate)
+        due = interest + carried
+        deductible = due if i.interest_cap is None else min(due, i.interest_cap * ebitda)
+        carried = due - deductible
+        cash = i.cash_conversion * ebitda - interest + i.tax_rate * deductible
         debt -= cash
-        rows.append(LboYear(Money(ebitda, ccy), Money(interest, ccy), Money(cash, ccy), Money(debt, ccy)))
+        rows.append(LboYear(Money(ebitda, ccy), Money(interest, ccy), Money(cash, ccy), Money(debt, ccy),
+                            Money(deductible, ccy), Money(carried, ccy)))
     exit_ev = i.exit_multiple * ebitda
     exit_equity = max(Decimal(0), exit_ev - debt)
     moic = exit_equity / equity

@@ -4,6 +4,7 @@ from datetime import date, timedelta
 from decimal import Decimal as D
 
 import pytest
+from sqlalchemy import update
 
 from financelab.core.risk import sharpe, volatility
 from financelab.core.values import Provenance
@@ -102,10 +103,22 @@ def test_minimum_variance_inputs(session):
         minimum_variance(session, ["AAA", "aaa"], TODAY)
     with pytest.raises(LookupError, match="no stored prices for NONE"):
         minimum_variance(session, ["AAA", "NONE"], TODAY)
-    session.add(Price(symbol="EEE", price_date=START, close=D(10), currency="EUR", provenance="SOURCED", source=ADJUSTED_SOURCE))
+    session.add(Price(symbol="GGG", price_date=START, close=D(10), currency="GBP", provenance="SOURCED", source=ADJUSTED_SOURCE))
     session.flush()
-    with pytest.raises(ValueError, match="different currencies"):
-        minimum_variance(session, ["AAA", "EEE"], START + timedelta(weeks=8))
+    with pytest.raises(ValueError, match="only a EUR and USD mix"):
+        minimum_variance(session, ["AAA", "GGG"], START + timedelta(weeks=8))
+
+
+def test_a_dollar_and_euro_mix_is_measured_in_euros(session):
+    """BBB re-stored as a euro ticker. With the dollar flat at 1.25 per euro, AAA's euro returns equal its dollar
+    returns, so the hand example's weights (0.2 / 0.8) come back, now with the conversion stated."""
+    seed_pair(session)
+    session.execute(update(Price).where(Price.symbol == "BBB").values(currency="EUR"))
+    days = [START + timedelta(days=k) for k in range(8 * 7 + 5)]
+    fx = lambda key, start: "TIME_PERIOD,OBS_VALUE\n" + "".join(f"{d},1.25\n" for d in days)  # noqa: E731
+    r = minimum_variance(session, ["AAA", "BBB"], START + timedelta(weeks=8), fx=fx)
+    assert r.currency == "EUR" and "ECB euro reference rate" in r.conversion
+    assert r.assets[0].weight.value == pytest.approx(D("0.2"), abs=D("1e-4"))
 
 
 def test_euro_ticker_uses_the_euro_risk_free_rate(session):
@@ -124,3 +137,20 @@ def test_euro_ticker_uses_the_euro_risk_free_rate(session):
     r = risk_metrics(session, "EURO", TODAY)
     assert r.risk_free.value == pytest.approx(D("0.020201"), abs=D("1e-6"))
     assert "continuously compounded" in r.risk_free.source
+
+
+def test_in_euros_converts_dollar_closes_and_uses_the_euro_risk_free_rate(session):
+    """Flat at 1.25 dollars per euro: the euro returns equal the dollar ones, so volatility is unchanged; the
+    Sharpe ratio now uses the euro rate (2% continuous = 2.0201% a year), and the conversion is stated."""
+    from financelab.ingestion.ecb import EUR_RATE_SERIES
+
+    seed(session)
+    session.add(Rate(series=EUR_RATE_SERIES, rate_date=START, value=D("0.02"), provenance="SOURCED", source="illustrative"))
+    session.flush()
+    days = [START + timedelta(days=k) for k in range(10 * 7 + 5)]
+    fx = lambda key, start: "TIME_PERIOD,OBS_VALUE\n" + "".join(f"{d},1.25\n" for d in days)  # noqa: E731
+    usd, eur = risk_metrics(session, "TEST", TODAY), risk_metrics(session, "TEST", TODAY, in_eur=True, fx=fx)
+    assert (usd.currency, eur.currency) == ("USD", "EUR") and usd.conversion is None
+    assert "ECB euro reference rate" in eur.conversion
+    assert eur.volatility.value == pytest.approx(usd.volatility.value, abs=D("1e-6"))
+    assert eur.risk_free.value == pytest.approx(D("0.020201"), abs=D("1e-6"))

@@ -39,6 +39,10 @@ DFR_SERIES = "ECB_DFR"
 DFR_SOURCE = f"Source: ECB statistics, deposit facility rate ({ecb.DFR_KEY}), dates of change"
 DFR_START = "1999-01-01"  # the whole history: one row per decision, a few dozen rows
 
+FX_DAILY_SERIES = "EURUSD_DAILY"
+FX_DAILY_SOURCE = f"Source: ECB statistics, euro reference rate, US dollars per euro ({ecb.EURUSD_KEY}), daily"
+FX_DAILY_YEARS = 6  # as far back as the stored weekly prices go
+
 SPF_SERIES = "EA_SPF_HICP_"  # + the horizon: a target year ("2027") or "LT" (longer term)
 SPF_SOURCE = "Source: ECB statistics, Survey of Professional Forecasters, HICP inflation, average point forecast"
 
@@ -110,6 +114,23 @@ def ingest_curve(session: Session, *, fetch: Callable = ecb.series_csv, today: d
 def ingest_policy_rate(session: Session, *, fetch: Callable = ecb.series_csv) -> int:
     """Store every deposit facility rate decision since 1999."""
     return _store_rates(session, DFR_SERIES, DFR_SOURCE, parse_ecb_csv(fetch(ecb.DFR_KEY, DFR_START)))
+
+
+def parse_fx_daily(csv_text: str) -> list[tuple[date, Decimal]]:
+    """(day, US dollars per euro). The rate is a price, not a percent, so it is stored as published."""
+    out = []
+    for r in _rows(csv_text, ("TIME_PERIOD", "OBS_VALUE")):
+        value = Decimal(r["OBS_VALUE"].strip())
+        if not Decimal("0.5") < value < Decimal("2.5"):  # EUR/USD has stayed between 0.82 and 1.60 since 1999
+            raise ValueError(f"EUR/USD {value} on {r['TIME_PERIOD']} is implausible; check the ECB file")
+        out.append((date.fromisoformat(r["TIME_PERIOD"]), value))
+    return out
+
+
+def ingest_eurusd_daily(session: Session, today: date, *, fetch: Callable = ecb.series_csv) -> int:
+    """Store the daily euro reference rate in dollars for the last FX_DAILY_YEARS years (published rates aren't revised)."""
+    return _store_rates(session, FX_DAILY_SERIES, FX_DAILY_SOURCE,
+                        parse_fx_daily(fetch(ecb.EURUSD_KEY, f"{today.year - FX_DAILY_YEARS}-01-01")))
 
 
 def ingest_spf(session: Session, *, fetch: Callable = ecb.series_csv, today: date) -> int:

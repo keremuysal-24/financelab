@@ -38,6 +38,8 @@ def lbo_workbook(i: LboInputs, result: LboResult) -> Workbook:
         ("Cash conversion", "CashConversion", i.cash_conversion, "% of EBITDA", PCT),
         ("Tax rate", "TaxRate", i.tax_rate, "%", PCT),
         ("Exit multiple", "ExitMultiple", i.exit_multiple, "x EBITDA", MULT),
+        # "none" = all interest deductible; 24.5% = the Dutch earnings-stripping rule (art. 15b Wet Vpb, from 2025)
+        ("Interest deduction cap", "InterestCap", "none" if i.interest_cap is None else i.interest_cap, "% of EBITDA", PCT),
     ]
     for label, name, value, unit, fmt in rows:
         ws.append([label, value, unit, "ASSUMPTION"])
@@ -67,46 +69,50 @@ def lbo_workbook(i: LboInputs, result: LboResult) -> Workbook:
         c.font = BOLD
     s.append(["EBITDA", "=EntryEBITDA"])  # row 8
     s.append(["Interest (before tax)", None])  # row 9
-    s.append(["Cash to repay debt", None])  # row 10
-    s.append(["Net debt, closing", "=EntryDebt"])  # row 11
+    s.append(["Deductible interest", None])  # row 10
+    s.append(["Interest carried forward", 0])  # row 11
+    s.append(["Cash to repay debt", None])  # row 12
+    s.append(["Net debt, closing", "=EntryDebt"])  # row 13
     for t in range(1, i.years + 1):
         col, prev = get_column_letter(t + 2), get_column_letter(t + 1)
         s[f"{col}8"] = f"={prev}8*(1+Growth)"
-        s[f"{col}9"] = f"=InterestRate*{prev}11"  # on the opening balance: no circularity
-        s[f"{col}10"] = f"=CashConversion*{col}8-{col}9*(1-TaxRate)"
-        s[f"{col}11"] = f"={prev}11-{col}10"
+        s[f"{col}9"] = f"=InterestRate*{prev}13"  # on the opening balance: no circularity
+        s[f"{col}10"] = f"=IF(ISNUMBER(InterestCap),MIN({col}9+{prev}11,InterestCap*{col}8),{col}9+{prev}11)"
+        s[f"{col}11"] = f"={col}9+{prev}11-{col}10"
+        s[f"{col}12"] = f"=CashConversion*{col}8-{col}9+TaxRate*{col}10"
+        s[f"{col}13"] = f"={prev}13-{col}12"
     _name(wb, "EBITDA_N", f"LBO!${last}$8")
-    _name(wb, "NetDebt_N", f"LBO!${last}$11")
-    for row in s.iter_rows(min_row=8, max_row=11, min_col=2):
+    _name(wb, "NetDebt_N", f"LBO!${last}$13")
+    for row in s.iter_rows(min_row=8, max_row=13, min_col=2):
         for c in row:
             c.number_format = NUM
     s.append([])
-    s.append(["Exit"])  # row 13
-    s["A13"].font = BOLD
-    summary = [  # rows 14 onwards
-        ("Enterprise value", "=ExitMultiple*EBITDA_N", NUM),  # 14
-        ("Equity out (floored at 0)", "=MAX(0,B14-NetDebt_N)", NUM),  # 15
-        ("MOIC", "=B15/EntryEquity", MULT),  # 16
-        ("IRR", "=IF(B16>0,B16^(1/Years)-1,-1)", PCT),  # 17
-        (None, None, None),  # 18
-        ("Where the equity gain comes from", None, None),  # 19
-        ("EBITDA growth", "=(EBITDA_N-EntryEBITDA)*EntryMultiple", NUM),  # 20
-        ("Multiple expansion", "=(ExitMultiple-EntryMultiple)*EBITDA_N", NUM),  # 21
-        ("Deleveraging", "=EntryDebt-NetDebt_N", NUM),  # 22
-        ("Equity gain", "=B15-EntryEquity", NUM),  # 23
-        ("Bridge check (0 unless equity wiped out)", "=B20+B21+B22-B23", NUM),  # 24
-        (None, None, None),  # 25
-        ("FinanceLab IRR at the downloaded inputs", result.irr, PCT),  # 26
+    s.append(["Exit"])  # row 15
+    s["A15"].font = BOLD
+    summary = [  # rows 16 onwards
+        ("Enterprise value", "=ExitMultiple*EBITDA_N", NUM),  # 16
+        ("Equity out (floored at 0)", "=MAX(0,B16-NetDebt_N)", NUM),  # 17
+        ("MOIC", "=B17/EntryEquity", MULT),  # 18
+        ("IRR", "=IF(B18>0,B18^(1/Years)-1,-1)", PCT),  # 19
+        (None, None, None),  # 20
+        ("Where the equity gain comes from", None, None),  # 21
+        ("EBITDA growth", "=(EBITDA_N-EntryEBITDA)*EntryMultiple", NUM),  # 22
+        ("Multiple expansion", "=(ExitMultiple-EntryMultiple)*EBITDA_N", NUM),  # 23
+        ("Deleveraging", "=EntryDebt-NetDebt_N", NUM),  # 24
+        ("Equity gain", "=B17-EntryEquity", NUM),  # 25
+        ("Bridge check (0 unless equity wiped out)", "=B22+B23+B24-B25", NUM),  # 26
+        (None, None, None),  # 27
+        ("FinanceLab IRR at the downloaded inputs", result.irr, PCT),  # 28
         # Half a basis point: FinanceLab rounds nothing. A gap is expected once you change an input.
-        ("Check", '=IF(ABS(B17-B26)<0.00005,"OK: matches FinanceLab","Differs: inputs changed since download, or a formula was edited")', None),  # 27
+        ("Check", '=IF(ABS(B19-B28)<0.00005,"OK: matches FinanceLab","Differs: inputs changed since download, or a formula was edited")', None),  # 29
     ]
     for label, value, fmt in summary:
         s.append([label, value])
         if fmt:
             s.cell(s.max_row, 2).number_format = fmt
-    for r in (5, 17, 19, 23):
+    for r in (5, 19, 21, 25):
         s.cell(r, 1).font = BOLD
-    s.cell(26, 2).font = INPUT  # pasted from the app, so it doesn't move with the inputs
+    s.cell(28, 2).font = INPUT  # pasted from the app, so it doesn't move with the inputs
     s.column_dimensions["A"].width = 38
     for t in range(i.years + 1):
         s.column_dimensions[get_column_letter(t + 2)].width = 14

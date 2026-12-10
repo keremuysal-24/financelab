@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import ToolHero from "@/components/ToolHero";
+import CurrencyHedge from "./CurrencyHedge";
 import PensionFunding from "./PensionFunding";
 import Rebalance from "./Rebalance";
 import TrackingError from "./TrackingError";
@@ -19,6 +20,7 @@ type Risk = {
   max_drawdown: Omit<Tagged, "value"> & { value: Drawdown | null };
   confidence: { value: string; display: string };
   tail: Omit<Tagged, "value"> & { value: TailRisk | null };
+  currency: string; conversion: string | null;
 };
 type Rate = { value: string; display: string };
 type TailRisk = { var: Rate; expected_shortfall: Rate; tail_observations: number };
@@ -73,7 +75,7 @@ export default function PortfolioPage() {
           </div>
           <div>
             <p className="tool-label">Output:</p>
-            <p className="tool-list">Volatility, per year<br />Sharpe ratio<br />Max drawdown<br />VaR and expected shortfall<br />Minimum-variance weights<br />Factor regression<br />Tracking error<br />Pension funding ratio<br />Rebalancing trades</p>
+            <p className="tool-list">Volatility, per year<br />Sharpe ratio<br />Max drawdown<br />VaR and expected shortfall<br />Minimum-variance weights<br />Factor regression<br />Tracking error<br />Hedged vs unhedged (EUR)<br />Pension funding ratio<br />Rebalancing trades</p>
           </div>
         </section>
 
@@ -100,6 +102,13 @@ export default function PortfolioPage() {
               Confidence (%)
               <input name="confidence" defaultValue="95" inputMode="decimal" autoComplete="off" required />
             </label>
+            <label className="tool-field">
+              Measure in
+              <select name="in_eur" defaultValue="false">
+                <option value="false">Its own currency</option>
+                <option value="true">Euros (a Dutch investor)</option>
+              </select>
+            </label>
             <button className="tool-button" disabled={busy}>{busy ? "Calculating…" : "Calculate"}</button>
           </form>
 
@@ -118,14 +127,16 @@ export default function PortfolioPage() {
                 <Figure label="Risk-free rate" formula={(result.risk_free.source ?? "").split(": http")[0] /* label only; the URL is in the API response */} t={result.risk_free} />
               </div>
               <p className="tool-meta">
-                {result.symbol}: {result.observations} weekly returns, closes {result.start_date} to {result.end_date}
+                {result.symbol}: {result.observations} weekly returns in {result.currency}, closes {result.start_date} to {result.end_date}
               </p>
+              {result.conversion && <p className="tool-meta">{result.conversion}</p>}
             </>
           )}
         </section>
         <MinVariance />
         <FactorRegression />
         <TrackingError />
+        <CurrencyHedge />
         <PensionFunding />
         <Rebalance />
         <p className="tool-foot"><Link href="/">All tools</Link></p>
@@ -139,6 +150,7 @@ type MinVar = {
   start_date: string; end_date: string; observations: number;
   assets: { symbol: string; weight: Tagged; volatility: Tagged }[];
   portfolio_volatility: Tagged;
+  currency: string; conversion: string | null;
 };
 
 function MinVariance() {
@@ -169,7 +181,8 @@ function MinVariance() {
       <p className="tool-hint">
         The mix of these tickers with the lowest volatility, from how their weekly returns moved together
         (w = Σ⁻¹1 / 1ᵀΣ⁻¹1). It needs no return forecasts. Short sales are allowed, so a weight can be negative.
-        Only weeks where every ticker has a close are used.
+        Only weeks where every ticker has a close are used. Euro and dollar tickers can be mixed: returns are then
+        measured in euros, with each dollar close converted at the ECB rate of its week.
       </p>
       <form className="tool-form" onSubmit={onSubmit}>
         <label className="tool-field">
@@ -210,9 +223,10 @@ function MinVariance() {
             <p className="tool-missing">Not available: {result.portfolio_volatility.missing_reason}</p>
           )}
           <p className="tool-meta">
-            {result.observations} shared weekly returns, closes {result.start_date} to {result.end_date} ·
+            {result.observations} shared weekly returns in {result.currency}, closes {result.start_date} to {result.end_date} ·
             {" "}{result.portfolio_volatility.provenance.toLowerCase()} · rounded for display · past covariances, not a forecast
           </p>
+          {result.conversion && <p className="tool-meta">{result.conversion}</p>}
         </div>
       )}
     </section>

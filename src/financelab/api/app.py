@@ -23,6 +23,8 @@ from financelab.services.company_snapshot import company_snapshot
 from financelab.services.comps import compute_comps
 from financelab.services.data_quality import data_inventory, price_quality_report
 from financelab.services.factors import factor_regression
+from financelab.services.hedging import hedge_report
+from financelab.services.housing import dutch_house_prices
 from financelab.services.football_field import football_field
 from financelab.services.company_valuation import fetch_company, overrides_from_text, value_company
 from financelab.services.macro import (
@@ -33,7 +35,7 @@ from financelab.core.lbo import lbo
 from financelab.reports.lbo_workbook import lbo_workbook
 from financelab.services.lbo import compute_lbo, parse_lbo_inputs
 from financelab.services.parsing import number
-from financelab.services.pension import compute_funding
+from financelab.services.pension import compute_funding, compute_funding_on_curve
 from financelab.services.rebalance import compute_rebalance
 from financelab.services.scenarios import dcf_scenarios
 from financelab.services.tracking import tracking_report
@@ -188,6 +190,7 @@ class LboIn(BaseModel):
     tax_rate: str  # percent
     exit_multiple: str  # x EBITDA
     years: str
+    interest_cap: str = ""  # percent of EBITDA; blank = all interest deductible
     currency: str = "EUR"
 
 
@@ -233,13 +236,13 @@ def get_session() -> Iterator[Session]:
 # Rates get a percent display, beta three decimals, everything else money-style.
 RATE_KEYS = {"erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
              "nwc_pct_of_change", "risk_free", "country_risk_premium", "cost_of_equity", "cost_of_debt", "wacc", "r_squared",
-             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence", "weight", "portfolio_volatility", "irr", "irr_grid", "move", "funding_ratio", "hedge_ratio", "tracking_error", "active_return", "target", "turnover"}
+             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence", "weight", "portfolio_volatility", "irr", "irr_grid", "move", "funding_ratio", "hedge_ratio", "tracking_error", "active_return", "target", "turnover", "cumulative", "annualised", "currency_effect", "hedge_carry", "ours", "real"}
 BETA_KEYS = {"beta", "beta_used"}
 YEAR_KEYS = {"liability_duration"}  # durations: 12.3456 -> "12.35 years"
 BP_KEYS = {"slope_10y_2y", "actual_minus_rule", "rate_shock"}  # spreads in basis points: 0.0052 -> "+52 bp"
 PP_KEYS = {"gap": 1, "r_minus_g": 2, "change": 2, "snowball": 2, "stock_flow": 2, "error_first": 1, "error_latest": 1, "naive_error": 1,
            "mean_error": 2, "mean_absolute_error": 2, "rmse": 2, "drift": 1, "band": 1}  # percentage points, to n decimals
-ONE_DP_KEYS = {"nl", "euro_area", "forecast", "outcome_first", "outcome_latest", "naive"}  # Eurostat publishes rates to 0.1 point: 0.03 -> "3.0%"
+ONE_DP_KEYS = {"nl", "euro_area", "forecast", "outcome_first", "outcome_latest", "naive", "published"}  # Eurostat publishes rates to 0.1 point: 0.03 -> "3.0%"
 MULTIPLE_KEYS = {"net_debt_to_ebitda", "ev_ebitda", "ev_ebit", "pe", "moic",
                  "low", "q1", "median", "q3", "high"}  # the last five: PeerStats fields (ValueRange low/high are Money)
 
@@ -478,6 +481,15 @@ def macro_inflation(session: Session = Depends(get_session, scope="function")) -
     }
 
 
+@app.get("/api/macro/house-prices")
+def macro_house_prices(session: Session = Depends(get_session, scope="function")) -> dict:
+    """Dutch existing-home prices (CBS 85773NED): last 13 months, nominal vs real growth, worst falls on record."""
+    try:
+        return _jsonable(dutch_house_prices(session))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
 @app.get("/api/macro/inflation/period")
 def macro_period_inflation(start: str, end: str, session: Session = Depends(get_session, scope="function")) -> dict:
     """Dutch CPI inflation between two months (YYYY-MM), in total and per year."""
@@ -579,7 +591,7 @@ def data_inventory_endpoint(session: Session = Depends(get_session, scope="funct
 
 
 @app.get("/api/portfolio/risk")
-def portfolio_risk(symbol: str, years: int = 5, risk_free: str = "", confidence: str = "95", today: date | None = None,
+def portfolio_risk(symbol: str, years: int = 5, risk_free: str = "", confidence: str = "95", in_eur: bool = False, today: date | None = None,
                    session: Session = Depends(get_session, scope="function")) -> dict:
     """Risk metrics from stored weekly closes. risk_free and confidence are typed in percent; blank uses the stored 10y yield."""
     if not 1 <= years <= 20:
@@ -589,7 +601,7 @@ def portfolio_risk(symbol: str, years: int = 5, risk_free: str = "", confidence:
         c = number("Confidence", confidence) / 100
         if not Decimal("0.5") <= c < 1:
             raise ValueError("Confidence: must be at least 50 and below 100")
-        return _jsonable(risk_metrics(session, symbol, today or date.today(), years, rf, c))
+        return _jsonable(risk_metrics(session, symbol, today or date.today(), years, rf, c, in_eur))
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except LookupError as e:
@@ -604,6 +616,18 @@ def portfolio_tracking(symbol: str, benchmark: str = "", years: int = 5, today: 
         raise HTTPException(status_code=422, detail="Years: must be between 1 and 20")
     try:
         return _jsonable(tracking_report(session, symbol, today or date.today(), benchmark or None, years))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/portfolio/funding-curve")
+def portfolio_funding_curve(assets: str, asset_duration: str, payment: str, years: str, today: date | None = None,
+                            session: Session = Depends(get_session, scope="function")) -> dict:
+    """The same funding ratio with euro liabilities discounted on the stored ECB AAA curve instead of one flat rate."""
+    try:
+        return _jsonable(compute_funding_on_curve(session, today or date.today(), assets, asset_duration, payment, years))
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except LookupError as e:
@@ -646,6 +670,21 @@ def portfolio_min_variance(symbols: str, years: int = 5, today: date | None = No
         raise HTTPException(status_code=422, detail=str(e))
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+class HedgeIn(BaseModel):
+    symbol: str = Field(min_length=1, max_length=16)
+
+
+@app.post("/api/portfolio/hedging")  # POST: it downloads and stores data before calculating
+def portfolio_hedging(body: HedgeIn, today: date | None = None, session: Session = Depends(get_session, scope="function")) -> dict:
+    """A US-dollar share seen by a euro investor: dollar return, euro return unhedged, and with a rolling one-month hedge."""
+    try:
+        return _jsonable(hedge_report(session, body.symbol, today or date.today()))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 class FactorsIn(BaseModel):

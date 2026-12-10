@@ -9,6 +9,7 @@ type Report = {
   symbol: string; benchmark: string; currency: string; start_date: string; end_date: string;
   tracking: { value: { tracking_error: Shown; active_return: Shown; information_ratio: Tag; observations: number } | null; missing_reason: string | null };
   beta: { value: { beta: Shown; r_squared: Shown } | null; missing_reason: string | null };
+  conversion: string | null;
 };
 
 // The active manager's scorecard: how far a holding strays from its benchmark, and whether straying paid.
@@ -45,7 +46,8 @@ export default function TrackingError() {
       <p className="tool-hint">
         How far does a holding stray from its index, and does the straying pay? Tracking error is the yearly volatility of
         the return difference; the information ratio is the extra return earned per unit of it. Leave the benchmark blank
-        for the stored index in the same currency (S&amp;P 500 for USD, AEX for EUR).
+        for the stored index in the same currency (S&amp;P 500 for USD, AEX for EUR). A dollar holding against a euro
+        index is compared in euros.
       </p>
       <form className="tool-form" onSubmit={onSubmit}>
         <label className="tool-field">Ticker<input name="symbol" placeholder="e.g. WKL.AS" autoComplete="off" required maxLength={12} /></label>
@@ -69,6 +71,7 @@ export default function TrackingError() {
             {r.symbol} vs {r.benchmark}, both in {r.currency}, {t.observations} weekly returns from {r.start_date} to {r.end_date}.
             Adjusted closes (dividends included) for both; Yahoo Finance, unofficial, personal use. Calculated; not advice.
           </p>
+          {r.conversion && <p className="tool-meta">{r.conversion}</p>}
         </>
       )}
     </section>

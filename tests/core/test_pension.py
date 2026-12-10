@@ -46,3 +46,21 @@ def test_bad_inputs_are_missing():
 def test_mixed_currencies_are_refused():
     with pytest.raises(CurrencyMismatchError):
         funding(eur(220), D(0), Money(D(100), "USD"), 2, D(0))
+
+
+def test_zero_rates_interpolate_linearly_and_stay_flat_outside_the_curve():
+    from financelab.core.pension import zero_rates
+
+    # points at 1y 1% and 3y 3%: year 2 halfway = 2%; year 4 beyond the curve stays at 3%
+    assert zero_rates({D(1): D("0.01"), D(3): D("0.03")}, 4) == [D("0.01"), D("0.02"), D("0.03"), D("0.03")]
+    assert zero_rates({D("0.25"): D("0.02"), D(2): D("0.04")}, 1)[0] == D("0.02") + D("0.02") * D("0.75") / D("1.75")
+
+
+def test_funding_on_a_curve_by_hand():
+    # Pay 100 in years 1 and 2; zero rates 0% and 10%: PV = 100 + 100 / 1.21 = 182.64, funding ratio 220 / 182.64.
+    # Modified duration = (1 x 100 / 1^2 + 2 x 100 / 1.1^3) / 182.64 = (100 + 150.26) / 182.64 = 1.370 years.
+    from financelab.core.pension import funding_on_curve
+
+    f = funding_on_curve(eur(220), D(0), eur(100), 2, {D(1): D(0), D(2): D("0.1")}).value
+    assert round(f.liabilities.amount, 2) == D("182.64") and round(f.funding_ratio, 4) == D("1.2045")
+    assert round(f.liability_duration, 3) == D("1.370")

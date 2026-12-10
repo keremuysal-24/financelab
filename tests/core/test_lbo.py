@@ -42,6 +42,18 @@ def test_tax_shield_lowers_the_cost_of_interest():
     assert r.years[0].free_cash_flow == eur("17.5")
 
 
+def test_dutch_interest_cap_shrinks_the_tax_shield_and_carries_the_rest_forward():
+    # Year 1, 25% tax, cap 24.5% of EBITDA: room 0.245 x 110 = 26.95 of the 50 interest; 23.05 carried forward.
+    # Cash 55 - 50 + 0.25 x 26.95 = 11.7375 (17.5 without the cap). Year 2: net debt 488.2625, interest 48.82625,
+    # due 48.82625 + 23.05 = 71.87625, room 0.245 x 121 = 29.645, carried 42.23125.
+    r = lbo(LboInputs(**{**BASE.__dict__, "tax_rate": D("0.25"), "interest_cap": D("0.245")})).value
+    y1, y2 = r.years
+    assert (y1.deductible_interest, y1.carried_forward, y1.free_cash_flow) == (eur("26.95"), eur("23.05"), eur("11.7375"))
+    assert y2.net_debt == eur("488.2625") - y2.free_cash_flow and y2.carried_forward == eur("42.23125")
+    uncapped = lbo(LboInputs(**{**BASE.__dict__, "tax_rate": D("0.25")})).value
+    assert uncapped.years[0].carried_forward == eur(0) and r.irr < uncapped.irr
+
+
 def test_equity_wiped_out_is_a_total_loss():
     r = lbo(LboInputs(**{**BASE.__dict__, "exit_multiple": D(4)})).value  # exit EV 484 = net debt
     assert r.exit_equity == eur(0) and r.moic == 0 and r.irr == -1

@@ -32,6 +32,8 @@ def parse_lbo_inputs(text: dict[str, str], currency: str) -> LboInputs:
         tax_rate=pct("Tax rate", "tax_rate"),
         exit_multiple=number("Exit multiple", text["exit_multiple"]),
         years=int(years),
+        # blank = no cap; 24.5 = the Dutch earnings-stripping rule
+        interest_cap=pct("Interest deduction cap", "interest_cap") if text.get("interest_cap", "").strip() else None,
     )
 
 

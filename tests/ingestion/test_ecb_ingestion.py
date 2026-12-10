@@ -98,3 +98,12 @@ def test_ingest_policy_rate_and_spf(session):
     spf = session.scalars(select(MacroObservation).where(MacroObservation.series == SPF_SERIES + "2000",
                                                          MacroObservation.period == date(1999, 10, 1))).one()
     assert (spf.value, spf.unit, spf.provenance) == (Decimal("0.025"), "fraction", "SOURCED")
+
+
+def test_daily_fx_is_stored_as_published_not_as_a_percent():
+    from financelab.ingestion.ecb import parse_fx_daily
+
+    text = "KEY,TIME_PERIOD,OBS_VALUE\nEXR.D.USD.EUR.SP00.A,2026-03-05,\nEXR.D.USD.EUR.SP00.A,2026-03-06,1.0850\n"
+    assert parse_fx_daily(text) == [(date(2026, 3, 6), Decimal("1.0850"))]  # the blank day is skipped
+    with pytest.raises(ValueError, match="implausible"):
+        parse_fx_daily(text.replace("1.0850", "108.50"))

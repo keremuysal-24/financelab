@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import ToolHero from "@/components/ToolHero";
+import HousePrices from "./HousePrices";
 import { SECTIONS } from "@/lib/sections";
 import { FormEvent, useCallback, useEffect, useState, ViewTransition } from "react";
 
@@ -120,6 +121,7 @@ export default function MacroPage() {
           </section>
         )}
 
+        <HousePrices />
         <NlVsEuroArea />
         <RealPolicyRate />
         <TaylorRule />
