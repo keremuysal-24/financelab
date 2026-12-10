@@ -4,6 +4,9 @@ import { SECTIONS } from "@/lib/sections";
 // One page for every section that has no page of its own yet (Returns has app/returns).
 // Any other URL hits notFound() below.
 
+// Every page is prerendered from generateStaticParams, so waiting on params costs nothing here.
+export const instant = false;
+
 export function generateStaticParams() {
   return SECTIONS.filter((s) => !s.built).map((s) => ({ section: s.slug }));
 }

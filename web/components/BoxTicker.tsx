@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { getImageProps } from "next/image";
+import Image, { getImageProps } from "next/image";
 import { useEffect, useRef } from "react";
 import { preload } from "react-dom";
 import { SECTIONS } from "@/lib/sections";
@@ -72,8 +72,11 @@ export default function BoxTicker() {
             <li key={`${set}-${s.slug}`} aria-hidden={set > 0 || undefined}>
               <Link href={`/${s.slug}`} transitionTypes={s.hero ? ["open-tool"] : undefined} className={`box tone-${s.slug}`} tabIndex={set > 0 ? -1 : undefined}>
                 <div className="box-sleeve">
-                  {/* placeholder cover: section tone + name until real artwork exists */}
-                  <div className="box-cover" aria-hidden="true">{s.name}</div>
+                  {/* cover: the tool's hero photo; sections with no page yet keep their tone colour */}
+                  <div className={`box-cover${s.hero ? " box-cover-photo" : ""}`} aria-hidden="true">
+                    {s.hero && <Image src={s.hero} alt="" fill sizes="265px" className="box-cover-img" />}
+                    <span>{s.name}</span>
+                  </div>
                 </div>
                 <div className="box-text">
                   <strong>{s.name}</strong>

@@ -20,8 +20,8 @@ export default function TopBar() {
   if (path === "/" || SECTIONS.some((s) => s.hero && (path === `/${s.slug}` || path.startsWith(`/${s.slug}/`)))) return null;
   return (
     <header className="topbar">
-      <nav className="topbar-links" aria-label="Sections">
-        <Link href="/" className="topbar-logo" aria-label="Finlab home">F</Link>
+      <nav className="home-links" aria-label="Sections">
+        <Link href="/" className="home-mark" aria-label="Finlab home">F.</Link>
         {LINKS.map(({ href, label }) => (
           <Link key={href} href={href} aria-current={isCurrent(href, path) ? "page" : undefined}>
             {label}

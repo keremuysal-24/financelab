@@ -1,7 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import ToolHero from "@/components/ToolHero";
+import { SECTIONS } from "@/lib/sections";
+import { useState, ViewTransition, type FormEvent } from "react";
+
+const HERO = SECTIONS.find((s) => s.slug === "portfolio")!.hero!;
 
 // Values arrive as strings from the API so they are never turned into floats.
 type Tagged = { value: string | null; display: string | null; provenance: string; source: string | null; missing_reason: string | null };
@@ -43,18 +47,11 @@ export default function PortfolioPage() {
   }
 
   return (
+    // slides up and fades in over the home page when opened from a home box (CSS: .tool-in in globals.css)
+    <ViewTransition enter={{ "open-tool": "tool-in", default: "none" }} default="none">
     <div className="tool-page">
-      {/* no cover photo yet: a plain dark cover */}
-      <header className="tool-hero tool-hero-plain">
-        <nav className="home-links" aria-label="More">
-          <Link href="/" className="home-mark" aria-label="Finlab home">F.</Link>
-          <Link href="/notes">IBEB</Link>
-          <Link href="/blog">Blog</Link>
-        </nav>
-        <h1>portfolio</h1>
-        <p className="tool-hero-kind">Risk metrics</p>
-        <p className="tool-hero-tag">2026</p>
-      </header>
+      {/* Photo: Mohan Nannapaneni on Pexels (pexels.com/photo/13231557), free under the Pexels licence */}
+      <ToolHero src={HERO} title="portfolio" kind="Risk metrics" tag="Stored weekly prices" />
 
       <main className="tool-body">
         <section className="tool-intro">
@@ -127,6 +124,7 @@ export default function PortfolioPage() {
         <p className="tool-foot"><Link href="/">All tools</Link></p>
       </main>
     </div>
+    </ViewTransition>
   );
 }
 
