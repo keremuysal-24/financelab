@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Personal bank exports (spending analyzer): keep them here, never commit them
+private/

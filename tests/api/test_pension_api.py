@@ -1,0 +1,21 @@
+from fastapi.testclient import TestClient
+
+from financelab.api.app import app
+
+client = TestClient(app)
+
+# Illustrative, not a real fund: see tests/core/test_pension.py
+Q = {"assets": "220", "asset_duration": "0", "payment": "100", "years": "2", "rate": "0"}
+
+
+def test_funding_hand_checkable_as_strings():
+    r = client.get("/api/portfolio/funding", params=Q)
+    assert r.status_code == 200
+    f = r.json()["value"]
+    assert f["funding_ratio"] == {"value": "1.1", "display": "110.00%"}
+    assert f["shocked"][4]["rate_shock"]["display"] == "+100 bp"
+
+
+def test_funding_bad_years_is_422():
+    r = client.get("/api/portfolio/funding", params={**Q, "years": "1.5"})
+    assert r.status_code == 422 and "whole number" in r.json()["detail"]

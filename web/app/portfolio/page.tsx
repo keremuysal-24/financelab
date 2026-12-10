@@ -2,6 +2,9 @@
 
 import Link from "next/link";
 import ToolHero from "@/components/ToolHero";
+import PensionFunding from "./PensionFunding";
+import Rebalance from "./Rebalance";
+import TrackingError from "./TrackingError";
 import { SECTIONS } from "@/lib/sections";
 import { useState, ViewTransition, type FormEvent } from "react";
 
@@ -70,7 +73,7 @@ export default function PortfolioPage() {
           </div>
           <div>
             <p className="tool-label">Output:</p>
-            <p className="tool-list">Volatility, per year<br />Sharpe ratio<br />Max drawdown<br />VaR and expected shortfall<br />Minimum-variance weights<br />Factor regression</p>
+            <p className="tool-list">Volatility, per year<br />Sharpe ratio<br />Max drawdown<br />VaR and expected shortfall<br />Minimum-variance weights<br />Factor regression<br />Tracking error<br />Pension funding ratio<br />Rebalancing trades</p>
           </div>
         </section>
 
@@ -122,6 +125,9 @@ export default function PortfolioPage() {
         </section>
         <MinVariance />
         <FactorRegression />
+        <TrackingError />
+        <PensionFunding />
+        <Rebalance />
         <p className="tool-foot"><Link href="/">All tools</Link></p>
       </main>
     </div>

@@ -8,6 +8,7 @@ import Overview from "./Overview";
 import CompanyDcf, { post, type FetchSummary } from "./CompanyDcf";
 import TradingComps from "./Comps";
 import ManualDcf from "./ManualDcf";
+import Lbo from "./Lbo";
 
 const HERO = SECTIONS.find((s) => s.slug === "company")!.hero!;
 
@@ -17,6 +18,7 @@ const TABS = [
   { id: "dcf", label: "DCF" },
   { id: "comps", label: "Comps & football field" },
   { id: "mechanics", label: "DCF mechanics" },
+  { id: "lbo", label: "LBO" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
 
@@ -75,7 +77,7 @@ export default function CompanyPage() {
         </div>
         <div>
           <p className="tool-label">Output:</p>
-          <p className="tool-list">One-page screen<br />DCF value per share<br />Peer multiples<br />Football field</p>
+          <p className="tool-list">One-page screen<br />DCF value per share<br />Peer multiples<br />Football field<br />LBO returns</p>
         </div>
       </section>
       <form className="panel form" onSubmit={onLoad}>
@@ -107,6 +109,7 @@ export default function CompanyPage() {
       {panel("dcf", <CompanyDcf key={ticker} ticker={ticker} />)}
       {panel("comps", <TradingComps key={ticker} ticker={ticker} />)}
       {panel("mechanics", <ManualDcf />)}
+      {panel("lbo", <Lbo />)}
       <p className="sheet-foot"><Link href="/">← All tools</Link></p>
     </main>
     </div>

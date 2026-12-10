@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import Scenarios from "./Scenarios";
 
 // Every number arrives from the API as a string (never a float); this page only displays them.
 export type Tag = { value: unknown; display: string | null; provenance: string; source: string | null; missing_reason: string | null };
@@ -96,6 +97,7 @@ export default function CompanyDcf({ ticker }: { ticker: string | null }) {
   const [base, setBase] = useState<Valuation | null>(null); // the no-input run: its defaults and their reasoning
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(ticker ? "Valuing…" : null);
+  const formRef = useRef<HTMLFormElement>(null);
 
   async function run(label: string, work: () => Promise<void>) {
     setBusy(label);
@@ -194,7 +196,7 @@ export default function CompanyDcf({ ticker }: { ticker: string | null }) {
             <p className="meta">S sourced · C calculated · E estimated · A assumption · — not reported (hover for why). FCFF = EBIT × (1 − tax) + D&amp;A − CapEx − ΔNWC.</p>
           </div>
 
-          <form className="panel form" onSubmit={onValue} key={v.ticker}>
+          <form className="panel form" onSubmit={onValue} key={v.ticker} ref={formRef}>
             <p className="eyebrow field-wide">Your assumptions. Rates in percent (&quot;5&quot; = 5%). A blank box keeps the default shown in grey.</p>
             <Override name="erp" label="Equity risk premium (%)" t={base.erp} />
             <p className="meta">Default: <a href="https://pages.stern.nyu.edu/~adamodar/" target="_blank" rel="noreferrer">Damodaran&apos;s implied ERP</a>, updated monthly.</p>
@@ -320,6 +322,7 @@ export default function CompanyDcf({ ticker }: { ticker: string | null }) {
                   <p className="meta">Centre cell = your inputs. — means growth ≥ WACC, where the formula breaks.</p>
                 </div>
               )}
+              <Scenarios ticker={v.ticker} form={formRef} body={formBody} />
               <p className="meta">Illustrative model output from your assumptions, not investment advice.</p>
             </>
           )}

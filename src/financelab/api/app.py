@@ -21,6 +21,7 @@ from financelab.db.session import get_sessionmaker
 from financelab.reports.dcf_workbook import dcf_workbook
 from financelab.services.company_snapshot import company_snapshot
 from financelab.services.comps import compute_comps
+from financelab.services.data_quality import data_inventory, price_quality_report
 from financelab.services.factors import factor_regression
 from financelab.services.football_field import football_field
 from financelab.services.company_valuation import fetch_company, overrides_from_text, value_company
@@ -28,7 +29,14 @@ from financelab.services.macro import (
     dutch_inflation, dutch_period_inflation, euro_real_policy_rate, euro_yield_curve, nl_vs_euro_area,
     taylor_vs_ecb, debt_dynamics, cpb_forecast_accuracy,
 )
+from financelab.core.lbo import lbo
+from financelab.reports.lbo_workbook import lbo_workbook
+from financelab.services.lbo import compute_lbo, parse_lbo_inputs
 from financelab.services.parsing import number
+from financelab.services.pension import compute_funding
+from financelab.services.rebalance import compute_rebalance
+from financelab.services.scenarios import dcf_scenarios
+from financelab.services.tracking import tracking_report
 from financelab.services.risk import minimum_variance, risk_metrics
 from financelab.services.returns import compute_real_return, compute_returns, compute_xirr
 from financelab.services.valuation import compute_dcf
@@ -170,6 +178,43 @@ def valuation_dcf(body: DCFIn) -> DCFOut:
     ))
 
 
+class LboIn(BaseModel):
+    entry_ebitda: str
+    entry_multiple: str  # x EBITDA
+    leverage: str  # net debt / EBITDA at entry
+    interest_rate: str  # percent
+    ebitda_growth: str  # percent per year
+    cash_conversion: str  # percent of EBITDA
+    tax_rate: str  # percent
+    exit_multiple: str  # x EBITDA
+    years: str
+    currency: str = "EUR"
+
+
+@app.post("/api/valuation/lbo")
+def valuation_lbo(body: LboIn) -> dict:
+    """A simple LBO on typed assumptions: year-by-year debt paydown, MOIC, IRR, value-creation bridge, IRR grid."""
+    try:
+        return _jsonable(compute_lbo(body.model_dump(exclude={"currency"}), body.currency))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@app.post("/api/valuation/lbo.xlsx")
+def valuation_lbo_xlsx(body: LboIn) -> Response:
+    """The same LBO as an Excel model with live formulas: inputs, debt schedule, bridge, checks, IRR grid."""
+    try:
+        i = parse_lbo_inputs(body.model_dump(exclude={"currency"}), body.currency)  # Money rejects a bad currency code
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    r = lbo(i)
+    if r.value is None:
+        raise HTTPException(status_code=409, detail=f"no LBO to export: {r.missing_reason}")
+    buf = BytesIO()
+    lbo_workbook(i, r.value).save(buf)
+    return Response(buf.getvalue(), media_type=XLSX, headers={"Content-Disposition": 'attachment; filename="lbo-model.xlsx"'})
+
+
 # --- company valuation -------------------------------------------------------
 
 
@@ -188,13 +233,14 @@ def get_session() -> Iterator[Session]:
 # Rates get a percent display, beta three decimals, everything else money-style.
 RATE_KEYS = {"erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
              "nwc_pct_of_change", "risk_free", "country_risk_premium", "cost_of_equity", "cost_of_debt", "wacc", "r_squared",
-             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence", "weight", "portfolio_volatility"}
+             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence", "weight", "portfolio_volatility", "irr", "irr_grid", "move", "funding_ratio", "hedge_ratio", "tracking_error", "active_return", "target", "turnover"}
 BETA_KEYS = {"beta", "beta_used"}
-BP_KEYS = {"slope_10y_2y", "actual_minus_rule"}  # spreads in basis points: 0.0052 -> "+52 bp"
+YEAR_KEYS = {"liability_duration"}  # durations: 12.3456 -> "12.35 years"
+BP_KEYS = {"slope_10y_2y", "actual_minus_rule", "rate_shock"}  # spreads in basis points: 0.0052 -> "+52 bp"
 PP_KEYS = {"gap": 1, "r_minus_g": 2, "change": 2, "snowball": 2, "stock_flow": 2, "error_first": 1, "error_latest": 1, "naive_error": 1,
-           "mean_error": 2, "mean_absolute_error": 2, "rmse": 2}  # percentage points, to n decimals
+           "mean_error": 2, "mean_absolute_error": 2, "rmse": 2, "drift": 1, "band": 1}  # percentage points, to n decimals
 ONE_DP_KEYS = {"nl", "euro_area", "forecast", "outcome_first", "outcome_latest", "naive"}  # Eurostat publishes rates to 0.1 point: 0.03 -> "3.0%"
-MULTIPLE_KEYS = {"net_debt_to_ebitda", "ev_ebitda", "ev_ebit", "pe",
+MULTIPLE_KEYS = {"net_debt_to_ebitda", "ev_ebitda", "ev_ebit", "pe", "moic",
                  "low", "q1", "median", "q3", "high"}  # the last five: PeerStats fields (ValueRange low/high are Money)
 
 
@@ -209,6 +255,8 @@ def _display(x: Decimal, key: str | None) -> str:
         return f"{x:.1%}"
     if key in BETA_KEYS:
         return f"{x:.3f}"
+    if key in YEAR_KEYS:
+        return f"{x:.2f} years"
     if key in MULTIPLE_KEYS:
         return f"{x:.2f}x"
     return f"{x:,.2f}"
@@ -237,7 +285,7 @@ def _jsonable(obj, key: str | None = None):
 
 def _field(value, name: str):
     """A bare rate or beta inside a result (R², terminal share of EV) still gets a display string."""
-    if isinstance(value, Decimal) and name in RATE_KEYS | BETA_KEYS | MULTIPLE_KEYS | PP_KEYS.keys():
+    if isinstance(value, Decimal) and name in RATE_KEYS | BETA_KEYS | MULTIPLE_KEYS | BP_KEYS | YEAR_KEYS | PP_KEYS.keys():
         return {"value": _jsonable(value), "display": _display(value, name)}
     return _jsonable(value, name)
 
@@ -333,6 +381,26 @@ def company_valuation_xlsx(ticker: str, body: OverridesIn,
     wb.save(buf)
     name = f"{v.ticker.replace('.', '-')}-dcf-{v.as_of}.xlsx"
     return Response(buf.getvalue(), media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+class ScenariosIn(OverridesIn):
+    growth_shift: str = "2"  # percentage points added (bull) and taken off (bear)
+    margin_shift: str = "2"
+
+
+@app.post("/api/companies/{ticker}/scenarios")
+def company_scenarios(ticker: str, body: ScenariosIn, session: Session = Depends(get_session, scope="function")) -> list:
+    """Bear / base / bull: the DCF with starting growth and EBIT margin shifted down and up by the typed points."""
+    overrides = _overrides(body)
+    try:
+        shifts = [number(label, text) / 100 for label, text in (("Growth shift", body.growth_shift), ("Margin shift", body.margin_shift))]
+        if any(s < 0 for s in shifts):
+            raise ValueError("Shifts: type a positive number of points; bull adds it, bear takes it off")
+        return _jsonable(dcf_scenarios(session, ticker, overrides, body.today or date.today(), *shifts))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
 
 
 @app.post("/api/companies/{ticker}/snapshot")
@@ -489,6 +557,24 @@ def macro_cpb_forecasts(session: Session = Depends(get_session, scope="function"
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
+# --- data --------------------------------------------------------------------
+
+
+@app.get("/api/data/quality")
+def data_quality(symbol: str = "", today: date | None = None, session: Session = Depends(get_session, scope="function")) -> list:
+    """Gaps, stale runs, outliers, feed age, currencies and last load time for every stored price series (or one symbol)."""
+    try:
+        return _jsonable(price_quality_report(session, today or date.today(), symbol or None))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+
+@app.get("/api/data/inventory")
+def data_inventory_endpoint(session: Session = Depends(get_session, scope="function")) -> list:
+    """Every stored rate and macro series: observations, first and last date, last load time, sources."""
+    return _jsonable(data_inventory(session))
+
 # --- portfolio ---------------------------------------------------------------
 
 
@@ -508,6 +594,44 @@ def portfolio_risk(symbol: str, years: int = 5, risk_free: str = "", confidence:
         raise HTTPException(status_code=422, detail=str(e))
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/portfolio/tracking")
+def portfolio_tracking(symbol: str, benchmark: str = "", years: int = 5, today: date | None = None,
+                       session: Session = Depends(get_session, scope="function")) -> dict:
+    """Tracking error, active return, information ratio and beta against a benchmark (default: the index for its currency)."""
+    if not 1 <= years <= 20:
+        raise HTTPException(status_code=422, detail="Years: must be between 1 and 20")
+    try:
+        return _jsonable(tracking_report(session, symbol, today or date.today(), benchmark or None, years))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/portfolio/funding")
+def portfolio_funding(assets: str, asset_duration: str, payment: str, years: str, rate: str, currency: str = "EUR") -> dict:
+    """Funding ratio of a level stream of pension payments, and its sensitivity to parallel rate shocks. rate in percent."""
+    try:
+        return _jsonable(compute_funding(assets, asset_duration, payment, years, rate, currency))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+class RebalanceIn(BaseModel):
+    holdings: str  # one line per holding: "name, value, target %"
+    band: str = "5"  # percentage points
+    currency: str = "EUR"
+
+
+@app.post("/api/portfolio/rebalance")
+def portfolio_rebalance(body: RebalanceIn) -> dict:
+    """Drift from target weights, whether any holding is outside its band, and the trades back to target."""
+    try:
+        return _jsonable(compute_rebalance(body.holdings, body.band, body.currency))
+    except ValueError as e:  # CurrencyMismatchError is a ValueError too
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 @app.get("/api/portfolio/min-variance")
