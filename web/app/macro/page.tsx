@@ -1,7 +1,7 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
+import ToolHero from "@/components/ToolHero";
 import { SECTIONS } from "@/lib/sections";
 import { FormEvent, useCallback, useEffect, useState, ViewTransition } from "react";
 
@@ -53,18 +53,8 @@ export default function MacroPage() {
     // slides up and fades in over the home page when opened from a home box (CSS: .tool-in in globals.css)
     <ViewTransition enter={{ "open-tool": "tool-in", default: "none" }} default="none">
     <div className="tool-page">
-      <header className="tool-hero">
-        {/* Photo: cleo beater on Pexels (pexels.com/photo/33488092), free under the Pexels licence */}
-        <Image src={HERO} alt="" fill priority sizes="100vw" className="tool-hero-img" />
-        <nav className="home-links" aria-label="More">
-          <Link href="/" className="home-mark" aria-label="Finlab home">F.</Link>
-          <Link href="/notes">IBEB</Link>
-          <Link href="/blog">Blog</Link>
-        </nav>
-        <h1>macro</h1>
-        <p className="tool-hero-kind">Inflation and rates</p>
-        <p className="tool-hero-tag">CBS · ECB · Eurostat · CPB</p>
-      </header>
+      {/* Photo: cleo beater on Pexels (pexels.com/photo/33488092), free under the Pexels licence */}
+      <ToolHero src={HERO} title="macro" kind="Inflation and rates" tag="CBS · ECB · Eurostat · CPB" />
 
       <main className="tool-body">
         <section className="tool-intro">

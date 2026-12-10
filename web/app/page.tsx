@@ -13,9 +13,14 @@ export default function Home() {
         <div className="home">
           <header className="hero">
             <h1 className="wordmark">
-              Finlab
-              {/* the shark fin stands in for the full stop */}
-              <img className="wordmark-fin" src="/fin.png" alt="" />
+              {/* one line over "Fin": a shark fin that doubles as a roof */}
+              <span className="wordmark-surf">
+                <svg className="wordmark-fin" viewBox="0 0 130 54" aria-hidden="true">
+                  <path d="M0 45 C46 45 62 10 112 8 C96 19 95 34 104 45 H130" />
+                </svg>
+                Fin
+              </span>
+              lab.
             </h1>
             {/* about text: replace with your own words about finlab */}
             <p className="hero-about">

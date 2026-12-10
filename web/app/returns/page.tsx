@@ -1,7 +1,7 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
+import ToolHero from "@/components/ToolHero";
 import { SECTIONS } from "@/lib/sections";
 import { useRef, useState, ViewTransition, type FormEvent } from "react";
 
@@ -55,20 +55,8 @@ export default function ReturnsPage() {
     // slides up and fades in over the home page when opened from a home box (CSS: .tool-in in globals.css)
     <ViewTransition enter={{ "open-tool": "tool-in", default: "none" }} default="none">
     <div className="tool-page">
-    {/* full-screen cover, after eugenewan.art project pages */}
-    <header className="tool-hero">
-      {/* Photo: Will Chen on Pexels (pexels.com/photo/33414459), free under the Pexels licence */}
-      <Image src={HERO} alt="" fill priority sizes="100vw" className="tool-hero-img" />
-      {/* same corner links as the home page; the top bar is hidden on hero pages */}
-      <nav className="home-links" aria-label="More">
-        <Link href="/" className="home-mark" aria-label="Finlab home">F.</Link>
-        <Link href="/notes">IBEB</Link>
-        <Link href="/blog">Blog</Link>
-      </nav>
-      <h1>returns</h1>
-      <p className="tool-hero-kind">Performance measurement</p>
-      <p className="tool-hero-tag">2026</p>
-    </header>
+    {/* Photo: Will Chen on Pexels (pexels.com/photo/33414459), free under the Pexels licence */}
+    <ToolHero src={HERO} title="returns" kind="Performance measurement" tag="2026" />
 
     <main className="tool-body">
       <section className="tool-intro">
