@@ -1,0 +1,29 @@
+/* One A4 page: sized in print units so the screen preview matches what prints. */
+.sheet {
+  max-width: 210mm; margin: 72px auto 48px; padding: 14mm 16mm; background: #ffffff; color: #111111;
+  font-size: 10pt; line-height: 1.35; box-shadow: 0 1px 12px rgba(0, 0, 0, 0.12);
+}
+.actions { margin: 0 0 8mm; display: flex; gap: 16px; align-items: center; }
+.top { border-bottom: 2px solid #111111; padding-bottom: 3mm; margin-bottom: 4mm; }
+.name { font-size: 20pt; margin: 1mm 0 0; letter-spacing: -0.01em; }
+.meta { color: #555555; font-size: 8.5pt; margin: 1mm 0; }
+.answer { margin-bottom: 5mm; }
+.headline { font-size: 13pt; font-weight: 700; margin: 0 0 1mm; }
+.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; margin-bottom: 4mm; }
+.h { font-size: 9pt; text-transform: uppercase; letter-spacing: 0.06em; color: #555555; margin: 0 0 2mm;
+  border-bottom: 1px solid #cccccc; padding-bottom: 1mm; }
+.table { width: 100%; border-collapse: collapse; }
+.table th { text-align: left; font-weight: 400; padding: 0.8mm 0; }
+.table td { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; padding: 0.8mm 0 0.8mm 3mm; }
+.table td.tag { color: #888888; font-size: 7.5pt; width: 4mm; }
+.notes { margin: 0 0 4mm; padding-left: 4mm; font-size: 7.5pt; color: #333333; overflow-wrap: anywhere; }
+.notes li { margin: 0.5mm 0; }
+.pick { display: flex; gap: 12px; align-items: end; }
+
+@page { size: A4; margin: 0; }
+@media print {
+  :global(body):has(.sheet) :global(.topbar) { display: none; }
+  .sheet { margin: 0; box-shadow: none; max-width: none; }
+  .actions { display: none; }
+  .grid, .table tr, .notes li { break-inside: avoid; }
+}
