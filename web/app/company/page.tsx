@@ -3,9 +3,9 @@
 import Link from "next/link";
 import ToolHero from "@/components/ToolHero";
 import { SECTIONS } from "@/lib/sections";
-import { useSyncExternalStore, ViewTransition } from "react";
+import { useState, useSyncExternalStore, ViewTransition, type FormEvent } from "react";
 import Overview from "./Overview";
-import CompanyDcf from "./CompanyDcf";
+import CompanyDcf, { post, type FetchSummary } from "./CompanyDcf";
 import TradingComps from "./Comps";
 import ManualDcf from "./ManualDcf";
 
@@ -29,8 +29,30 @@ const onHashChange = (cb: () => void) => {
 
 export default function CompanyPage() {
   const tab = useSyncExternalStore(onHashChange, readTab, () => "overview" as TabId);
+  // One ticker for the whole workspace: the page fetches the filings and prices once, then every tab works on it.
+  const [ticker, setTicker] = useState<string | null>(null);
+  const [fetched, setFetched] = useState<FetchSummary | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onLoad(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const t = String(new FormData(e.currentTarget).get("ticker")).trim().toUpperCase();
+    setBusy(true);
+    setError(null);
+    try {
+      const summary = await post(`/api/companies/${encodeURIComponent(t)}/fetch`);
+      setFetched(summary);
+      setTicker(t);
+    } catch (err) {
+      setError(err instanceof TypeError ? "Can't reach the finlab API. Is it running on port 8010?" : (err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   // Every tab stays mounted and only hidden, so a fetched DCF or comps table survives switching tabs.
+  // key={ticker}: loading a new company re-mounts the tabs, so nothing from the last company lingers.
   const panel = (id: TabId, el: React.ReactNode) => (
     <div className="tool-tab" id={`tab-${id}`} role="region" aria-label={TABS.find((t) => t.id === id)!.label} hidden={tab !== id}>{el}</div>
   );
@@ -56,14 +78,34 @@ export default function CompanyPage() {
           <p className="tool-list">One-page screen<br />DCF value per share<br />Peer multiples<br />Football field</p>
         </div>
       </section>
+      <form className="panel form" onSubmit={onLoad}>
+        <label className="field">
+          Ticker
+          <input name="ticker" placeholder="e.g. MSFT or WKL.AS" autoComplete="off" required maxLength={12} />
+        </label>
+        <div className="form-actions">
+          <button className="button" disabled={busy}>{busy ? "Fetching filings and prices…" : "Load company"}</button>
+        </div>
+        <p className="meta field-wide">Financials from SEC EDGAR 10-K filings or ESEF annual reports (filings.xbrl.org); prices from Yahoo Finance (unofficial, personal use). A Dutch company is loaded once by its LEI first: python -m financelab.ingestion.esef TICKER LEI. Banks are out of scope.</p>
+        {error && <p className="error field-wide" role="alert">{error}</p>}
+        {fetched && ticker && (
+          <div className="field-wide" role="status">
+            <p className="eyebrow">{fetched.filings.name} · {fetched.filings.company_id}</p>
+            <ul className="meta">
+              <li>Figures from {fetched.filings.source}: {fetched.filings.facts_inserted} new, {fetched.filings.facts_skipped} already stored</li>
+              <li>Latest close: {fetched.market.price} · weekly prices for beta: {fetched.market.adjusted} · 10-year government yield: {fetched.market.rate}</li>
+            </ul>
+          </div>
+        )}
+      </form>
       <nav className="tool-tabs" aria-label="Company workspace">
         {TABS.map((t) => (
           <a key={t.id} href={`#${t.id}`} aria-current={tab === t.id ? "true" : undefined}>{t.label}</a>
         ))}
       </nav>
-      {panel("overview", <Overview />)}
-      {panel("dcf", <CompanyDcf />)}
-      {panel("comps", <TradingComps />)}
+      {panel("overview", <Overview key={ticker} ticker={ticker} />)}
+      {panel("dcf", <CompanyDcf key={ticker} ticker={ticker} />)}
+      {panel("comps", <TradingComps key={ticker} ticker={ticker} />)}
       {panel("mechanics", <ManualDcf />)}
       <p className="sheet-foot"><Link href="/">← All tools</Link></p>
     </main>

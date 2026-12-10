@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type MouseEvent } from "react";
+import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
 
 // Every number arrives from the API as a string (never a float); this page only displays them.
 export type Tag = { value: unknown; display: string | null; provenance: string; source: string | null; missing_reason: string | null };
@@ -21,7 +21,7 @@ type Valuation = {
   value_range: (Tag & { value: Range | null }) | null; upside: Tag; implied_growth: Tag; implied_wacc: Tag;
   sensitivity: Tag[][] | null; sensitivity_axes: { wacc: string[]; growth: string[] } | null;
 };
-type FetchSummary = { filings: { source: string; company_id: string; name: string; facts_inserted: number; facts_skipped: number }; market: Record<string, string> };
+export type FetchSummary = { filings: { source: string; company_id: string; name: string; facts_inserted: number; facts_skipped: number }; market: Record<string, string> };
 
 // Number cells never wrap (a figure and its tag stay together); the panel scrolls sideways instead.
 export const NUM = { whiteSpace: "nowrap", paddingLeft: 16 } as const;
@@ -91,12 +91,11 @@ export async function post(url: string, body?: object) {
 }
 
 // The DCF tab of the Company page: fetch a 10-K, then value it with overridable assumptions.
-export default function CompanyDcf() {
-  const [fetched, setFetched] = useState<FetchSummary | null>(null);
+export default function CompanyDcf({ ticker }: { ticker: string | null }) {
   const [v, setV] = useState<Valuation | null>(null);
   const [base, setBase] = useState<Valuation | null>(null); // the no-input run: its defaults and their reasoning
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(ticker ? "Valuing…" : null);
 
   async function run(label: string, work: () => Promise<void>) {
     setBusy(label);
@@ -110,19 +109,16 @@ export default function CompanyDcf() {
     }
   }
 
-  function onFetch(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const ticker = String(new FormData(e.currentTarget).get("ticker")).trim();
-    run("Fetching…", async () => {
-      setV(null);
-      setBase(null);
-      setFetched(null);
-      setFetched(await post(`/api/companies/${encodeURIComponent(ticker)}/fetch`));
-      const first = await post(`/api/companies/${encodeURIComponent(ticker)}/valuation`);
-      setBase(first);
-      setV(first);
-    });
-  }
+  // Value the shared ticker once, when the page loads a company (the page re-mounts this tab per ticker).
+  useEffect(() => {
+    if (!ticker) return;
+    let live = true;
+    post(`/api/companies/${encodeURIComponent(ticker)}/valuation`)
+      .then((first) => { if (live) { setBase(first); setV(first); } })
+      .catch((e) => live && setError(e instanceof TypeError ? "Can't reach the finlab API. Is it running on port 8010?" : (e as Error).message))
+      .finally(() => live && setBusy(null));
+    return () => { live = false; };
+  }, [ticker]);
 
   function formBody(el: HTMLFormElement) {
     const form = new FormData(el);
@@ -172,30 +168,9 @@ export default function CompanyDcf() {
         bridges to equity and compares the value with the share price. Override any assumption to see its effect.
       </p>
 
-      <form className="panel form" onSubmit={onFetch}>
-        <label className="field">
-          Ticker
-          <input name="ticker" placeholder="e.g. AAPL or WKL.AS" autoComplete="off" required maxLength={12} />
-        </label>
-        <div className="form-actions">
-          <button className="button" disabled={busy !== null}>{busy === "Fetching…" ? busy : "Fetch data"}</button>
-        </div>
-        <p className="meta field-wide">Financials from SEC EDGAR 10-K filings or ESEF annual reports (filings.xbrl.org); prices from Yahoo Finance (unofficial, personal use). A Dutch company is loaded once by its LEI first: python -m financelab.ingestion.esef TICKER LEI. Banks are out of scope.</p>
-      </form>
-
+      {!ticker && <p className="meta">Load a company above to build its DCF.</p>}
+      {busy === "Valuing…" && <p className="meta" role="status">Valuing {ticker}…</p>}
       {error && <p className="error" role="alert">{error}</p>}
-
-      {fetched && (
-        <div className="panel" role="status">
-          <p className="eyebrow">{fetched.filings.name} · {fetched.filings.company_id}</p>
-          <ul className="meta">
-            <li>Figures from {fetched.filings.source}: {fetched.filings.facts_inserted} new, {fetched.filings.facts_skipped} already stored</li>
-            <li>Latest close: {fetched.market.price}</li>
-            <li>Weekly prices for beta: {fetched.market.adjusted}</li>
-            <li>10-year government yield: {fetched.market.rate}</li>
-          </ul>
-        </div>
-      )}
 
       {v && base && (
         <>

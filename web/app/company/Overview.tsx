@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 // Quick screen: one ticker in, one page out. Every number arrives from the API as a string; nothing is calculated here.
 type Tag = { value: unknown; display: string | null; provenance: string; source: string | null; missing_reason: string | null };
@@ -71,10 +71,10 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 // The Overview tab: one ticker in, a one-page screen out.
-export default function Overview() {
+export default function Overview({ ticker }: { ticker: string | null }) {
   const [s, setS] = useState<Snapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(ticker ? "Screening…" : null);
   const [inputs, setInputs] = useState<Record<string, string>>({}); // what the visitor typed, kept across re-runs
 
   async function run(label: string, work: () => Promise<void>) {
@@ -89,16 +89,16 @@ export default function Overview() {
     }
   }
 
-  function onTicker(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const ticker = encodeURIComponent(String(new FormData(e.currentTarget).get("ticker")).trim());
-    run("Fetching filings and prices…", async () => {
-      setS(null);
-      setInputs({});
-      await post(`/api/companies/${ticker}/fetch`);
-      setS(await post(`/api/companies/${ticker}/snapshot`));
-    });
-  }
+  // Screen the shared ticker once, when the page loads a company (the page re-mounts this tab per ticker).
+  useEffect(() => {
+    if (!ticker) return;
+    let live = true;
+    post(`/api/companies/${encodeURIComponent(ticker)}/snapshot`)
+      .then((data) => live && setS(data))
+      .catch((e) => live && setError(e instanceof TypeError ? "Can't reach the finlab API. Is it running on port 8010?" : (e as Error).message))
+      .finally(() => live && setBusy(null));
+    return () => { live = false; };
+  }, [ticker]);
 
   function onRerun(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -116,16 +116,8 @@ export default function Overview() {
 
   return (
     <>
-      <form className="panel form" onSubmit={onTicker}>
-        <label className="field">
-          US ticker
-          <input name="ticker" placeholder="e.g. MSFT" autoComplete="off" required maxLength={12} />
-        </label>
-        <div className="form-actions">
-          <button className="button" disabled={busy !== null}>{busy ?? "Screen it"}</button>
-        </div>
-        <p className="meta field-wide">Financials from SEC EDGAR 10-K filings; prices from Yahoo Finance (unofficial, personal use); equity risk premium from A. Damodaran, NYU Stern. Banks are out of scope.</p>
-      </form>
+      {!ticker && <p className="meta">Load a company above to screen it. The screen covers US companies (SEC 10-K); a Dutch company has the DCF and Comps tabs.</p>}
+      {busy === "Screening…" && <p className="meta" role="status">Screening {ticker}…</p>}
       {error && <p className="error" role="alert">{error}</p>}
       {s && v && last && (
         <>

@@ -45,7 +45,7 @@ function CompanyRow({ r, target }: { r: Row; target?: boolean }) {
 }
 
 // The Comps tab of the Company page: value a fetched company at its peers' multiples.
-export default function TradingComps() {
+export default function TradingComps({ ticker }: { ticker: string | null }) {
   const [c, setC] = useState<Comps | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -61,14 +61,14 @@ export default function TradingComps() {
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
-    const target = String(form.get("target")).trim().toUpperCase();
+    const target = ticker!;
     const peers = tickers(String(form.get("peers")));
     setError(null);
     setC(null);
     setTyped({});
     try {
       if (form.has("refresh")) {
-        for (const t of [target, ...peers]) {  // one at a time: the SEC asks for a gentle request rate
+        for (const t of peers) {  // the page already fetched the target; one at a time: the SEC asks for a gentle request rate
           setBusy(`Fetching ${t}…`);
           await post(`/api/companies/${encodeURIComponent(t)}/fetch`);
         }
@@ -105,15 +105,12 @@ export default function TradingComps() {
     <section className="tool-calc" id="trading-comps" aria-labelledby="trading-comps-title">
       <p className="tool-label" id="trading-comps-title">Trading comparables (peer multiples):</p>
       <p className="tool-hint">
-        What would the market pay for this company, judging by what it pays for similar ones? Pick a target and at
-        least three peers in the same business. Each peer&apos;s EV/EBITDA, EV/EBIT and P/E come from its latest 10-K
+        What would the market pay for this company, judging by what it pays for similar ones? Pick at least three
+        peers in the same business. Each peer&apos;s EV/EBITDA, EV/EBIT and P/E come from its latest 10-K
         and share price. The target is then valued at the peers&apos; Q1, median and Q3 multiples.
       </p>
       <form className="panel form" onSubmit={onSubmit} aria-labelledby="trading-comps-title">
-        <label className="field">
-          Target ticker
-          <input name="target" placeholder="e.g. KO" autoComplete="off" required />
-        </label>
+        <p className="field">Target<b>{ticker ?? "load a company above"}</b></p>
         <label className="field field-wide">
           Peer tickers (space or comma separated)
           <input name="peers" placeholder="e.g. PEP KDP MNST" autoComplete="off" required />
@@ -123,7 +120,7 @@ export default function TradingComps() {
           Fetch the latest 10-K and prices first (one SEC request per company)
         </label>
         <div className="form-actions">
-          <button className="button" disabled={!!busy}>{busy ?? "Compare"}</button>
+          <button className="button" disabled={!!busy || !ticker}>{busy ?? "Compare"}</button>
         </div>
       </form>
 
