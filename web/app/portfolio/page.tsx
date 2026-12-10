@@ -73,7 +73,7 @@ export default function PortfolioPage() {
           </div>
           <div>
             <p className="tool-label">Output:</p>
-            <p className="tool-list">Volatility, per year<br />Sharpe ratio<br />Max drawdown<br />VaR and expected shortfall</p>
+            <p className="tool-list">Volatility, per year<br />Sharpe ratio<br />Max drawdown<br />VaR and expected shortfall<br />Minimum-variance weights</p>
           </div>
         </section>
 
@@ -123,9 +123,94 @@ export default function PortfolioPage() {
             </>
           )}
         </section>
+        <MinVariance />
         <p className="tool-foot"><Link href="/">All tools</Link></p>
       </main>
     </div>
+  );
+}
+
+type MinVar = {
+  start_date: string; end_date: string; observations: number;
+  assets: { symbol: string; weight: Tagged; volatility: Tagged }[];
+  portfolio_volatility: Tagged;
+};
+
+function MinVariance() {
+  const [result, setResult] = useState<MinVar | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams(Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>);
+      const res = await fetch(`/api/portfolio/min-variance?${params}`);
+      const data = await res.json();
+      setResult(res.ok ? data : null);
+      if (!res.ok) setError(typeof data.detail === "string" ? data.detail : "Please check the inputs.");
+    } catch {
+      setError("Can't reach the finlab API. Is it running on port 8010?");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="tool-calc" aria-labelledby="minvar-title">
+      <p className="tool-label" id="minvar-title">Minimum-variance portfolio:</p>
+      <p className="tool-hint">
+        The mix of these tickers with the lowest volatility, from how their weekly returns moved together
+        (w = Σ⁻¹1 / 1ᵀΣ⁻¹1). It needs no return forecasts. Short sales are allowed, so a weight can be negative.
+        Only weeks where every ticker has a close are used.
+      </p>
+      <form className="tool-form" onSubmit={onSubmit}>
+        <label className="tool-field">
+          Tickers (2 to 10, comma-separated)
+          <input name="symbols" placeholder="e.g. MSFT, KO, ^GSPC" autoComplete="off" required />
+        </label>
+        <label className="tool-field">
+          Years
+          <input name="years" defaultValue="5" inputMode="numeric" autoComplete="off" required />
+        </label>
+        <button className="tool-button" disabled={busy}>{busy ? "Calculating…" : "Calculate"}</button>
+      </form>
+
+      {error && <p className="tool-error" role="alert">{error}</p>}
+
+      {result && (
+        <div aria-live="polite">
+          <table className="tool-table">
+            <thead>
+              <tr><th>Ticker</th><th>Weight</th><th>Volatility alone, per year</th></tr>
+            </thead>
+            <tbody>
+              {result.assets.map((a) => (
+                <tr key={a.symbol}>
+                  <th scope="row">{a.symbol}</th>
+                  <td>{a.weight.display ?? "n/a"}</td>
+                  <td>{a.volatility.display}</td>
+                </tr>
+              ))}
+              <tr>
+                <th scope="row">Portfolio</th>
+                <td>100.00%</td>
+                <td>{result.portfolio_volatility.display ?? "n/a"}</td>
+              </tr>
+            </tbody>
+          </table>
+          {result.portfolio_volatility.missing_reason && (
+            <p className="tool-missing">Not available: {result.portfolio_volatility.missing_reason}</p>
+          )}
+          <p className="tool-meta">
+            {result.observations} shared weekly returns, closes {result.start_date} to {result.end_date} ·
+            {" "}{result.portfolio_volatility.provenance.toLowerCase()} · rounded for display · past covariances, not a forecast
+          </p>
+        </div>
+      )}
+    </section>
   );
 }
 

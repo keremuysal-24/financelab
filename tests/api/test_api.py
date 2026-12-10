@@ -254,3 +254,24 @@ def test_valuation_xlsx_without_a_dcf_is_409_with_the_reason(monkeypatch):
     missing = Tagged(None, Provenance.CALCULATED, missing_reason="needs input: price")
     r = _post_xlsx(monkeypatch, _fake_valuation(missing))
     assert r.status_code == 409 and r.json()["detail"] == "no DCF value to export: needs input: price"
+
+
+def test_portfolio_min_variance_as_strings(monkeypatch):
+    from financelab.api import app as api
+    from financelab.core.values import Provenance, Tagged
+    from financelab.services.risk import AssetWeight, MinimumVariance
+
+    c = lambda v: Tagged(Decimal(v), Provenance.CALCULATED)  # illustrative: the uncorrelated 10% / 20% example
+    fake = MinimumVariance(date(2030, 1, 1), date(2031, 1, 1), 52,
+                           [AssetWeight("A", c("0.8"), c("0.1")), AssetWeight("B", c("0.2"), c("0.2"))], c("0.0894"))
+    seen = {}
+    monkeypatch.setattr(api, "minimum_variance", lambda session, symbols, today, years: seen.update(s=symbols) or fake)
+    app.dependency_overrides[api.get_session] = lambda: None
+    try:
+        body = client.get("/api/portfolio/min-variance", params={"symbols": "A, b"}).json()
+        assert client.get("/api/portfolio/min-variance", params={"symbols": "A,B", "years": 0}).status_code == 422
+    finally:
+        app.dependency_overrides.clear()
+    assert seen["s"] == ["A", " b"]  # the service trims and upper-cases
+    assert body["assets"][0]["weight"] == {**body["assets"][0]["weight"], "value": "0.8", "display": "80.00%"}
+    assert body["portfolio_volatility"]["display"] == "8.94%"

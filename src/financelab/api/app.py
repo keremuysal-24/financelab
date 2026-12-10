@@ -28,7 +28,7 @@ from financelab.services.macro import (
     taylor_vs_ecb, debt_dynamics, cpb_forecast_accuracy,
 )
 from financelab.services.parsing import number
-from financelab.services.risk import risk_metrics
+from financelab.services.risk import minimum_variance, risk_metrics
 from financelab.services.returns import compute_real_return, compute_returns, compute_xirr
 from financelab.services.valuation import compute_dcf
 
@@ -187,7 +187,7 @@ def get_session() -> Iterator[Session]:
 # Rates get a percent display, beta three decimals, everything else money-style.
 RATE_KEYS = {"erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
              "nwc_pct_of_change", "risk_free", "country_risk_premium", "cost_of_equity", "cost_of_debt", "wacc", "r_squared",
-             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence"}
+             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence", "weight", "portfolio_volatility"}
 BETA_KEYS = {"beta", "beta_used"}
 BP_KEYS = {"slope_10y_2y", "actual_minus_rule"}  # spreads in basis points: 0.0052 -> "+52 bp"
 PP_KEYS = {"gap": 1, "r_minus_g": 2, "change": 2, "snowball": 2, "stock_flow": 2, "error_first": 1, "error_latest": 1, "naive_error": 1,
@@ -503,6 +503,20 @@ def portfolio_risk(symbol: str, years: int = 5, risk_free: str = "", confidence:
         if not Decimal("0.5") <= c < 1:
             raise ValueError("Confidence: must be at least 50 and below 100")
         return _jsonable(risk_metrics(session, symbol, today or date.today(), years, rf, c))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/portfolio/min-variance")
+def portfolio_min_variance(symbols: str, years: int = 5, today: date | None = None,
+                           session: Session = Depends(get_session, scope="function")) -> dict:
+    """Minimum-variance weights for comma-separated tickers, from stored weekly closes."""
+    if not 1 <= years <= 20:
+        raise HTTPException(status_code=422, detail="Years: must be between 1 and 20")
+    try:
+        return _jsonable(minimum_variance(session, symbols.split(","), today or date.today(), years))
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except LookupError as e:

@@ -59,3 +59,50 @@ def test_window_and_staleness(session):
         risk_metrics(session, "TEST", TODAY + timedelta(days=30))
     with pytest.raises(LookupError, match="no stored prices"):
         risk_metrics(session, "NONE", TODAY)
+
+
+# --- minimum variance (illustrative) ---
+from financelab.services.risk import minimum_variance  # noqa: E402
+
+
+def seed_pair(session):
+    """A: +3%, -1% alternating; B: +1%, +1%, -1%, -1% repeating; 8 weekly returns each.
+
+    Deviations from the means (1% and 0%) are A +/-2 points, B +/-1 point, and their products 2, -2, -2, 2 repeat,
+    so cov(A, B) = 0. var(A) = 8 x 4 / 7 and var(B) = 8 x 1 / 7 (in points squared), so
+    w_A = var(B) / (var(A) + var(B)) = 1 / 5 = 0.2 and w_B = 0.8.
+    A also has a close the week before B starts: it falls outside the shared weeks and is ignored.
+    """
+    moves = {"AAA": [D("0.03"), D("-0.01")] * 4, "BBB": [D("0.01"), D("0.01"), D("-0.01"), D("-0.01")] * 2}
+    session.add(Price(symbol="AAA", price_date=START - timedelta(weeks=1), close=D(50), currency="USD",
+                      provenance="SOURCED", source=ADJUSTED_SOURCE))
+    for symbol, rs in moves.items():
+        p = D(100)
+        for week in range(9):
+            session.add(Price(symbol=symbol, price_date=START + timedelta(weeks=week), close=round(p, 6),
+                              currency="USD", provenance="SOURCED", source=ADJUSTED_SOURCE))
+            if week < 8:
+                p *= 1 + rs[week]
+    session.flush()
+
+
+def test_minimum_variance_hand_example(session):
+    seed_pair(session)
+    r = minimum_variance(session, ["aaa", "BBB", "aaa"], START + timedelta(weeks=8))
+    assert (r.start_date, r.observations) == (START, 8)
+    assert [a.symbol for a in r.assets] == ["AAA", "BBB"]
+    assert r.assets[0].weight.value == pytest.approx(D("0.2"), abs=D("1e-4"))  # closes stored to 6 dp
+    assert r.assets[1].weight.value == pytest.approx(D("0.8"), abs=D("1e-4"))
+    assert r.portfolio_volatility.value < min(a.volatility.value for a in r.assets)
+
+
+def test_minimum_variance_inputs(session):
+    seed_pair(session)
+    with pytest.raises(ValueError, match="between 2"):
+        minimum_variance(session, ["AAA", "aaa"], TODAY)
+    with pytest.raises(LookupError, match="no stored prices for NONE"):
+        minimum_variance(session, ["AAA", "NONE"], TODAY)
+    session.add(Price(symbol="EEE", price_date=START, close=D(10), currency="EUR", provenance="SOURCED", source=ADJUSTED_SOURCE))
+    session.flush()
+    with pytest.raises(ValueError, match="different currencies"):
+        minimum_variance(session, ["AAA", "EEE"], START + timedelta(weeks=8))

@@ -91,3 +91,48 @@ def historical_tail_risk(returns: list[Decimal], confidence: Decimal) -> Tagged[
     k = math.ceil(len(returns) * (1 - confidence))
     tail = sorted(returns)[:k]
     return Tagged(TailRisk(-tail[-1], -sum(tail) / k, k), Provenance.CALCULATED)
+
+
+# --- Several assets: covariance and the minimum-variance portfolio ---
+
+Matrix = list[list[Decimal]]
+_SINGULAR = Decimal("1e-20")  # shortcut: fixed pivot tolerance; scale it to the matrix if near-collinear data needs it
+
+
+def sample_covariance(series: list[list[Decimal]]) -> Tagged[Matrix]:
+    """Sigma_ij = sum_t (R_i,t - mean_i)(R_j,t - mean_j) / (n - 1). One list of returns per asset, same periods in the same order."""
+    n = len(series[0]) if series else 0
+    if any(len(s) != n for s in series):
+        return _missing("every asset needs the same number of returns over the same periods")
+    if n < 2:
+        return _missing(f"only {n} returns per asset; need at least 2 for a covariance")
+    dev = [[r - sum(s) / n for r in s] for s in series]
+    return Tagged([[sum(a * b for a, b in zip(di, dj)) / (n - 1) for dj in dev] for di in dev], Provenance.CALCULATED)
+
+
+def portfolio_variance(weights: list[Decimal], cov: Matrix) -> Decimal:
+    """sigma_p^2 = w' Sigma w = sum_i sum_j w_i w_j Sigma_ij."""
+    return sum(wi * wj * cov[i][j] for i, wi in enumerate(weights) for j, wj in enumerate(weights))
+
+
+def minimum_variance_weights(cov: Matrix) -> Tagged[list[Decimal]]:
+    """w = Sigma^-1 1 / (1' Sigma^-1 1): the fully invested mix with the lowest variance. Short sales allowed (weights can be < 0).
+
+    Solves Sigma x = 1 by Gauss-Jordan elimination with partial pivoting, then scales x to sum to 1.
+    """
+    k = len(cov)
+    a = [row[:] + [Decimal(1)] for row in cov]  # augmented [Sigma | 1]
+    for c in range(k):
+        p = max(range(c, k), key=lambda r: abs(a[r][c]))
+        if abs(a[p][c]) < _SINGULAR:
+            return _missing("covariance matrix is singular (an asset is a mix of the others), so the weights are not unique")
+        a[c], a[p] = a[p], a[c]
+        a[c] = [v / a[c][c] for v in a[c]]
+        for r in range(k):
+            if r != c:
+                a[r] = [v - a[r][c] * pv for v, pv in zip(a[r], a[c])]
+    x = [row[k] for row in a]
+    total = sum(x)
+    if total <= 0:  # 1' Sigma^-1 1 > 0 for any valid covariance matrix; otherwise the input is not one
+        return _missing("covariance matrix is not positive definite")
+    return Tagged([xi / total for xi in x], Provenance.CALCULATED)

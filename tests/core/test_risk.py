@@ -1,7 +1,9 @@
 from datetime import date, timedelta
 from decimal import Decimal
 
-from financelab.core.risk import historical_tail_risk, max_drawdown, sharpe, volatility
+from financelab.core.risk import (
+    historical_tail_risk, max_drawdown, minimum_variance_weights, portfolio_variance, sample_covariance, sharpe, volatility,
+)
 
 # Hand example (illustrative, quarterly so sqrt(4) = 2): returns 3%, -1%, 3%, -1%, 1%.
 # mean = 5% / 5 = 1%; deviations +2, -2, +2, -2, 0 points; squares sum to 4 x 0.0004 = 0.0016;
@@ -63,3 +65,53 @@ def test_tail_risk_hand_example():
 def test_tail_risk_bad_inputs():
     assert historical_tail_risk([Decimal("0.01")], Decimal(1)).value is None
     assert historical_tail_risk([], Decimal("0.95")).missing_reason == "no returns"
+
+
+# --- Minimum-variance portfolio (illustrative numbers, not market data) ---
+
+
+def test_sample_covariance_hand_example():
+    # A: +10%, -10% (mean 0); B: +20%, 0% (mean 10%). Deviations are +/-0.1 for both.
+    # var = (0.01 + 0.01) / (2 - 1) = 0.02 each; cov = (0.1 x 0.1 + -0.1 x -0.1) / 1 = 0.02
+    a = [Decimal("0.1"), Decimal("-0.1")]
+    b = [Decimal("0.2"), Decimal("0")]
+    assert sample_covariance([a, b]).value == [[Decimal("0.02"), Decimal("0.02")], [Decimal("0.02"), Decimal("0.02")]]
+
+
+def test_min_variance_uncorrelated_two_assets():
+    # sd 10% and 20%, correlation 0: w1 = var2 / (var1 + var2) = 0.04 / 0.05 = 0.8, w2 = 0.2.
+    # Portfolio variance = 0.8^2 x 0.01 + 0.2^2 x 0.04 = 0.0064 + 0.0016 = 0.008 (sd ~8.9%), below either asset.
+    cov = [[Decimal("0.01"), Decimal(0)], [Decimal(0), Decimal("0.04")]]
+    w = minimum_variance_weights(cov).value
+    assert w == [Decimal("0.8"), Decimal("0.2")]
+    assert portfolio_variance(w, cov) == Decimal("0.008")
+
+
+def test_min_variance_correlated_two_assets():
+    # Sigma = [[0.04, 0.01], [0.01, 0.09]]. Sigma^-1 is proportional to [[0.09, -0.01], [-0.01, 0.04]];
+    # its row sums are 0.08 and 0.03, so w = (8/11, 3/11) after scaling to sum to 1.
+    cov = [[Decimal("0.04"), Decimal("0.01")], [Decimal("0.01"), Decimal("0.09")]]
+    w = minimum_variance_weights(cov).value
+    assert abs(w[0] - Decimal(8) / 11) < Decimal("1e-20")
+    assert abs(w[1] - Decimal(3) / 11) < Decimal("1e-20")
+    assert sum(w) == 1
+
+
+def test_min_variance_can_short():
+    # Two assets 90% correlated, sd 10% and 20%: hold more than 100% of the calm one and short the other.
+    # Sigma = [[0.01, 0.018], [0.018, 0.04]]; row sums of the adjugate: 0.04 - 0.018 = 0.022, 0.01 - 0.018 = -0.008
+    # w = (0.022, -0.008) / 0.014 = (11/7, -4/7)
+    cov = [[Decimal("0.01"), Decimal("0.018")], [Decimal("0.018"), Decimal("0.04")]]
+    w = minimum_variance_weights(cov).value
+    assert abs(w[0] - Decimal(11) / 7) < Decimal("1e-20") and w[1] < 0
+
+
+def test_min_variance_singular_matrix_is_missing():
+    # Two identical assets: Sigma has no inverse, any split gives the same variance.
+    cov = [[Decimal("0.01"), Decimal("0.01")], [Decimal("0.01"), Decimal("0.01")]]
+    r = minimum_variance_weights(cov)
+    assert r.value is None and "singular" in r.missing_reason
+
+
+def test_covariance_needs_aligned_series():
+    assert "same number" in sample_covariance([[Decimal(1), Decimal(2)], [Decimal(1)]]).missing_reason
