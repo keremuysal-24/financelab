@@ -32,6 +32,9 @@ LINE_ITEMS: dict[str, tuple[str, ...]] = {
     "capex_ppe": (),  # IFRS parts only: see _capex
     "capex_intangibles": (),
     "change_in_nwc": ("IncreaseDecreaseInOperatingCapital",),
+    "profit_loss": (),  # IFRS only: the cash-flow tie-out in _reported_wc_ties
+    "noncash_adjustments": (),
+    "cash_from_operations": (),
     # the "...AndCapitalLeaseObligations" tags (KO from FY2024) include finance leases: see _debt_parts
     "long_term_debt": ("LongTermDebt", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities"),
     "long_term_debt_noncurrent": ("LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations"),
@@ -74,7 +77,11 @@ IFRS_LINE_ITEMS: dict[str, tuple[str, ...]] = {
               "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets"),
     "capex_ppe": ("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",),
     "capex_intangibles": ("PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities",),
-    "change_in_nwc": (),  # IncreaseDecreaseInWorkingCapital uses the cash-flow sign (opposite of fcff's); rebuilt from the balance sheet instead
+    # positive = working capital grew (fcff's convention), but filers' signs vary: used only when it ties, see _change_in_nwc
+    "change_in_nwc": ("IncreaseDecreaseInWorkingCapital",),
+    "profit_loss": ("ProfitLoss",),
+    "noncash_adjustments": ("AdjustmentsToReconcileProfitLossOtherThanChangesInWorkingCapital",),
+    "cash_from_operations": ("CashFlowsFromUsedInOperations",),
     # Debt: most filers tag LongtermBorrowings + ShorttermBorrowings (or the current total), with IFRS 16
     # leases on their own lines. Some tag bonds/notes/other lines instead, and a LongtermBorrowings subtotal
     # that may already hold the non-current leases (Wolters Kluwer): _debt_parts reads the detail to tell.
@@ -200,15 +207,33 @@ def _operating_wc(f: dict[str, Tagged]) -> Decimal | None:
     return assets - liabilities
 
 
-def _change_in_nwc(f: dict[str, Tagged], prev: dict[str, Tagged] | None) -> Tagged[Decimal]:
-    if f["change_in_nwc"].value is not None:
-        # XBRL IncreaseDecreaseInOperatingCapital is positive when working capital grows, fcff's convention
-        return f["change_in_nwc"]
+def _reported_wc_ties(f: dict[str, Tagged]) -> bool:
+    """profit + non-cash adjustments - increase in working capital = cash from operations (within 0.1%).
+
+    Proves the reported line's sign: a filer that tagged it the other way round fails this.
+    """
+    parts = [f[k].value for k in ("profit_loss", "noncash_adjustments", "change_in_nwc", "cash_from_operations")]
+    if any(v is None for v in parts):
+        return False
+    profit, adjustments, increase, cash = parts
+    return abs(profit + adjustments - increase - cash) <= abs(cash) / 1000
+
+
+def _change_in_nwc(f: dict[str, Tagged], prev: dict[str, Tagged] | None, verify: bool = False) -> Tagged[Decimal]:
+    """The reported change (US: as tagged; IFRS (`verify`): only if it ties to the cash flow statement), else the
+    balance-sheet rebuild, which also moves with acquisitions, disposals and exchange rates."""
+    reported = f["change_in_nwc"]
+    if reported.value is not None and (not verify or _reported_wc_ties(f)):
+        # positive when working capital grows, fcff's convention
+        return reported if not verify else Tagged(
+            reported.value, Provenance.SOURCED, source=f"{reported.source} (ties: profit + non-cash adjustments "
+                                                        "- this = cash from operations)")
+    note = "; the reported line doesn't tie to cash from operations" if reported.value is not None else ""
     now, before = _operating_wc(f), _operating_wc(prev) if prev else None
     if now is None or before is None:
-        return _calc_missing("no reported change in working capital, and the balance sheet can't rebuild it")
+        return _calc_missing("no usable reported change in working capital, and the balance sheet can't rebuild it")
     return Tagged(now - before, Provenance.CALCULATED,
-                  source="change in (current assets - cash - securities) - (current liabilities - short-term debt)")
+                  source="change in (current assets - cash - securities) - (current liabilities - short-term debt)" + note)
 
 
 def _tax_rate(f: dict[str, Tagged]) -> Tagged[Decimal]:
@@ -244,7 +269,7 @@ def history(facts: list[dict], years: int = 5, line_items: dict = LINE_ITEMS, cu
         f = per_year[end]
         f["d_and_a"] = _d_and_a(f)
         f["capex"] = _capex(f)
-        nwc = _change_in_nwc(f, per_year[ends[i - 1]] if i else None)
+        nwc = _change_in_nwc(f, per_year[ends[i - 1]] if i else None, verify=line_items is IFRS_LINE_ITEMS)
         tax = _tax_rate(f)
         warning = _tie_out_warning(f) or (_debt_warning(per_year[ends[i - 1]], f, ends[i - 1]) if i else None)
         out.append(YearFigures(end, f, nwc, tax, _fcff(f, tax, nwc, currency), currency, warning))

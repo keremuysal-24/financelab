@@ -403,3 +403,17 @@ def test_ifrs_capex_without_an_intangibles_line_is_the_ppe_line():
     assert y["capex"].value == 20 and y["capex"].provenance == Provenance.SOURCED
     (none,) = ifrs_year(revenue=100)
     assert none["capex"].value is None and none["capex"].missing_reason
+
+
+def test_ifrs_reported_working_capital_used_when_it_ties():
+    # illustrative: profit 100 + non-cash 50 - (working capital fell 10, i.e. -10) = 160 cash from operations
+    (y,) = ifrs_year(profit_loss=100, noncash_adjustments=50, change_in_nwc=-10, cash_from_operations=160)
+    assert y.change_in_nwc.value == -10 and y.change_in_nwc.provenance == Provenance.SOURCED
+
+
+def test_ifrs_reported_working_capital_with_the_wrong_sign_is_not_used():
+    # the same line tagged the other way round: 100 + 50 - 10 = 140, not the 160 reported -> fall back
+    (y,) = ifrs_year(profit_loss=100, noncash_adjustments=50, change_in_nwc=10, cash_from_operations=160)
+    assert y.change_in_nwc.value is None and "rebuild" in y.change_in_nwc.missing_reason
+    (z,) = ifrs_year(change_in_nwc=-10)  # nothing to tie it to: not trusted either
+    assert z.change_in_nwc.value is None
