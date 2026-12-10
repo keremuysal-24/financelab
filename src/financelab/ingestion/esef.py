@@ -1,6 +1,7 @@
 """Fetch an EU listed company's ESEF annual reports from filings.xbrl.org, validate them, and load them into the DB.
 
 Usage:  python -m financelab.ingestion.esef TICKER LEI    e.g. WKL.AS 724500TEM53I0U077B74 (TICKER = Yahoo symbol)
+        python -m financelab.ingestion.esef TICKER LEI --all   re-read stored filings too (after a mapping change)
         python -m financelab.ingestion.esef search NAME   find a company's LEI
 
 Each filing is xBRL-JSON (https://www.xbrl.org/Specification/xbrl-json/REC-2021-10-13/xbrl-json-REC-2021-10-13.html).
@@ -22,6 +23,14 @@ from financelab.ingestion.edgar import store_company
 from financelab.providers.xbrl_filings import BASE_URL, ENTITY_FILINGS_URL, ENTITY_URL, entity_search_url, fetch_json
 
 IFRS = "ifrs-full"
+# Company extension tags read the way an analyst maps a company's own accounts: one by one, after checking
+# what each holds in that company's annual report. Anything not listed here is skipped.
+REVIEWED_EXTENSIONS = frozenset({
+    # Wolters Kluwer cash flow statement, "Capital expenditure": PP&E plus intangible assets (mostly software).
+    # Renamed in the FY2025 filing; both name FY2024 as EUR 314m, so they are the same measure.
+    "wolt:CapitalExpenditure",  # FY2020-FY2024 filings
+    "wolt:wklPurchaseOfPropertyPlantAndEquipmentAndIntangibleAssets",  # from FY2025
+})
 # A fact with any other dimension is a breakdown (segment, product line, equity component), not the group total.
 PLAIN_DIMENSIONS = frozenset({"concept", "entity", "period", "unit"})
 
@@ -56,14 +65,15 @@ def _unit(text: str) -> str:
 def fact_rows(filing_json: dict, lei: str, filing: dict) -> list[dict]:
     """Group-total numeric IFRS facts as rows for financial_facts. `filing` is the API's attributes for it.
 
-    Company-specific extension tags (e.g. 'wolt:...') are skipped: their meaning differs per company.
+    Company-specific extension tags (e.g. 'wolt:...') are skipped, their meaning differs per company,
+    except the few in REVIEWED_EXTENSIONS.
     """
     filed = date.fromisoformat((filing.get("published") or filing["date_added"])[:10])
     rows = []
     for fact in filing_json["facts"].values():
         dims = fact["dimensions"]
         taxonomy, _, concept = dims["concept"].partition(":")
-        if taxonomy != IFRS or "unit" not in dims or set(dims) - PLAIN_DIMENSIONS or fact.get("value") is None:
+        if (taxonomy != IFRS and dims["concept"] not in REVIEWED_EXTENSIONS) or "unit" not in dims or set(dims) - PLAIN_DIMENSIONS or fact.get("value") is None:
             continue
         start, end = parse_period(dims["period"])
         rows.append(dict(
@@ -116,7 +126,8 @@ def reporting_currency(rows: list[dict]) -> str:
 
 
 # shortcut: banks aren't refused here (ESEF has no industry code like the SEC's SIC); don't load them, they're out of scope
-def ingest_company(session: Session, ticker: str, lei: str, fetch: Callable[[str], dict] = fetch_json) -> IngestResult:
+def ingest_company(session: Session, ticker: str, lei: str, fetch: Callable[[str], dict] = fetch_json,
+                   reread: bool = False) -> IngestResult:
     """Look up, validate and load one company. Raises ValueError (with a readable reason) before touching the DB."""
     ticker, lei = ticker.strip().upper(), lei.strip().upper()
     if len(lei) != 20 or not lei.isalnum():
@@ -126,7 +137,7 @@ def ingest_company(session: Session, ticker: str, lei: str, fetch: Callable[[str
         raise ValueError(f"LEI {lei} not found on filings.xbrl.org")
     stored = dict(session.execute(select(FinancialFact.accession, func.count()).where(FinancialFact.company_id == lei)
                                   .group_by(FinancialFact.accession)).all())
-    rows = company_rows(lei, fetch, skip=frozenset(stored))
+    rows = company_rows(lei, fetch, skip=frozenset() if reread else frozenset(stored))
     known = session.get(Company, lei)
     if not rows:  # nothing new since the last load
         return IngestResult(ticker, lei, known.name, known.currency, 0, sum(stored.values()))
@@ -138,12 +149,15 @@ def ingest_company(session: Session, ticker: str, lei: str, fetch: Callable[[str
                    name=entity["attributes"]["name"], sic=None, fiscal_year_end=last_end.strftime("%m%d"),
                    source=ENTITY_URL.format(lei=lei))
     inserted = store_company(session, company, rows)
-    return IngestResult(ticker, lei, company["name"], currency, inserted, len(rows) - inserted + sum(stored.values()))
+    not_reread = 0 if reread else sum(stored.values())
+    return IngestResult(ticker, lei, company["name"], currency, inserted, len(rows) - inserted + not_reread)
 
 
 def main(argv: list[str]) -> int:
     from financelab.db.session import get_sessionmaker
 
+    reread = "--all" in argv
+    argv = [a for a in argv if a != "--all"]
     if len(argv) != 2:
         print(__doc__)
         return 2
@@ -153,7 +167,7 @@ def main(argv: list[str]) -> int:
                 print(lei, name)
             return 0
         with get_sessionmaker().begin() as session:  # commits on success, rolls back on error
-            r = ingest_company(session, argv[0], argv[1])
+            r = ingest_company(session, argv[0], argv[1], reread=reread)
     except ValueError as e:
         print(e)
         return 1

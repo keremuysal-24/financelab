@@ -123,7 +123,16 @@ def test_ingest_stores_company_and_facts_once(session):
 
     again = ingest_company(session, "EXA.AS", LEI, no_report)
     assert (again.name, again.currency, again.facts_inserted, again.facts_skipped) == ("Example N.V.", "EUR", 0, 4)
+    reread = ingest_company(session, "EXA.AS", LEI, fake_fetch, reread=True)  # downloads again, stores nothing twice
+    assert (reread.facts_inserted, reread.facts_skipped) == (0, 4)
 
     company = session.get(Company, LEI)
     assert (company.id_scheme, company.currency, company.fiscal_year_end) == ("LEI", "EUR", "1231")
     assert session.scalar(select(func.count()).where(FinancialFact.company_id == LEI)) == 4
+
+
+def test_fact_rows_keeps_a_reviewed_extension_tag():
+    tag = "wolt:wklPurchaseOfPropertyPlantAndEquipmentAndIntangibleAssets"  # illustrative value below, real tag name
+    rows = fact_rows({"facts": {"f1": fact(tag, "30"), "f2": fact("wolt:SomethingUnreviewed", "5")}}, LEI, FILING)
+    assert [(r["taxonomy"], r["concept"], r["value"]) for r in rows] == [
+        ("wolt", "wklPurchaseOfPropertyPlantAndEquipmentAndIntangibleAssets", Decimal(30))]

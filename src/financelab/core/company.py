@@ -29,6 +29,8 @@ LINE_ITEMS: dict[str, tuple[str, ...]] = {
     "depreciation": ("Depreciation",),
     "amortization": ("AmortizationOfIntangibleAssets",),
     "capex": ("PaymentsToAcquirePropertyPlantAndEquipment",),
+    "capex_ppe": (),  # IFRS parts only: see _capex
+    "capex_intangibles": (),
     "change_in_nwc": ("IncreaseDecreaseInOperatingCapital",),
     # the "...AndCapitalLeaseObligations" tags (KO from FY2024) include finance leases: see _debt_parts
     "long_term_debt": ("LongTermDebt", "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities"),
@@ -66,9 +68,12 @@ IFRS_LINE_ITEMS: dict[str, tuple[str, ...]] = {
                 "AdjustmentsForDepreciationAndAmortisationExpenseAndImpairmentLossReversalOfImpairmentLossRecognisedInProfitOrLoss"),
     "depreciation": (),
     "amortization": (),
-    # PP&E only, like the US map; capitalised software/development (PurchaseOfIntangibleAssets...) is left out
-    "capex": ("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",
+    # CapEx includes capitalised software and development (intangibles): their amortisation is in D&A, so leaving
+    # the spending out would overstate FCFF. A combined tag first (Wolters tags its own); else _capex adds the parts.
+    "capex": ("wklPurchaseOfPropertyPlantAndEquipmentAndIntangibleAssets", "CapitalExpenditure",  # Wolters' own tags
               "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets"),
+    "capex_ppe": ("PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities",),
+    "capex_intangibles": ("PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities",),
     "change_in_nwc": (),  # IncreaseDecreaseInWorkingCapital uses the cash-flow sign (opposite of fcff's); rebuilt from the balance sheet instead
     # Debt: most filers tag LongtermBorrowings + ShorttermBorrowings (or the current total), with IFRS 16
     # leases on their own lines. Some tag bonds/notes/other lines instead, and a LongtermBorrowings subtotal
@@ -172,6 +177,16 @@ def _d_and_a(f: dict[str, Tagged]) -> Tagged[Decimal]:
                          "may miss other non-cash items in the cash-flow line")
 
 
+def _capex(f: dict[str, Tagged]) -> Tagged[Decimal]:
+    """Reported combined CapEx, else PP&E purchases + intangible-asset purchases (IFRS filers that tag them apart)."""
+    if f["capex"].value is not None or f["capex_ppe"].value is None:
+        return f["capex"]
+    if f["capex_intangibles"].value is None:  # no intangibles line presented: PP&E is all the CapEx reported
+        return Tagged(f["capex_ppe"].value, Provenance.SOURCED, source=f["capex_ppe"].source)
+    return Tagged(f["capex_ppe"].value + f["capex_intangibles"].value, Provenance.CALCULATED,
+                  source="PurchaseOfPropertyPlantAndEquipment + PurchaseOfIntangibleAssets (investing cash flows)")
+
+
 def _operating_wc(f: dict[str, Tagged]) -> Decimal | None:
     """(current assets - cash - securities) - (current liabilities - debt inside them). Optional pieces may be absent."""
     if any(f[k].value is None for k in ("assets_current", "cash", "liabilities_current")):
@@ -228,6 +243,7 @@ def history(facts: list[dict], years: int = 5, line_items: dict = LINE_ITEMS, cu
     for i, end in enumerate(ends):
         f = per_year[end]
         f["d_and_a"] = _d_and_a(f)
+        f["capex"] = _capex(f)
         nwc = _change_in_nwc(f, per_year[ends[i - 1]] if i else None)
         tax = _tax_rate(f)
         warning = _tie_out_warning(f) or (_debt_warning(per_year[ends[i - 1]], f, ends[i - 1]) if i else None)

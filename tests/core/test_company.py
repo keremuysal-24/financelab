@@ -384,3 +384,22 @@ def test_ifrs_working_capital_strips_current_debt_and_leases():
     (y,) = ifrs_year(assets_current=200, liabilities_current=150, cash=90, bonds_current=50,
                      other_borrowings_current=20, lease_current=10)
     assert _operating_wc(y.figures) == 40
+
+
+def test_ifrs_capex_combined_tag_wins_over_parts():
+    # illustrative: a combined line of 30 is the company's own total; the parts aren't added on top
+    (y,) = ifrs_year(capex=30, capex_ppe=20, capex_intangibles=5)
+    assert y["capex"].value == 30 and y["capex"].provenance == Provenance.SOURCED
+
+
+def test_ifrs_capex_adds_ppe_and_intangibles():
+    # PP&E 20 + capitalised software 5 = 25: software is amortised inside D&A, so its spending counts too
+    (y,) = ifrs_year(capex_ppe=20, capex_intangibles=5)
+    assert y["capex"].value == 25 and y["capex"].provenance == Provenance.CALCULATED
+
+
+def test_ifrs_capex_without_an_intangibles_line_is_the_ppe_line():
+    (y,) = ifrs_year(capex_ppe=20)
+    assert y["capex"].value == 20 and y["capex"].provenance == Provenance.SOURCED
+    (none,) = ifrs_year(revenue=100)
+    assert none["capex"].value is None and none["capex"].missing_reason
