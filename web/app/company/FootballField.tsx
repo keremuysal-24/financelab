@@ -13,20 +13,26 @@ const W = 720, LABEL_W = 170, ROW = 44, TOP = 28, BOTTOM = 34, RIGHT = 24;
 
 // Football field for one company: each method's value-per-share range against today's share price.
 export default function FootballField({ ticker, peers, netDebt }: { ticker: string; peers: string[]; netDebt: Record<string, string> }) {
-  const [f, setF] = useState<Field | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const request = JSON.stringify({ peers, peer_net_debt: netDebt });
+  const key = `${ticker} ${request}`;
+  // The answer remembers which request it belongs to; a new request shows "Drawing…" until its own answer
+  // arrives, so neither an old chart nor an old error is shown for new inputs.
+  const [result, setResult] = useState<{ key: string; f?: Field; error?: string } | null>(null);
 
   useEffect(() => {
     let live = true;
-    setError(null);
     post(`/api/companies/${encodeURIComponent(ticker)}/football-field`, JSON.parse(request))
-      .then((data) => live && setF(data))
-      .catch((e) => live && setError(e instanceof TypeError ? "Can't reach the finlab API. Is it running on port 8010?" : (e as Error).message));
+      .then((data) => live && setResult({ key: `${ticker} ${request}`, f: data }))
+      .catch((e) => live && setResult({
+        key: `${ticker} ${request}`,
+        error: e instanceof TypeError ? "Can't reach the finlab API. Is it running on port 8010?" : (e as Error).message,
+      }));
     return () => { live = false; };
   }, [ticker, request]);
 
-  if (error) return <p className="error" role="alert">{error}</p>;
+  const current = result?.key === key ? result : null;
+  if (current?.error) return <p className="error" role="alert">{current.error}</p>;
+  const f = current?.f;
   if (!f) return <p className="meta">Drawing the football field…</p>;
 
   const drawn = f.bars.filter((b) => b.band.value);

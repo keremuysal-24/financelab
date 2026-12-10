@@ -129,7 +129,7 @@ export default function TradingComps({ ticker }: { ticker: string | null }) {
       {c && (
         <>
           <div className="panel" style={{ overflowX: "auto" }} aria-live="polite">
-            <p className="eyebrow">Peer multiples (amounts in millions of each company's reporting currency, last fiscal year)</p>
+            <p className="eyebrow">Peer multiples (amounts in millions of each company&apos;s reporting currency, last fiscal year)</p>
             <table className="ledger">
               <thead>
                 <tr>
@@ -163,7 +163,7 @@ export default function TradingComps({ ticker }: { ticker: string | null }) {
 
           {needDebt.length > 0 && (
             <form className="panel form" onSubmit={onRecalculate} aria-label="Net debt you enter">
-              <p className="eyebrow">Net debt you enter (millions, in each company's reporting currency)</p>
+              <p className="eyebrow">Net debt you enter (millions, in each company&apos;s reporting currency)</p>
               {needDebt.map((r) => (
                 <label className="field" key={r.ticker}>
                   {r.ticker}
