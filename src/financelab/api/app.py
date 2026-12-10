@@ -23,6 +23,7 @@ from financelab.services.company_snapshot import company_snapshot
 from financelab.services.comps import compute_comps
 from financelab.services.data_quality import data_inventory, price_quality_report
 from financelab.services.factors import factor_regression
+from financelab.services.bonds import price_bond
 from financelab.services.hedging import hedge_report
 from financelab.services.housing import dutch_house_prices
 from financelab.services.football_field import football_field
@@ -236,9 +237,10 @@ def get_session() -> Iterator[Session]:
 # Rates get a percent display, beta three decimals, everything else money-style.
 RATE_KEYS = {"erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
              "nwc_pct_of_change", "risk_free", "country_risk_premium", "cost_of_equity", "cost_of_debt", "wacc", "r_squared",
-             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence", "weight", "portfolio_volatility", "irr", "irr_grid", "move", "funding_ratio", "hedge_ratio", "tracking_error", "active_return", "target", "turnover", "cumulative", "annualised", "currency_effect", "hedge_carry", "ours", "real"}
-BETA_KEYS = {"beta", "beta_used"}
-YEAR_KEYS = {"liability_duration"}  # durations: 12.3456 -> "12.35 years"
+             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence", "weight", "portfolio_volatility", "irr", "irr_grid", "move", "funding_ratio", "hedge_ratio", "tracking_error", "active_return", "target", "turnover", "cumulative", "annualised", "currency_effect", "hedge_carry", "ours", "real", "ytm", "price_change", "duration_only", "with_convexity"}
+BETA_KEYS = {"beta", "beta_used", "convexity", "dv01"}  # three decimals
+PLAIN_KEYS = {"price_per_100"}  # bare Decimals shown money-style, 2 decimals
+YEAR_KEYS = {"liability_duration", "macaulay", "modified"}  # durations: 12.3456 -> "12.35 years"
 BP_KEYS = {"slope_10y_2y", "actual_minus_rule", "rate_shock"}  # spreads in basis points: 0.0052 -> "+52 bp"
 PP_KEYS = {"gap": 1, "r_minus_g": 2, "change": 2, "snowball": 2, "stock_flow": 2, "error_first": 1, "error_latest": 1, "naive_error": 1,
            "mean_error": 2, "mean_absolute_error": 2, "rmse": 2, "drift": 1, "band": 1}  # percentage points, to n decimals
@@ -288,7 +290,7 @@ def _jsonable(obj, key: str | None = None):
 
 def _field(value, name: str):
     """A bare rate or beta inside a result (R², terminal share of EV) still gets a display string."""
-    if isinstance(value, Decimal) and name in RATE_KEYS | BETA_KEYS | MULTIPLE_KEYS | BP_KEYS | YEAR_KEYS | PP_KEYS.keys():
+    if isinstance(value, Decimal) and name in RATE_KEYS | BETA_KEYS | PLAIN_KEYS | MULTIPLE_KEYS | BP_KEYS | YEAR_KEYS | PP_KEYS.keys():
         return {"value": _jsonable(value), "display": _display(value, name)}
     return _jsonable(value, name)
 
@@ -616,6 +618,18 @@ def portfolio_tracking(symbol: str, benchmark: str = "", years: int = 5, today: 
         raise HTTPException(status_code=422, detail="Years: must be between 1 and 20")
     try:
         return _jsonable(tracking_report(session, symbol, today or date.today(), benchmark or None, years))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/portfolio/bond")
+def portfolio_bond(coupon: str, years: str, ytm: str = "", today: date | None = None,
+                   session: Session = Depends(get_session, scope="function")) -> dict:
+    """Price, yield, duration and convexity of an annual-coupon bond: at a typed yield, or on the stored ECB AAA curve."""
+    try:
+        return _jsonable(price_bond(session, today or date.today(), coupon, years, ytm))
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except LookupError as e:

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import ToolHero from "@/components/ToolHero";
 import CurrencyHedge from "./CurrencyHedge";
+import BondPricing from "./BondPricing";
 import PensionFunding from "./PensionFunding";
 import Rebalance from "./Rebalance";
 import TrackingError from "./TrackingError";
@@ -75,7 +76,7 @@ export default function PortfolioPage() {
           </div>
           <div>
             <p className="tool-label">Output:</p>
-            <p className="tool-list">Volatility, per year<br />Sharpe ratio<br />Max drawdown<br />VaR and expected shortfall<br />Minimum-variance weights<br />Factor regression<br />Tracking error<br />Hedged vs unhedged (EUR)<br />Pension funding ratio<br />Rebalancing trades</p>
+            <p className="tool-list">Volatility, per year<br />Sharpe ratio<br />Max drawdown<br />VaR and expected shortfall<br />Minimum-variance weights<br />Factor regression<br />Tracking error<br />Hedged vs unhedged (EUR)<br />Bond price and duration<br />Pension funding ratio<br />Rebalancing trades</p>
           </div>
         </section>
 
@@ -137,6 +138,7 @@ export default function PortfolioPage() {
         <FactorRegression />
         <TrackingError />
         <CurrencyHedge />
+        <BondPricing />
         <PensionFunding />
         <Rebalance />
         <p className="tool-foot"><Link href="/">All tools</Link></p>
