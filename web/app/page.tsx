@@ -12,7 +12,11 @@ export default function Home() {
         </nav>
         <div className="home">
           <header className="hero">
-            <h1 className="wordmark">Finlab.</h1>
+            <h1 className="wordmark">
+              Finlab
+              {/* the shark fin stands in for the full stop */}
+              <img className="wordmark-fin" src="/fin.png" alt="" />
+            </h1>
             {/* about text: replace with your own words about finlab */}
             <p className="hero-about">
               A research terminal designed for analyzing real companies and markets with transparent, traceable data.
