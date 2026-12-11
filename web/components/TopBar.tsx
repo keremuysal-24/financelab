@@ -6,6 +6,7 @@ import { SECTIONS } from "@/lib/sections";
 
 const LINKS = [
   { href: "/notes", label: "IBEB" },
+  { href: "/spending", label: "Spending" },
 ];
 
 // Is the link for this page (or one under it)?

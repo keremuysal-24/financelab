@@ -92,7 +92,7 @@ Real exports never get committed; tests use small synthetic files labelled illus
   transactions), categorise with the existing rules, return `monthly_summary` and `recurring`.
 - [x] **3.2 API.** `POST /api/spending/analyze` (multipart upload, size limit, reject non-XML),
   amounts as strings, currency on every amount. Test with a synthetic CAMT file.
-- [ ] **3.3 Spending page.** New `web/app/spending/page.tsx` + top-bar link: upload, monthly
+- [x] **3.3 Spending page.** New `web/app/spending/page.tsx` + top-bar link: upload, monthly
   table by category, recurring payments list, "budget vs actual" with budgets typed in the page
   (kept in `localStorage`, not sent anywhere). Text says it's rules, not financial advice.
 - [x] **3.4 Category rules file.** Move the rules to an editable JSON in the repo with
@@ -182,3 +182,4 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - 2026-12-11 · 3.1 · (this commit) · pytest · services/spending.analyze_statement parses in memory, nothing stored; 5 MB limit; budget vs actual added to core/spending (remaining = budget - actual) because the page must not calculate; Guide Part 10 §10.1 already explains the analyzer
 - 2026-12-11 · 3.4 · (same commit as 3.1) · test that rules load · services/data/spending_rules.json: 42 generic Dutch merchant patterns, none shorter than 3 letters; 'essent' tightened to 'essent retail' so it can't match 'essential'. The CLI still takes a CSV of rules
 - 2026-12-11 · 3.2 · (this commit) · pytest · POST /api/spending/analyze takes JSON {statement: XML text, budgets}: no file-upload dependency, size limit via Field(max_length) and the service's 5 MB check, non-XML rejected with 422
+- 2026-12-11 · 3.3 · (this commit) · pytest, web lint+build, browser test with a synthetic 3-month statement (savings rate 52%, groceries 150 vs budget 100 -> -50, 3 recurring) · plain 'page' layout with top-bar and home links (no cover photo yet); budgets in localStorage and sent only to the local API; added Housing rules 'huur' and 'hypotheek'

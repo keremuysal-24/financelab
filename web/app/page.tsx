@@ -8,6 +8,7 @@ export default function Home() {
         {/* the site top bar is hidden on home, so Notes lives here */}
         <nav className="home-links" aria-label="More">
           <Link href="/notes">IBEB</Link>
+          <Link href="/spending">Spending</Link>
         </nav>
         <div className="home">
           <header className="hero">

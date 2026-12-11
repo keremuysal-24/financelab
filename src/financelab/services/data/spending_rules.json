@@ -1,6 +1,8 @@
 {
   "_note": "Generic Dutch merchant patterns, matched case-insensitively as substrings of the counterparty and description; the first match wins. Edit freely; never put personal names or account numbers here. Patterns are long enough not to match inside other words.",
   "rules": [
+    ["Housing", "huur"],
+    ["Housing", "hypotheek"],
     ["Groceries", "albert heijn"],
     ["Groceries", "jumbo supermarkt"],
     ["Groceries", "lidl"],
