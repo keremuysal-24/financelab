@@ -49,6 +49,9 @@ def parse_camt053(xml: bytes) -> list[Transaction]:
     """Booked entries of every statement in the file. Debits come out negative."""
     # Your own bank file, read locally: ElementTree never fetches external entities, and the bundled
     # expat (2.4+) refuses billion-laughs entity expansion, so defusedxml would add a dependency for little.
+    # A CAMT.053 file never needs a DTD; refusing one rules out entity tricks whatever the parser does.
+    if b"<!DOCTYPE" in xml.upper():
+        raise ET.ParseError("a DOCTYPE is not allowed in a CAMT.053 statement")
     root = ET.fromstring(xml)
     out = []
     for entry in root.iter():

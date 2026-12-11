@@ -48,3 +48,12 @@ def test_entry_without_debit_credit_indicator_is_refused():
     broken = STATEMENT.replace(b"<CdtDbtInd>DBIT</CdtDbtInd>", b"", 1)
     with pytest.raises(ValueError, match="debit/credit"):
         parse_camt053(broken)
+
+
+def test_rejects_a_doctype():
+    import pytest
+    from xml.etree.ElementTree import ParseError
+    from financelab.ingestion.camt import parse_camt053
+    bomb = b'<?xml version="1.0"?><!DOCTYPE d [<!ENTITY a "aaaa">]><Document>&a;</Document>'
+    with pytest.raises(ParseError, match="DOCTYPE"):
+        parse_camt053(bomb)
