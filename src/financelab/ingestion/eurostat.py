@@ -40,6 +40,12 @@ INDICATORS = (
 )
 
 
+# Core inflation for the Taylor rule variants (not on the NL vs euro area dashboard): HICP excluding energy, food,
+# alcohol and tobacco, the ECB's usual core measure. Same dataset and licence as headline HICP.
+CORE_HICP = Indicator("HICP_CORE_YOY", "Core inflation (HICP excl. energy, food, alcohol, tobacco, y/y)", "prc_hicp_minr",
+                      "M.RCH_A.TOT_X_NRG_FOOD.{geo}", "2015-01")
+
+
 def series(geo: str, indicator: Indicator) -> str:
     return f"{geo}_{indicator.name}"
 
@@ -144,7 +150,7 @@ def main(argv: list[str]) -> int:
         return 2
     with get_sessionmaker().begin() as session:
         results = {i.label: attempt(session, f"Eurostat {i.label}", lambda i=i: ingest_indicator(session, i))
-                   for i in INDICATORS}
+                   for i in INDICATORS + (CORE_HICP,)}
         results |= {f"government {dataset}": attempt(session, f"Eurostat government {dataset}",
                                                      lambda f=(dataset, key, items): ingest_fiscal(session, *f))
                     for dataset, key, items in FISCAL}

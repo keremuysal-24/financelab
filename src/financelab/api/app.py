@@ -289,7 +289,7 @@ def get_session() -> Iterator[Session]:
 
 
 # Rates get a percent display, beta three decimals, everything else money-style.
-RATE_KEYS = {"target_return", "weights", "mean_return", "allocation", "selection", "interaction", "effect", "portfolio_return", "benchmark_return", "erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
+RATE_KEYS = {"rule_high", "rule_rate_high", "neutral_rate_high", "target_return", "weights", "mean_return", "allocation", "selection", "interaction", "effect", "portfolio_return", "benchmark_return", "erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
              "nwc_pct_of_change", "risk_free", "country_risk_premium", "cost_of_equity", "cost_of_debt", "wacc", "r_squared",
              "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence", "weight", "portfolio_volatility", "irr", "irr_grid", "move", "funding_ratio", "hedge_ratio", "tracking_error", "active_return", "target", "turnover", "cumulative", "annualised", "currency_effect", "hedge_carry", "savings_rate", "ours", "real", "ytm", "price_change", "duration_only", "with_convexity", "share", "value_change", "estimate"}
 BETA_KEYS = {"beta", "beta_used", "convexity", "dv01", "correlation"}  # three decimals
@@ -644,14 +644,15 @@ def macro_nl_vs_euro_area(session: Session = Depends(get_session, scope="functio
 
 
 @app.get("/api/macro/taylor-rule")
-def macro_taylor_rule(neutral_rate: str = "0.5", output_gap: str = "0", today: date | None = None,
+def macro_taylor_rule(neutral_rate: str = "0.5", output_gap: str = "0", measure: str = "headline", neutral_rate_high: str = "",
+                      today: date | None = None,
                       session: Session = Depends(get_session, scope="function")) -> dict:
     """Taylor rule on the latest euro area inflation vs the ECB deposit rate; r* and the output gap typed in percent.
 
     The defaults (r* 0.5%, output gap 0%) are illustrative assumptions, not estimates.
     """
     try:
-        return _jsonable(taylor_vs_ecb(session, today or date.today(), neutral_rate, output_gap))
+        return _jsonable(taylor_vs_ecb(session, today or date.today(), neutral_rate, output_gap, measure, neutral_rate_high))
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except LookupError as e:

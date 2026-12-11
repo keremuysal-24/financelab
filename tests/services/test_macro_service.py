@@ -145,6 +145,19 @@ def test_taylor_rule_vs_deposit_rate(session):
     assert (t.history[-1].month, t.history[-1].rule, t.history[-1].actual) == (date(2999, 1, 1), Decimal("0.035"), Decimal("0.02"))
 
 
+@needs_db
+def test_taylor_rule_core_inflation_and_r_star_band(session):
+    # guide 7.6 variants, illustrative: core 2.4%, target 2%, gap 0, r* 0% to 1% -> band 2.6% to 3.6%
+    from financelab.ingestion.eurostat import CORE_HICP
+    ingest_indicator(session, CORE_HICP, fetch=lambda *a: "geo,TIME_PERIOD,OBS_VALUE\nEA21,2999-01,2.4\nNL,2999-01,2.0\n")
+    t = taylor_vs_ecb(session, date(2999, 2, 1), "0", "0", measure="core", neutral_high_text="1")
+    assert (t.measure, t.inflation.value) == ("core", Decimal("0.024"))
+    assert (t.rule_rate.value, t.rule_rate_high.value) == (Decimal("0.026"), Decimal("0.036"))
+    assert (t.history[-1].rule, t.history[-1].rule_high) == (Decimal("0.026"), Decimal("0.036"))
+    with pytest.raises(ValueError, match="high end"):
+        taylor_vs_ecb(session, date(2999, 2, 1), "1", "0", measure="core", neutral_high_text="0.5")
+
+
 def test_taylor_rule_rejects_bad_input():
     with pytest.raises(ValueError, match="Neutral real rate"):
         taylor_vs_ecb(None, date(2999, 2, 1), "half a percent", "0")

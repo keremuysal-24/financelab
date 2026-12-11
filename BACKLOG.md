@@ -139,7 +139,7 @@ Real exports never get committed; tests use small synthetic files labelled illus
 
 ## Phase 6: Macro, next level
 
-- [ ] **6.1 Taylor rule variants.** Let the user choose inflation measure (headline vs core
+- [x] **6.1 Taylor rule variants.** Let the user choose inflation measure (headline vs core
   HICP) and r* (ASSUMPTION), show the band of rule rates vs the actual ECB deposit rate.
 - [ ] **6.2 Real rate chart for NL.** Nominal 10y Dutch yield minus expected inflation (state
   which proxy and label it), next to the euro area one already built.
@@ -195,3 +195,4 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - 2026-12-11 · 5.3 · (this commit) · pytest, web lint+build, browser KO/PEP/MSFT (min variance 9.79% at 14.42%, top points short PEP) · Guide §8.5b first; Merton closed form with short sales (a long-only frontier needs a QP solver, i.e. a new dependency, so not built); 12 points from the min-variance return to the highest asset mean; short points drawn hollow and named; window/returns block shared with minimum_variance
 - 2026-12-11 · 5.4 · (this commit) · pytest, web lint+build, browser reproduces the Guide example (100% -> 81.94%) · Guide §8.8b first (no DNB rule quoted: Wtp transition, check current rules); fund = equities with an unhedged USD share + bonds by duration, liabilities = the existing pension PV repriced on the shifted flat rate; combined shock plus each shock alone; shock fields prefilled -30% / -100 bp / +10% as editable starting assumptions
 - 2026-12-11 · 5.5 · (this commit) · pytest; a real KO workbook from the local API, each formula recomputed in Python from its Prices sheet (all 7 match; no LibreOffice here to recalculate the file itself) · Prices sheet (closes in blue, return/peak/drawdown formulas) + Risk sheet (rf and confidence as inputs, every figure a formula with FinanceLab's value and a Check); k uses ROUND before CEILING so 260 x 5% stays 13 in float; risk window logic shared with risk_metrics; input checks shared by /risk and /risk.xlsx
+- 2026-12-11 · 6.1 · (this commit) · pytest (571), web lint+build, browser (core Nov 2026 2.40% -> band 2.60%-3.60% vs deposit rate 2.50%) · Guide §7.6 variants first; core HICP = Eurostat prc_hicp_minr TOT_X_NRG_FOOD (same dataset and CC BY 4.0 licence as headline; loaded into the local DB, EA21 + NL from 2015); r* range gives a shaded band (blank high end = no band); 'actual - rule' still measured against the low r*

@@ -21,6 +21,7 @@ from financelab.ingestion.cbs import CPI_SERIES, CPI_UNIT, INFLATION_SERIES, SOU
 from financelab.ingestion.cpb import LABELS as CPB_LABELS, VARIABLES as CPB_VARIABLES, forecast_series, outcome_series
 from financelab.ingestion.ecb import DFR_SERIES, DFR_SOURCE, SPF_SERIES, SPF_SOURCE, curve_series, curve_source
 from financelab.ingestion.eurostat import (
+    CORE_HICP,
     FISCAL, FISCAL_GEOS, FISCAL_UNIT, GEOS, INDICATORS, Indicator, fiscal_series, fiscal_source, series, source,
 )
 from financelab.providers.ecb import CURVE_MATURITIES
@@ -287,18 +288,22 @@ class SensitivityRow:
 @dataclass(frozen=True)
 class TaylorPoint:
     month: date
-    rule: Decimal  # CALCULATED with that month's inflation and today's r* and output gap
+    rule: Decimal  # CALCULATED with that month's inflation and today's r* (low end) and output gap
+    rule_high: Decimal  # the same at the high end of your r* range
     actual: Decimal | None  # deposit rate in force at the month's end; None before the first stored decision
 
 
 @dataclass(frozen=True)
 class TaylorVsEcb:
     month: date  # the inflation month used
-    inflation: Tagged[Decimal]  # SOURCED, euro area HICP
+    measure: str  # "headline" or "core"
+    inflation: Tagged[Decimal]  # SOURCED, euro area HICP (headline or core)
     inflation_target: Tagged[Decimal]  # SOURCED, ECB strategy
-    neutral_rate: Tagged[Decimal]  # ASSUMPTION
+    neutral_rate: Tagged[Decimal]  # ASSUMPTION, low end of the r* range
+    neutral_rate_high: Tagged[Decimal]  # ASSUMPTION, high end (equal to neutral_rate when no range is given)
     output_gap: Tagged[Decimal]  # ASSUMPTION
-    rule_rate: Tagged[Decimal]  # CALCULATED
+    rule_rate: Tagged[Decimal]  # CALCULATED at the low r*
+    rule_rate_high: Tagged[Decimal]  # CALCULATED at the high r*
     actual_rate: Tagged[Decimal]  # SOURCED, deposit rate in force on `today`
     actual_minus_rule: Tagged[Decimal]  # CALCULATED; negative = looser than the rule
     sensitivity: list[SensitivityRow]
@@ -309,21 +314,30 @@ def _month_end(m: date) -> date:
     return date(m.year + m.month // 12, m.month % 12 + 1, 1) - timedelta(days=1)
 
 
-def taylor_vs_ecb(session: Session, today: date, neutral_text: str, gap_text: str) -> TaylorVsEcb:
-    """The Taylor rule on the latest euro area inflation vs the ECB deposit rate. r* and the output gap are typed in
-    percent ("0.5" = 0.5%). Raises ValueError on a bad input and LookupError if no inflation is stored."""
+def taylor_vs_ecb(session: Session, today: date, neutral_text: str, gap_text: str, measure: str = "headline",
+                  neutral_high_text: str = "") -> TaylorVsEcb:
+    """The Taylor rule on the latest euro area inflation vs the ECB deposit rate. r* (optionally a low-high range) and
+    the output gap are typed in percent ("0.5" = 0.5%); measure is "headline" or "core" HICP.
+    Raises ValueError on a bad input and LookupError if no inflation is stored."""
     neutral, out_gap = number("Neutral real rate", neutral_text) / 100, number("Output gap", gap_text) / 100
-    hicp = series("EA21", INDICATORS[0])
-    src = f"{source(INDICATORS[0])}, euro area EA21"
+    high = number("Neutral real rate, high end", neutral_high_text) / 100 if neutral_high_text.strip() else neutral
+    if high < neutral:
+        raise ValueError("Neutral real rate, high end: must be at least the low end")
+    indicator = {"headline": INDICATORS[0], "core": CORE_HICP}.get(measure)
+    if indicator is None:
+        raise ValueError("Inflation measure: headline or core")
+    hicp = series("EA21", indicator)
+    src = f"{source(indicator)}, euro area EA21, {measure}"
     inflation = dict(session.execute(select(MacroObservation.period, MacroObservation.value).where(
-        MacroObservation.series == hicp, MacroObservation.source == source(INDICATORS[0]),
+        MacroObservation.series == hicp, MacroObservation.source == source(indicator),
         MacroObservation.period <= today)).all())
     if not inflation:
-        raise LookupError("no euro area inflation loaded yet: run python -m financelab.ingestion.eurostat")
+        raise LookupError(f"no euro area {measure} inflation loaded yet: run python -m financelab.ingestion.eurostat")
     month = max(inflation)
     pi = inflation[month]
 
     rule = replace(taylor_rule(neutral, pi, ECB_TARGET, out_gap), source="r* + pi + 0.5(pi - pi*) + 0.5 y")
+    rule_high = replace(taylor_rule(high, pi, ECB_TARGET, out_gap), source="the same at the high r*")
     actual = _policy_rate_on(session, today)
     diff = (Tagged(None, Provenance.CALCULATED, missing_reason="needs the deposit rate") if actual.value is None
             else replace(gap(actual.value, rule.value), source="deposit rate - Taylor rule"))
@@ -338,12 +352,12 @@ def taylor_vs_ecb(session: Session, today: date, neutral_text: str, gap_text: st
         end = _month_end(m)
         in_force = [v for d, v in decisions if d <= end]
         history.append(TaylorPoint(m, taylor_rule(neutral, inflation[m], ECB_TARGET, out_gap).value,
-                                   in_force[-1] if in_force else None))
+                                   taylor_rule(high, inflation[m], ECB_TARGET, out_gap).value, in_force[-1] if in_force else None))
 
-    return TaylorVsEcb(month, Tagged(pi, Provenance.SOURCED, f"{src}, {month:%b %Y}"),
+    return TaylorVsEcb(month, measure, Tagged(pi, Provenance.SOURCED, f"{src}, {month:%b %Y}"),
                        Tagged(ECB_TARGET, Provenance.SOURCED, ECB_TARGET_SOURCE),
-                       Tagged(neutral, Provenance.ASSUMPTION, "your input"), Tagged(out_gap, Provenance.ASSUMPTION, "your input"),
-                       rule, actual, diff, sensitivity, history)
+                       Tagged(neutral, Provenance.ASSUMPTION, "your input"), Tagged(high, Provenance.ASSUMPTION, "your input"),
+                       Tagged(out_gap, Provenance.ASSUMPTION, "your input"), rule, rule_high, actual, diff, sensitivity, history)
 
 
 GEO_NAMES = {"NL": "Netherlands", "EA21": "Euro area (EA21)", "DE": "Germany", "FR": "France", "IT": "Italy", "ES": "Spain"}

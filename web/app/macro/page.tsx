@@ -15,9 +15,10 @@ type Spreads = { source: string; months: { day: string; slope_10y_2y: Tagged }[]
 type Comparison = { indicator: string; frequency: string; source: string; period: string | null; nl: Tagged; euro_area: Tagged; gap: Tagged;
   history: { period: string; nl: string; euro_area: string }[] };
 type Rate = { value: string; display: string };
-type Taylor = { month: string; inflation: Tagged; inflation_target: Tagged; neutral_rate: Tagged; output_gap: Tagged; rule_rate: Tagged;
+type Taylor = { month: string; measure: string; inflation: Tagged; inflation_target: Tagged; neutral_rate: Tagged; neutral_rate_high: Tagged;
+  output_gap: Tagged; rule_rate: Tagged; rule_rate_high: Tagged;
   actual_rate: Tagged; actual_minus_rule: Tagged; sensitivity: { neutral_rate: Rate; cells: { output_gap: Rate; rule: Rate }[] }[];
-  history: { month: string; rule: Rate; actual: Rate | null }[] };
+  history: { month: string; rule: Rate; rule_high: Rate; actual: Rate | null }[] };
 type DebtYear = { year: number; debt_ratio: Rate; interest_rate: Rate; growth: Rate; r_minus_g: Rate; primary_balance: Rate; change: Rate; snowball: Rate; stock_flow: Rate };
 type Debt = { geo: string; name: string; latest_year: number; debt_ratio: Tagged; interest_rate: Tagged; growth: Tagged; primary_balance: Tagged;
   stabilising_balance: Tagged; path: { year: number; debt_ratio: Rate }[]; history: DebtYear[]; sources: string };
@@ -478,8 +479,8 @@ function TaylorRule() {
   const [busy, setBusy] = useState(true);
 
   // state is only set in the callbacks, so the first load can run from an effect
-  const load = useCallback((neutral: string, gap: string) => {
-    fetch(`/api/macro/taylor-rule?${new URLSearchParams({ neutral_rate: neutral, output_gap: gap })}`)
+  const load = useCallback((params: Record<string, string>) => {
+    fetch(`/api/macro/taylor-rule?${new URLSearchParams(params)}`)
       .then(async (res) => {
         const body = await res.json();
         if (res.ok) { setT(body); setError(null); }
@@ -489,23 +490,24 @@ function TaylorRule() {
       .finally(() => setBusy(false));
   }, []);
 
-  useEffect(() => { load("0.5", "0"); }, [load]);
+  useEffect(() => { load({ neutral_rate: "0.5", output_gap: "0" }); }, [load]);
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const f = new FormData(e.currentTarget);
     setBusy(true);
-    load(String(f.get("neutral_rate")), String(f.get("output_gap")));
+    load(Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>);
   }
 
   const h = t?.history ?? [];
-  const vals = h.flatMap((p) => [Number(p.rule.value), ...(p.actual ? [Number(p.actual.value)] : [])]).map((v) => v * 100);
+  const vals = h.flatMap((p) => [Number(p.rule.value), Number(p.rule_high.value), ...(p.actual ? [Number(p.actual.value)] : [])]).map((v) => v * 100);
   const step = Math.max(...vals) - Math.min(...vals) > 10 ? 4 : 2;
   const lo = Math.floor(Math.min(...vals) / step) * step, hi = Math.ceil(Math.max(...vals) / step) * step;
   const x = (i: number) => TP.left + (i / Math.max(1, h.length - 1)) * (TW - TP.left - TP.right);
   const y = (v: number) => TP.top + (1 - (v * 100 - lo) / (hi - lo || 1)) * (TH - TP.top - TP.bottom);
   const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, i) => lo + i * step);
   const ruleLine = h.map((p, i) => `${x(i)},${y(Number(p.rule.value))}`).join(" ");
+  const band = t && t.rule_rate_high.value !== t.rule_rate.value;
+  const bandArea = [...h.map((p, i) => `${x(i)},${y(Number(p.rule_high.value))}`), ...h.map((p, i) => `${x(i)},${y(Number(p.rule.value))}`).reverse()].join(" ");
   const actualLine = h.flatMap((p, i) => (p.actual ? [`${x(i)},${y(Number(p.actual.value))}`] : [])).join(" ");
   const last = h[h.length - 1];
 
@@ -519,8 +521,19 @@ function TaylorRule() {
       </p>
       <form className="tool-form" onSubmit={onSubmit}>
         <label className="tool-field">
+          Inflation measure
+          <select name="measure" defaultValue="headline">
+            <option value="headline">Headline HICP</option>
+            <option value="core">Core HICP (excl. energy, food, alcohol, tobacco)</option>
+          </select>
+        </label>
+        <label className="tool-field">
           Neutral real rate r* (%)
           <input name="neutral_rate" defaultValue="0.5" inputMode="decimal" autoComplete="off" required />
+        </label>
+        <label className="tool-field">
+          r* high end, for a band (%)
+          <input name="neutral_rate_high" placeholder="blank = no band" inputMode="decimal" autoComplete="off" />
         </label>
         <label className="tool-field">
           Output gap y (% of potential GDP)
@@ -533,13 +546,14 @@ function TaylorRule() {
       {t && (
         <>
           <div className="tool-results" aria-live="polite">
-            <Figure label={`Taylor rule, ${monthName(t.month.slice(0, 7))} inflation`} formula="r* + π + 0.5(π − π*) + 0.5y" t={t.rule_rate} />
+            <Figure label={`Taylor rule, ${monthName(t.month.slice(0, 7))} ${t.measure} inflation${band ? ", low r*" : ""}`} formula="r* + π + 0.5(π − π*) + 0.5y" t={t.rule_rate} />
+            {band && <Figure label="Taylor rule, high r*" formula={`r* = ${t.neutral_rate_high.display}`} t={t.rule_rate_high} />}
             <Figure label="ECB deposit rate" formula="in force today" t={t.actual_rate} />
             <Figure label="Actual − rule" formula="negative = looser than the rule" t={t.actual_minus_rule} />
           </div>
           <p className="tool-meta">
             π {t.inflation.display} ({t.inflation.source}) · π* {t.inflation_target.display}{" "}
-            ({t.inflation_target.source}) · r* {t.neutral_rate.display} and y {t.output_gap.display} (assumptions) · 0.5 weights: Taylor (1993)
+            ({t.inflation_target.source}) · r* {t.neutral_rate.display}{band ? ` to ${t.neutral_rate_high.display}` : ""} and y {t.output_gap.display} (assumptions) · 0.5 weights: Taylor (1993)
           </p>
 
           <p className="tool-label" style={{ marginTop: "1.5rem" }}>Sensitivity: rule rate by r* (rows) and output gap (columns), {monthName(t.month.slice(0, 7))} inflation</p>
@@ -575,11 +589,12 @@ function TaylorRule() {
                 {h.map((p, i) => p.month.endsWith("-01-01") && Number(p.month.slice(0, 4)) % 2 === 1 && (
                   <text key={p.month} x={x(i)} y={TH - 8} textAnchor="middle" fontSize="11" fill="currentColor" fillOpacity={0.65}>{p.month.slice(0, 4)}</text>
                 ))}
+                {band && <polygon points={bandArea} fill="currentColor" fillOpacity={0.12} stroke="none" />}
                 <polyline points={ruleLine} fill="none" stroke="currentColor" strokeOpacity={0.5} strokeWidth={1.5} strokeDasharray="5 4" />
                 <polyline points={actualLine} fill="none" stroke="currentColor" strokeWidth={2.5} />
                 {h.map((p, i) => (
                   <rect key={p.month} x={x(i) - 2} y={TP.top} width={4} height={TH - TP.top - TP.bottom} fill="transparent">
-                    <title>{`${monthName(p.month.slice(0, 7))}: rule ${p.rule.display}, deposit rate ${p.actual?.display ?? "n/a"}`}</title>
+                    <title>{`${monthName(p.month.slice(0, 7))}: rule ${p.rule.display}${band ? ` to ${p.rule_high.display}` : ""}, deposit rate ${p.actual?.display ?? "n/a"}`}</title>
                   </rect>
                 ))}
                 {(() => {
@@ -595,7 +610,7 @@ function TaylorRule() {
                 })()}
               </svg>
               <p className="tool-meta">
-                Monthly · rule uses each month&apos;s euro area HICP with r* and the output gap held at your inputs (in reality
+                Monthly · rule uses each month&apos;s euro area {t.measure} HICP with r* and the output gap held at your inputs (in reality
                 both move) · deposit rate in force at each month&apos;s end · hover for values · Source: Eurostat
                 prc_hicp_minr (EA21), ECB statistics (deposit facility rate)
               </p>

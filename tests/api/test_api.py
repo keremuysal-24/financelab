@@ -168,16 +168,16 @@ def test_taylor_rule_inputs_and_errors(monkeypatch):
     from financelab.api import app as api
     seen = {}
 
-    def fake(session, today, neutral, gap):
-        seen.update(neutral=neutral, gap=gap)
+    def fake(session, today, neutral, gap, measure, high):
+        seen.update(neutral=neutral, gap=gap, measure=measure, high=high)
         raise ValueError("Output gap: 'x' is not a number")
     monkeypatch.setattr(api, "taylor_vs_ecb", fake)
     app.dependency_overrides[api.get_session] = lambda: None
     try:
-        r = client.get("/api/macro/taylor-rule?neutral_rate=1&output_gap=x")
+        r = client.get("/api/macro/taylor-rule?neutral_rate=1&output_gap=x&measure=core&neutral_rate_high=2")
     finally:
         app.dependency_overrides.clear()
-    assert seen == {"neutral": "1", "gap": "x"} and r.status_code == 422 and "Output gap" in r.json()["detail"]
+    assert seen == {"neutral": "1", "gap": "x", "measure": "core", "high": "2"} and r.status_code == 422 and "Output gap" in r.json()["detail"]
 
 
 def test_debt_dynamics_display_and_errors(monkeypatch):
