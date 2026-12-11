@@ -12,7 +12,8 @@ def record_import(session: Session, dataset: str, started_at: datetime, *, rows:
                   added: int | None = None, error: str | None = None) -> None:
     """Add one ImportRun row in the caller's transaction (so a run that is rolled back leaves no record)."""
     session.add(ImportRun(dataset=dataset[:200], status="failed" if error else "ok", rows=rows, added=added,
-                          error=None if error is None else error[:500], started_at=started_at))
+                          error=None if error is None else error[:500], started_at=started_at,
+                          finished_at=datetime.now(timezone.utc)))  # not now(): that is the transaction start
     session.flush()
 
 

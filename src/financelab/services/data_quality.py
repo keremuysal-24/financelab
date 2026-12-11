@@ -11,7 +11,7 @@ from sqlalchemy import distinct, func, select
 from sqlalchemy.orm import Session
 
 from financelab.core.quality import PriceQuality, price_quality
-from financelab.db.models import MacroObservation, Price, Rate
+from financelab.db.models import ImportRun, MacroObservation, Price, Rate
 
 
 @dataclass(frozen=True)
@@ -65,3 +65,8 @@ def data_inventory(session: Session) -> list[StoredSeries]:
              .group_by(model.series).order_by(model.series))
         out += [StoredSeries(table, *row[:5], sorted(s for s in row[5] if s)) for row in session.execute(q)]
     return out
+
+
+def recent_imports(session: Session, limit: int = 50) -> list[ImportRun]:
+    """The latest import runs, newest first: the audit log of what was loaded when, and whether it worked."""
+    return list(session.scalars(select(ImportRun).order_by(ImportRun.finished_at.desc(), ImportRun.id.desc()).limit(limit)))

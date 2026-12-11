@@ -60,3 +60,13 @@ def test_inventory_counts_and_dates_per_series(session):
     [row] = [r for r in data_inventory(session) if r.series == "QTEST_RATE"]
     assert (row.table, row.observations, row.first, row.last, row.sources) == (
         "rates", 2, date(1990, 1, 1), date(1990, 2, 1), ["a.csv", "b.csv"])
+
+
+@needs_db
+def test_recent_imports_newest_first(session):
+    from financelab.ingestion.audit import attempt
+    from financelab.services.data_quality import recent_imports
+    attempt(session, "illustrative first", lambda: 1)
+    attempt(session, "illustrative second", lambda: 2)
+    names = [r.dataset for r in recent_imports(session)][:2]
+    assert names == ["illustrative second", "illustrative first"]

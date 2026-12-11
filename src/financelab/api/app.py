@@ -24,7 +24,7 @@ from financelab.db.session import get_sessionmaker
 from financelab.reports.dcf_workbook import dcf_workbook
 from financelab.services.company_snapshot import company_snapshot
 from financelab.services.comps import compute_comps
-from financelab.services.data_quality import data_inventory, price_quality_report
+from financelab.services.data_quality import data_inventory, price_quality_report, recent_imports
 from financelab.services.factors import factor_regression
 from financelab.services.bonds import price_bond
 from financelab.services.hedging import hedge_report
@@ -653,6 +653,13 @@ def data_quality(symbol: str = "", today: date | None = None, session: Session =
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
+
+
+@app.get("/api/data/imports")
+def data_imports(session: Session = Depends(get_session, scope="function")) -> list:
+    """The latest 50 import runs, newest first."""
+    return [{"dataset": r.dataset, "status": r.status, "rows": r.rows, "added": r.added, "error": r.error,
+             "started_at": r.started_at.isoformat(), "finished_at": r.finished_at.isoformat()} for r in recent_imports(session)]
 
 
 @app.get("/api/data/inventory")

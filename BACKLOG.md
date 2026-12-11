@@ -76,7 +76,7 @@ Each of these has a tested core function but stops before the API or the page.
 - [x] **2.1 Import audit log.** New `ImportRun` table (source, dataset, started_at, finished_at,
   rows_added, rows_skipped, status, error) + Alembic migration. Every ingestion entry point
   records one row. Test with the existing DB fixtures (`needs_db`).
-- [ ] **2.2 Audit log on the Data page.** `GET /api/data/imports` (latest 50) and a table on
+- [x] **2.2 Audit log on the Data page.** `GET /api/data/imports` (latest 50) and a table on
   `web/app/data/page.tsx`. Check: build passes, table renders with an empty state.
 - [ ] **2.3 Freshness flags.** Per dataset, show "last observation date" and flag as stale if
   older than its usual spacing × 2 (reuse `core/quality.frequency`). Show on the Data page.
@@ -176,3 +176,4 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - 2026-12-11 · 1.6 · (this commit) · pytest with local DB (519 passed), web lint+build · beta and R² were already shown; added the 52-week range to the snapshot and Overview; shared _real_closes with the football field. From here on pytest runs with .env loaded (tests roll back)
 - 2026-12-11 · 1.3 · (this commit) · pytest with DB, web lint+build, chart checked in the browser (36 months, 7 inverted) · used the curve already stored (2024-01 to 2026-12); the 10y-2y slope uses the euro AAA curve, not the Bund, as in Guide §7.4
 - 2026-12-11 · 2.1 · (this commit) · pytest with DB (524 passed) · new table import_runs, migration 2c0e9b0cdf06 applied to the local DB (additive only). _attempt moved to ingestion/audit.attempt (records ok and failed runs); EDGAR, ESEF, CBS, CPB and the price CSV call record_import after a successful load. shortcut: a failure that rolls back the whole transaction leaves no record (the raising loaders); rows = rows received, added only where the loader counts inserts
+- 2026-12-11 · 2.2 · (this commit) · pytest with DB, web lint+build · /api/data/imports + table with empty state; fixed finished_at (Postgres now() is the transaction start, so it could precede started_at)

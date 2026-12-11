@@ -16,6 +16,7 @@ type Quality = {
   outliers: { value: Outlier[] | null; missing_reason: string | null }; issues: number;
 };
 type Stored = { table: string; series: string; observations: number; first: string; last: string; last_loaded: string; sources: string[] };
+type ImportRun = { dataset: string; status: string; rows: number | null; added: number | null; error: string | null; finished_at: string };
 type Row = { symbol: string; source: string | null; currencies: string[]; last_loaded: string; quality: Quality; issues: number };
 
 const NUM = { whiteSpace: "nowrap", paddingLeft: 16 } as const;
@@ -26,6 +27,7 @@ export default function DataPage() {
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [stored, setStored] = useState<Stored[] | null>(null);
+  const [runs, setRuns] = useState<ImportRun[] | null>(null);
 
   useEffect(() => {
     fetch("/api/data/quality")
@@ -35,6 +37,7 @@ export default function DataPage() {
         else setError(typeof data.detail === "string" ? data.detail : "Could not build the report.");
       })
       .catch(() => setError("Can't reach the finlab API. Is it running on port 8010?"));
+    fetch("/api/data/imports").then((res) => (res.ok ? res.json() : null)).then(setRuns).catch(() => {});
     fetch("/api/data/inventory").then((res) => (res.ok ? res.json() : null)).then(setStored).catch(() => {});
   }, []);
 
@@ -144,6 +147,32 @@ export default function DataPage() {
             No flags here: an event series such as the ECB deposit rate only gets a row when the rate changes, so an old last
             date can still be current. Use the last-loaded time to see whether an import has run. Hover a source for all of them.
           </p>
+        </div>
+      )}
+      {runs && (
+        <div className="panel" style={{ overflowX: "auto" }}>
+          <p className="eyebrow">Import log: the latest 50 loads, newest first</p>
+          {runs.length === 0 ? (
+            <p className="meta">No imports recorded yet. Every load from now on writes a row here.</p>
+          ) : (
+            <table className="ledger">
+              <thead>
+                <tr><th scope="col">Dataset</th><td style={NUM}><b>Finished</b></td><td style={NUM}><b>Status</b></td><td style={NUM}><b>Rows</b></td><td style={NUM}><b>New</b></td></tr>
+              </thead>
+              <tbody>
+                {runs.map((r, i) => (
+                  <tr key={`${r.finished_at} ${i}`}>
+                    <th scope="row">{r.dataset}</th>
+                    <td style={NUM}>{new Date(r.finished_at).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}</td>
+                    <td style={NUM} title={r.error ?? undefined}>{r.status === "ok" ? "ok" : <b>failed</b>}</td>
+                    <td style={NUM}>{r.rows ?? "not counted"}</td>
+                    <td style={NUM}>{r.added ?? "not counted"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <p className="meta">Rows: received from the source, new or already stored. New: rows that were not stored before, where the loader counts them. Hover a failed run for its error.</p>
         </div>
       )}
       <p className="sheet-foot"><Link href="/">← All tools</Link></p>
