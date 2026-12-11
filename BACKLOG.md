@@ -134,7 +134,7 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - [x] **5.4 Stress scenarios.** Apply user-entered shocks (equity −x%, rates +y bp, EUR/USD z%)
   to a portfolio and to the pension funding ratio; every shock tagged ASSUMPTION. Job: pension
   fund risk, DNB-style stress thinking.
-- [ ] **5.5 Risk report export.** `reports/risk_workbook.py`: returns, vol, Sharpe, drawdown,
+- [x] **5.5 Risk report export.** `reports/risk_workbook.py`: returns, vol, Sharpe, drawdown,
   VaR/ES with formulas where Excel can compute them. Download button on the Risk panel.
 
 ## Phase 6: Macro, next level
@@ -194,3 +194,4 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - 2026-12-11 · 5.2 · (this commit) · pytest, web lint+build, browser reproduces the Guide example (0.40 + 0.00 + 0.40 = 0.80%) · Guide §8.9b first; Brinson-Hood-Beebower formulas (Fachler variant explained, same totals); typed sector rows like Rebalance; weights must sum to 100% within 0.01 point; reconcile check shown; one period only (no multi-period linking)
 - 2026-12-11 · 5.3 · (this commit) · pytest, web lint+build, browser KO/PEP/MSFT (min variance 9.79% at 14.42%, top points short PEP) · Guide §8.5b first; Merton closed form with short sales (a long-only frontier needs a QP solver, i.e. a new dependency, so not built); 12 points from the min-variance return to the highest asset mean; short points drawn hollow and named; window/returns block shared with minimum_variance
 - 2026-12-11 · 5.4 · (this commit) · pytest, web lint+build, browser reproduces the Guide example (100% -> 81.94%) · Guide §8.8b first (no DNB rule quoted: Wtp transition, check current rules); fund = equities with an unhedged USD share + bonds by duration, liabilities = the existing pension PV repriced on the shifted flat rate; combined shock plus each shock alone; shock fields prefilled -30% / -100 bp / +10% as editable starting assumptions
+- 2026-12-11 · 5.5 · (this commit) · pytest; a real KO workbook from the local API, each formula recomputed in Python from its Prices sheet (all 7 match; no LibreOffice here to recalculate the file itself) · Prices sheet (closes in blue, return/peak/drawdown formulas) + Risk sheet (rf and confidence as inputs, every figure a formula with FinanceLab's value and a Check); k uses ROUND before CEILING so 260 x 5% stays 13 in float; risk window logic shared with risk_metrics; input checks shared by /risk and /risk.xlsx

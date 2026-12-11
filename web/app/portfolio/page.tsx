@@ -11,7 +11,7 @@ import Attribution from "./Attribution";
 import Frontier from "./Frontier";
 import StressTest from "./StressTest";
 import { SECTIONS } from "@/lib/sections";
-import { useState, ViewTransition, type FormEvent } from "react";
+import { useState, ViewTransition, type FormEvent, type MouseEvent } from "react";
 
 const HERO = SECTIONS.find((s) => s.slug === "portfolio")!.hero!;
 
@@ -52,6 +52,26 @@ export default function PortfolioPage() {
       setError("Can't reach the finlab API. Is it running on port 8010?");
     } finally {
       setBusy(false);
+    }
+  }
+
+  // The same figures as on screen, as an Excel workbook whose figures are formulas over the weekly closes.
+  async function onDownload(e: MouseEvent<HTMLButtonElement>) {
+    setError(null);
+    try {
+      const params = new URLSearchParams(Object.fromEntries(new FormData(e.currentTarget.form!)) as Record<string, string>);
+      const res = await fetch(`/api/portfolio/risk.xlsx?${params}`);
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(typeof data.detail === "string" ? data.detail : `The API answered ${res.status}.`);
+      }
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await res.blob());
+      a.download = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "risk.xlsx";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch (err) {
+      setError(err instanceof TypeError ? "Can't reach the finlab API. Is it running on port 8010?" : (err as Error).message);
     }
   }
 
@@ -114,6 +134,7 @@ export default function PortfolioPage() {
               </select>
             </label>
             <button className="tool-button" disabled={busy}>{busy ? "Calculating…" : "Calculate"}</button>
+            <button type="button" className="tool-button" disabled={busy || !result} onClick={onDownload}>Download Excel</button>
           </form>
 
           {error && <p className="tool-error" role="alert">{error}</p>}

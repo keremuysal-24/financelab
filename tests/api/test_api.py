@@ -401,3 +401,8 @@ def test_stress_as_strings():
     assert [o["scenario"] for o in out] == ["base", "combined", "equities only", "rates only", "EUR/USD only"]
     assert out[1]["funding_ratio"]["display"] == "81.94%" and out[1]["equities"]["value"] == "43.2"
     assert client.post("/api/portfolio/stress", json=body | {"years": "1.5"}).status_code == 422
+
+
+def test_risk_xlsx_rejects_bad_confidence_before_loading():
+    r = client.get("/api/portfolio/risk.xlsx", params={"symbol": "KO", "confidence": "40"})
+    assert r.status_code == 422 and "Confidence" in r.json()["detail"]

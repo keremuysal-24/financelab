@@ -48,13 +48,8 @@ class RiskMetrics:
     conversion: str | None = None  # how dollar closes were turned into euros, when asked
 
 
-def risk_metrics(session: Session, symbol: str, today: date, years: int = 5,
-                 risk_free: Decimal | None = None, confidence: Decimal = Decimal("0.95"),
-                 in_eur: bool = False, *, fx=ecb.series_csv) -> RiskMetrics:
-    """Volatility, Sharpe, max drawdown and one-week VaR / ES over the last `years` of weekly total returns (adjusted closes include dividends).
-
-    in_eur: measure a dollar share as a euro investor holds it, each weekly close converted at the ECB rate of its week.
-    """
+def _risk_window(session: Session, symbol: str, today: date, years: int, in_eur: bool, fx):
+    """(symbol, closes, the window's dates, last date, currency, conversion note) for one ticker's risk figures."""
     symbol = symbol.strip().upper()
     closes = _adjusted(session, symbol)
     if not closes:
@@ -71,6 +66,17 @@ def risk_metrics(session: Session, symbol: str, today: date, years: int = 5,
     if end is None or (today - end).days > STALE_DAYS:
         raise LookupError(f"no close for {symbol} within {STALE_DAYS} days before {today}; fetch prices again")
     window = sorted(d for d in closes if years_before(end, years) <= d <= end)
+    return symbol, closes, window, end, currency, conversion
+
+
+def risk_metrics(session: Session, symbol: str, today: date, years: int = 5,
+                 risk_free: Decimal | None = None, confidence: Decimal = Decimal("0.95"),
+                 in_eur: bool = False, *, fx=ecb.series_csv) -> RiskMetrics:
+    """Volatility, Sharpe, max drawdown and one-week VaR / ES over the last `years` of weekly total returns (adjusted closes include dividends).
+
+    in_eur: measure a dollar share as a euro investor holds it, each weekly close converted at the ECB rate of its week.
+    """
+    symbol, closes, window, end, currency, conversion = _risk_window(session, symbol, today, years, in_eur, fx)
     returns = simple_returns([closes[d] for d in window])
     rf = _risk_free(session, today, risk_free, currency)  # a yield in the currency the returns are measured in
     return RiskMetrics(
@@ -290,3 +296,11 @@ def frontier(session: Session, symbols: list[str], today: date, years: int = 5, 
             pts = Tagged([FrontierRow(p.target_return, p.volatility, [calc(w) for w in p.weights], p.has_short) for p in pts.value],
                          Provenance.CALCULATED)
     return Frontier(window[0], end, len(window) - 1, currency, conversion, symbols, assets, pts)
+
+
+def risk_export(session: Session, symbol: str, today: date, years: int = 5, risk_free: Decimal | None = None,
+                confidence: Decimal = Decimal("0.95"), in_eur: bool = False, *, fx=ecb.series_csv):
+    """(the risk figures, the weekly closes they come from, in date order) for the Excel export."""
+    m = risk_metrics(session, symbol, today, years, risk_free, confidence, in_eur, fx=fx)
+    _, closes, window, *_ = _risk_window(session, symbol, today, years, in_eur, fx)
+    return m, [(d, closes[d]) for d in window]

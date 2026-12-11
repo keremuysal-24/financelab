@@ -24,6 +24,7 @@ from financelab.db.session import get_sessionmaker
 from financelab.reports.dcf_workbook import dcf_workbook
 from financelab.reports.scenarios_workbook import scenarios_workbook
 from financelab.reports.football_field_workbook import football_field_workbook
+from financelab.reports.risk_workbook import risk_workbook
 from financelab.services.company_snapshot import company_snapshot
 from financelab.services.comps import compute_comps
 from financelab.services.data_quality import data_inventory, price_quality_report, recent_imports
@@ -52,7 +53,7 @@ from financelab.services.rebalance import compute_rebalance
 from financelab.services.scenarios import dcf_scenarios
 from financelab.services.spending import MAX_STATEMENT_BYTES, analyze_statement
 from financelab.services.tracking import tracking_report
-from financelab.services.risk import frontier, minimum_variance, risk_metrics, rolling_risk
+from financelab.services.risk import frontier, minimum_variance, risk_export, risk_metrics, rolling_risk
 from financelab.services.returns import compute_real_return, compute_returns, compute_twr_vs_mwr, compute_xirr
 from financelab.services.valuation import compute_dcf
 
@@ -712,18 +713,44 @@ def data_inventory_endpoint(session: Session = Depends(get_session, scope="funct
 def portfolio_risk(symbol: str, years: int = 5, risk_free: str = "", confidence: str = "95", in_eur: bool = False, today: date | None = None,
                    session: Session = Depends(get_session, scope="function")) -> dict:
     """Risk metrics from stored weekly closes. risk_free and confidence are typed in percent; blank uses the stored 10y yield."""
-    if not 1 <= years <= 20:
-        raise HTTPException(status_code=422, detail="Years: must be between 1 and 20")
+    rf, c = _risk_inputs(years, risk_free, confidence)
     try:
-        rf = number("Risk-free rate", risk_free) / 100 if risk_free.strip() else None
-        c = number("Confidence", confidence) / 100
-        if not Decimal("0.5") <= c < 1:
-            raise ValueError("Confidence: must be at least 50 and below 100")
         return _jsonable(risk_metrics(session, symbol, today or date.today(), years, rf, c, in_eur))
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/portfolio/risk.xlsx")
+def portfolio_risk_xlsx(symbol: str, years: int = 5, risk_free: str = "", confidence: str = "95", in_eur: bool = False,
+                        today: date | None = None, session: Session = Depends(get_session, scope="function")) -> Response:
+    """The same risk figures as /risk, as an Excel workbook whose figures are formulas over the weekly closes."""
+    rf, c = _risk_inputs(years, risk_free, confidence)
+    try:
+        m, closes = risk_export(session, symbol, today or date.today(), years, rf, c, in_eur)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    buf = BytesIO()
+    risk_workbook(m, closes).save(buf)
+    name = f"{m.symbol.replace('.', '-').replace('^', '')}-risk-{m.end_date}.xlsx"
+    return Response(buf.getvalue(), media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+def _risk_inputs(years: int, risk_free: str, confidence: str) -> tuple[Decimal | None, Decimal]:
+    """Years, risk-free rate and confidence as typed (percent); raises 422 on bad input."""
+    try:
+        if not 1 <= years <= 20:
+            raise ValueError("Years: must be between 1 and 20")
+        rf = number("Risk-free rate", risk_free) / 100 if risk_free.strip() else None
+        c = number("Confidence", confidence) / 100
+        if not Decimal("0.5") <= c < 1:
+            raise ValueError("Confidence: must be at least 50 and below 100")
+        return rf, c
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
 
 @app.get("/api/portfolio/tracking")
