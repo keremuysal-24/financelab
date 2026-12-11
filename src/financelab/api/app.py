@@ -34,6 +34,7 @@ from financelab.services.housing import dutch_house_prices
 from financelab.services.football_field import football_field
 from financelab.services.peer_sets import peer_sets
 from financelab.services.attribution import compute_attribution
+from financelab.services.pension import compute_stress
 from financelab.services.sotp import value_sotp
 from financelab.services.company_valuation import fetch_company, overrides_from_text, value_company
 from financelab.services.macro import (
@@ -800,6 +801,31 @@ def portfolio_funding(assets: str, asset_duration: str, payment: str, years: str
     try:
         return _jsonable(compute_funding(assets, asset_duration, payment, years, rate, currency))
     except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+class StressIn(BaseModel):
+    """Every field as typed: amounts in `currency`, shares and shocks in percent, the rate shock in basis points."""
+
+    equities: str
+    usd_share: str = "0"
+    bonds: str
+    bond_duration: str
+    payment: str
+    years: str
+    rate: str
+    equity_shock: str = "-30"
+    rate_shock: str = "-100"
+    eurusd_shock: str = "10"
+    currency: str = "EUR"
+
+
+@app.post("/api/portfolio/stress")
+def portfolio_stress(body: StressIn) -> dict:
+    """The fund and its funding ratio under typed shocks: combined, then each shock alone. Every shock is an assumption."""
+    try:
+        return _jsonable(compute_stress(body.model_dump(exclude={"currency"}), body.currency))
+    except ValueError as e:  # CurrencyMismatchError is a ValueError too
         raise HTTPException(status_code=422, detail=str(e))
 
 

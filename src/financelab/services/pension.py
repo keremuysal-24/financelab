@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
+from financelab.core.stress import Fund, Outcome, Shocks, stress
 from financelab.core.curve_risk import CurveRisk, curve_risk
 from financelab.core.pension import Funding, TwistFunding, funding, funding_on_curve, funding_twists, zero_rates
 from financelab.core.values import Money, Tagged
@@ -107,3 +108,15 @@ def funding_curve_risk(session: Session, today: date, assets: str, asset_duratio
     x = _inputs(session, today, assets, asset_duration, payment, years, rate_pct, currency, on_curve)
     return FundingCurveRisk(x.curve_date, curve_risk([x.payment.amount] * x.years, x.zeros),
                             funding_twists(x.assets, x.asset_duration, x.payment, x.zeros))
+
+
+def compute_stress(f: dict[str, str], currency: str = "EUR") -> Tagged[list[Outcome]]:
+    """Typed fund, liabilities and shocks (percent, bp for rates) -> base, combined and each shock alone. Raises ValueError."""
+    money = lambda k, label: Money(number(label, f.get(k, "")), currency)  # noqa: E731
+    pct = lambda k, label: number(label, f.get(k, "")) / Decimal(100)  # noqa: E731
+    fund = Fund(money("equities", "Equities"), pct("usd_share", "Dollar share of equities"), money("bonds", "Bonds"),
+                number("Bond duration", f.get("bond_duration", "")), money("payment", "Annual payment"),
+                _whole_years(f.get("years", "")), pct("rate", "Discount rate"))
+    shocks = Shocks(pct("equity_shock", "Equity shock"), number("Rate shock", f.get("rate_shock", "")) / Decimal(10_000),
+                    pct("eurusd_shock", "EUR/USD shock"))
+    return stress(fund, shocks)

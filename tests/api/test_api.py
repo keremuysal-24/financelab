@@ -391,3 +391,13 @@ def test_attribution_as_strings():
     assert (v["allocation"]["display"], v["selection"]["display"], v["active_return"]["display"]) == ("0.40%", "0.00%", "0.80%")
     assert v["sectors"][0]["effect"]["display"] == "2.00%" and v["reconciles"] is True
     assert client.post("/api/portfolio/attribution", json={"rows": "Tech, 60, 10"}).status_code == 422
+
+
+def test_stress_as_strings():
+    # Guide 8.8b, illustrative: funding ratio 100% -> 81.94% under -20% equities, +100 bp, EUR/USD +25%
+    body = dict(equities="60", usd_share="50", bonds="40", bond_duration="5", payment="110", years="1", rate="10",
+                equity_shock="-20", rate_shock="100", eurusd_shock="25")
+    out = client.post("/api/portfolio/stress", json=body).json()["value"]
+    assert [o["scenario"] for o in out] == ["base", "combined", "equities only", "rates only", "EUR/USD only"]
+    assert out[1]["funding_ratio"]["display"] == "81.94%" and out[1]["equities"]["value"] == "43.2"
+    assert client.post("/api/portfolio/stress", json=body | {"years": "1.5"}).status_code == 422

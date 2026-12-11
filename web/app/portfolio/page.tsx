@@ -9,6 +9,7 @@ import Rebalance from "./Rebalance";
 import TrackingError from "./TrackingError";
 import Attribution from "./Attribution";
 import Frontier from "./Frontier";
+import StressTest from "./StressTest";
 import { SECTIONS } from "@/lib/sections";
 import { useState, ViewTransition, type FormEvent } from "react";
 
@@ -145,6 +146,7 @@ export default function PortfolioPage() {
         <CurrencyHedge />
         <BondPricing />
         <PensionFunding />
+        <StressTest />
         <Rebalance />
         <p className="tool-foot"><Link href="/">All tools</Link></p>
       </main>

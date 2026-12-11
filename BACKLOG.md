@@ -131,7 +131,7 @@ Real exports never get committed; tests use small synthetic files labelled illus
   Add frontier points for a target-return grid (long-only via the closed form where possible;
   if short positions appear, show them and say so) and plot it with the min-variance point.
   Keep the estimation-error caveat on the page.
-- [ ] **5.4 Stress scenarios.** Apply user-entered shocks (equity −x%, rates +y bp, EUR/USD z%)
+- [x] **5.4 Stress scenarios.** Apply user-entered shocks (equity −x%, rates +y bp, EUR/USD z%)
   to a portfolio and to the pension funding ratio; every shock tagged ASSUMPTION. Job: pension
   fund risk, DNB-style stress thinking.
 - [ ] **5.5 Risk report export.** `reports/risk_workbook.py`: returns, vol, Sharpe, drawdown,
@@ -193,3 +193,4 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - 2026-12-11 · 5.1 · (this commit) · pytest, web lint+build, browser KO/PEP (latest corr 0.598) and KO/WKL.AS in EUR via the API · Guide §8.4b first; month-end closes taken from the stored weekly adjusted closes (no new fetch); windows need 36 consecutive months; the current month is left out; close loading + EUR/USD conversion lifted out of minimum_variance into a shared helper
 - 2026-12-11 · 5.2 · (this commit) · pytest, web lint+build, browser reproduces the Guide example (0.40 + 0.00 + 0.40 = 0.80%) · Guide §8.9b first; Brinson-Hood-Beebower formulas (Fachler variant explained, same totals); typed sector rows like Rebalance; weights must sum to 100% within 0.01 point; reconcile check shown; one period only (no multi-period linking)
 - 2026-12-11 · 5.3 · (this commit) · pytest, web lint+build, browser KO/PEP/MSFT (min variance 9.79% at 14.42%, top points short PEP) · Guide §8.5b first; Merton closed form with short sales (a long-only frontier needs a QP solver, i.e. a new dependency, so not built); 12 points from the min-variance return to the highest asset mean; short points drawn hollow and named; window/returns block shared with minimum_variance
+- 2026-12-11 · 5.4 · (this commit) · pytest, web lint+build, browser reproduces the Guide example (100% -> 81.94%) · Guide §8.8b first (no DNB rule quoted: Wtp transition, check current rules); fund = equities with an unhedged USD share + bonds by duration, liabilities = the existing pension PV repriced on the shifted flat rate; combined shock plus each shock alone; shock fields prefilled -30% / -100 bp / +10% as editable starting assumptions
