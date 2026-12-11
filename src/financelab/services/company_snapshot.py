@@ -11,10 +11,10 @@ from decimal import Decimal
 from sqlalchemy.orm import Session
 
 from financelab.core.company import ebit_margin, net_debt, net_debt_to_ebitda, revenue_cagr
-from financelab.core.returns import PeriodReturn, period_return
+from financelab.core.returns import PeriodReturn, TradingRange, fifty_two_week_range, period_return
 from financelab.core.valuation import ValueRange
 from financelab.core.values import Money, Tagged
-from financelab.services.company_valuation import CompanyValuation, Overrides, _adjusted, value_company
+from financelab.services.company_valuation import CompanyValuation, Overrides, _adjusted, _real_closes, value_company
 
 
 @dataclass(frozen=True)
@@ -22,6 +22,7 @@ class CompanySnapshot:
     valuation: CompanyValuation
     return_1y: Tagged[PeriodReturn]  # total return: adjusted closes include dividends
     cagr_5y: Tagged[PeriodReturn]
+    trading_range: Tagged[TradingRange]  # 52 weeks of traded (unadjusted) closes
     revenue_growth_3y: Tagged[Decimal]
     ebit_margin: Tagged[Decimal]  # latest fiscal year
     reported_net_debt: Tagged[Money]  # as filed, never the override
@@ -38,6 +39,7 @@ def company_snapshot(session: Session, ticker: str, ov: Overrides, today: date) 
         valuation=v,
         return_1y=period_return(closes, today, 1),
         cagr_5y=period_return(closes, today, 5),
+        trading_range=fifty_two_week_range(_real_closes(session, v.ticker), today, v.currency),
         revenue_growth_3y=revenue_cagr(v.history, 3),
         ebit_margin=ebit_margin(last),
         reported_net_debt=net_debt(last),

@@ -54,20 +54,20 @@ Each of these has a tested core function but stops before the API or the page.
   returning both rates and the gap. On the Returns page, show both side by side with a one-line
   reading ("MWR below TWR: money went in before a weak period"). Job: performance reporting at
   APG/PGGM, GIPS-style reporting in asset management.
-- [ ] **1.2 Debt-stabilising primary balance.** `core/macro.debt_stabilising_balance` is in the
+- [x] **1.2 Debt-stabilising primary balance.** `core/macro.debt_stabilising_balance` is in the
   service but not the API. Add it to `/api/macro/debt-dynamics` output and show it under the
   debt-path chart. Job: CPB / Ministry of Finance fiscal sustainability notes.
 - [ ] **1.3 Term spread chart.** `core/macro.term_spread` is used by a service but has no
   endpoint. Add `/api/macro/term-spread` (10y − 2y, euro area curve already ingested) and a
   macro chart with the inversion periods shaded. Job: ECB/DNB monitoring, asset-allocation
   research.
-- [ ] **1.4 Pension funding twists.** `core/pension.funding_twists` exists in the service.
+- [x] **1.4 Pension funding twists.** `core/pension.funding_twists` exists in the service.
   Check whether the Pension Funding panel shows it; if not, expose it in `/api/portfolio/funding-curve-risk`
   and add a small table (steepener / flattener → funding ratio change). Job: pension fund ALM.
-- [ ] **1.5 LBO sensitivity.** `core/lbo.lbo_sensitivity` exists. Check that `/api/valuation/lbo`
+- [x] **1.5 LBO sensitivity.** `core/lbo.lbo_sensitivity` exists. Check that `/api/valuation/lbo`
   returns it and `Lbo.tsx` shows the IRR grid (entry multiple × exit multiple); add whatever is
   missing, and a sheet in `reports/lbo_workbook.py` with formulas. Job: PE / Big 4 deal advisory.
-- [ ] **1.6 52-week range and beta in the Overview.** Both are computed in services
+- [x] **1.6 52-week range and beta in the Overview.** Both are computed in services
   (`fifty_two_week_range`, raw vs Blume beta). Make sure the company Overview shows them with
   provenance tags and R² next to the beta. Job: equity research tear sheets.
 
@@ -170,3 +170,7 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - 2026-12-11 · 0.1 · 299d548 · web lint, build, node tests · committed the user's blog deletion as-is
 - 2026-12-11 · 0.2 · e67c0c7 · pytest 0 failed · root cause was get_session needing DATABASE_URL for every endpoint (also failed 4 pension/risk API tests); unbound session + 503 handler instead of skipping tests
 - 2026-12-11 · 1.1 · (this commit) · pytest, web lint+build · explanation already in Guide §2.5; last row's flow ignored (account valued as if closed); also fixed -0.00% display of a zero rate in api._percent
+- 2026-12-11 · 1.2 · none · checked · already built: stabilising_balance is in /api/macro/debt-dynamics and shown on the Macro page
+- 2026-12-11 · 1.4 · none · checked · already built: twists shown in BondPricing and PensionFunding
+- 2026-12-11 · 1.5 · none · checked · already built: IRR grid in Lbo.tsx and a Sensitivity sheet in lbo_workbook
+- 2026-12-11 · 1.6 · (this commit) · pytest with local DB (519 passed), web lint+build · beta and R² were already shown; added the 52-week range to the snapshot and Overview; shared _real_closes with the football field. From here on pytest runs with .env loaded (tests roll back)

@@ -140,6 +140,12 @@ def _adjusted(session: Session, symbol: str, since: date | None = None) -> dict[
     return dict(session.execute(q).all())
 
 
+def _real_closes(session: Session, symbol: str) -> dict[date, Decimal]:
+    """Traded closes (not dividend-adjusted): what the price really was, for ranges a reader recognises."""
+    q = select(Price.price_date, Price.close).where(Price.symbol == symbol, Price.source == REAL_SOURCE)
+    return dict(session.execute(q).all())
+
+
 def _price(session: Session, ticker: str, today: date, override: Decimal | None, currency: str) -> Tagged[Money]:
     if override is not None:
         return _yours(Money(override, currency))

@@ -9,6 +9,7 @@ type MoneyOut = { value: string; display: string; currency: string };
 type Shown = { value: string; display: string };
 type PeriodReturn = { start_date: string; end_date: string; simple: Shown; cagr: Shown };
 type Range = { low: MoneyOut; high: MoneyOut; missing: number };
+type TradingRange = { low: MoneyOut; low_date: string; high: MoneyOut; high_date: string; start: string; end: string };
 type Year = { period_end: string; figures: Record<string, Tag>; fcff: Tag };
 type Snapshot = {
   valuation: {
@@ -18,6 +19,7 @@ type Snapshot = {
     dcf: Tag & { value: { value_per_share: MoneyOut; terminal_share_of_ev: Shown } | null };
   };
   return_1y: Tag & { value: PeriodReturn | null }; cagr_5y: Tag & { value: PeriodReturn | null };
+  trading_range: Tag & { value: TradingRange | null };
   revenue_growth_3y: Tag; ebit_margin: Tag; reported_net_debt: Tag; net_debt_to_ebitda: Tag;
   value_range: (Tag & { value: Range | null }) | null; upside: Tag;
 };
@@ -112,6 +114,7 @@ export default function Overview({ ticker }: { ticker: string | null }) {
   const dcf = v?.dcf.value;
   const r1 = s?.return_1y.value;
   const r5 = s?.cagr_5y.value;
+  const wk = s?.trading_range.value;
   const range = s?.value_range?.value;
 
   return (
@@ -133,6 +136,8 @@ export default function Overview({ ticker }: { ticker: string | null }) {
               note={r1 && `${r1.start_date} → ${r1.end_date}, dividends included`} />
             <Row label="5-year return, per year (CAGR)" t={s.cagr_5y} text={r5?.cagr.display}
               note={r5 && `${r5.start_date} → ${r5.end_date}, dividends included`} />
+            <Row label="52-week range, USD" t={s.trading_range} text={wk && `${wk.low.display} – ${wk.high.display}`}
+              note={wk && `low ${wk.low_date}, high ${wk.high_date}; daily traded closes, not intraday`} />
             <Row label="Beta vs S&P 500" t={v.beta_used}
               note={v.beta.value && `R² ${v.beta.value.r_squared.display} over ${v.beta.value.observations} weeks; 1 = moves with the market`} />
           </Section>

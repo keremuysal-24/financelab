@@ -5,7 +5,7 @@ from decimal import Decimal as D
 
 from financelab.core.values import Money, Provenance
 from financelab.db.models import Price
-from financelab.ingestion.market import ADJUSTED_SOURCE
+from financelab.ingestion.market import ADJUSTED_SOURCE, REAL_SOURCE
 from financelab.services.company_snapshot import company_snapshot
 from financelab.services.company_valuation import Overrides
 from tests.conftest import needs_db
@@ -62,3 +62,14 @@ def test_stale_prices_give_no_return(session):
     seed(session)  # newest weekly close 1999-12-19, 44 days before TODAY
     s = company_snapshot(session, TICKER, INPUTS, TODAY)
     assert s.return_1y.value is None and "latest close is 1999-12-19" in s.return_1y.missing_reason
+
+
+def test_52_week_range_uses_traded_closes(session):
+    # illustrative closes: seed's 50 on 2000-01-31, plus 55, 40 and 70 in the year before it (55 starts the year)
+    seed(session)
+    for day, close in ((date(1999, 2, 2), 55), (date(1999, 3, 1), 40), (date(1999, 9, 1), 70)):
+        session.add(Price(symbol=TICKER, price_date=day, close=D(close), currency="USD",
+                          provenance="SOURCED", source=REAL_SOURCE))
+    session.flush()
+    r = company_snapshot(session, TICKER, INPUTS, TODAY).trading_range.value
+    assert (r.low, r.low_date, r.high, r.high_date) == (Money(D(40), "USD"), date(1999, 3, 1), Money(D(70), "USD"), date(1999, 9, 1))

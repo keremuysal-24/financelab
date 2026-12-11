@@ -8,14 +8,11 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from financelab.core.returns import fifty_two_week_range
 from financelab.core.values import Money, Provenance, Tagged
-from financelab.db.models import Price
-from financelab.ingestion.market import REAL_SOURCE
-from financelab.services.company_valuation import Overrides, value_company
+from financelab.services.company_valuation import Overrides, _real_closes, value_company
 from financelab.services.comps import compute_comps
 
 COMPS_LABELS = {"ev_ebitda": "EV/EBITDA", "ev_ebit": "EV/EBIT", "pe": "P/E"}
@@ -69,9 +66,7 @@ def football_field(session: Session, ticker: str, overrides: Overrides, peers: l
             bars.append(Bar(f"{label} comps", f"peers' Q1 to Q3 {label} applied to {v.ticker}; mid = peer median",
                             band))
 
-    closes = dict(session.execute(select(Price.price_date, Price.close).where(
-        Price.symbol == v.ticker, Price.source == REAL_SOURCE)).all())
-    w = fifty_two_week_range(closes, today, v.currency)
+    w = fifty_two_week_range(_real_closes(session, v.ticker), today, v.currency)
     band = _missing(w.missing_reason) if w.value is None else Tagged(Band(w.value.low, None, w.value.high),
                                                                        Provenance.CALCULATED)
     bars.append(Bar("52-week trading range", "lowest to highest daily close over the past year", band))
