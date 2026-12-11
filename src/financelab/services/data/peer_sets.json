@@ -1,0 +1,23 @@
+{
+  "about": "Starting peer sets for AEX companies, by business model. Identifiers only, no financial data. LEIs looked up on filings.xbrl.org (entity search) on 2026-12-11. A preset is a judgment (ASSUMPTION): screen it yourself on size, geography and growth. Banks and insurers are left out (out of scope).",
+  "sets": [
+    {"name": "Semiconductor equipment", "members": [
+      ["ASML.AS", "724500Y6DUVHQD6OXN27"], ["ASM.AS", "7245001I22ND6ZFHX623"], ["BESI.AS", "7245007A1YFLI2GNYX06"],
+      ["AMAT", null], ["LRCX", null], ["KLAC", null]]},
+    {"name": "Information services", "members": [
+      ["WKL.AS", "724500TEM53I0U077B74"], ["REN.AS", "549300WSX3VBUFFJOO66"], ["SPGI", null], ["MCO", null], ["VRSK", null]]},
+    {"name": "Brewers", "members": [
+      ["HEIA.AS", "724500K5PTPSST86UQ23"], ["TAP", null], ["STZ", null], ["SAM", null]]},
+    {"name": "Food retail", "members": [
+      ["AD.AS", "724500C9GNBV20UYRX36"], ["KR", null], ["ACI", null], ["COST", null]]},
+    {"name": "Health technology", "members": [
+      ["PHIA.AS", "H1FJE8H61JGM1JSGM897"], ["GEHC", null], ["BDX", null], ["BAX", null]]},
+    {"name": "Chemicals and ingredients", "members": [
+      ["AKZA.AS", "724500XYIJUGXAA5QD70"], ["DSFIR.AS", "506700G44V67MPM4BI12"], ["IMCD.AS", "724500NSJPNFJPDAUP02"],
+      ["PPG", null], ["SHW", null], ["IFF", null]]},
+    {"name": "Staffing", "members": [
+      ["RAND.AS", "7245009EAAUUQJ0U4T57"], ["MAN", null], ["RHI", null], ["KELYA", null]]},
+    {"name": "Payments", "members": [
+      ["ADYEN.AS", "724500973ODKK3IFQ447"], ["PYPL", null], ["FI", null], ["GPN", null]]}
+  ]
+}

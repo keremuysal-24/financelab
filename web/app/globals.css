@@ -156,7 +156,7 @@ a { color: var(--link); text-decoration: none; }
 /* --- forms (returns page) --- */
 .form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 20px; align-items: end; }
 .field { display: grid; gap: 6px; font-size: 14px; color: var(--muted); }
-.field input {
+.field input, .field select {
   width: 100%; min-width: 0; /* inputs default to ~20 characters wide and would overflow narrow screens */
   font: inherit; font-size: 16px; color: var(--ink);
   background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;

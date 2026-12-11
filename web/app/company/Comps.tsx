@@ -2,7 +2,7 @@
 
 import { NUM, TAG, millions, post, raw, type MoneyOut, type Tag } from "./CompanyDcf";
 import FootballField from "./FootballField";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 // Every number arrives from the API as a string; this section only displays them.
 type Row = {
@@ -22,6 +22,9 @@ const MULTIPLES: [string, string][] = [["ev_ebitda", "EV/EBITDA"], ["ev_ebit", "
 const AMOUNTS: [string, string][] = [["market_cap", "Mkt cap"], ["enterprise_value", "EV"], ["ebitda", "EBITDA"]];
 const STATS: (keyof Stats)[] = ["low", "q1", "median", "q3", "high"];
 const STAT_LABEL: Record<string, string> = { low: "Low", q1: "Q1", median: "Median", q3: "Q3", high: "High" };
+
+type Member = { ticker: string; lei: string | null; stored: boolean; load: string };
+type PeerSets = { about: string; sets: { name: string; members: Member[] }[] };
 
 const tickers = (text: string) => text.split(/[\s,;]+/).map((t) => t.trim()).filter(Boolean);
 
@@ -51,6 +54,20 @@ export default function TradingComps({ ticker }: { ticker: string | null }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [asked, setAsked] = useState<{ target: string; peers: string[] } | null>(null);
   const [typed, setTyped] = useState<Record<string, string>>({}); // ticker -> net debt you entered, millions of its reporting currency
+  const [presets, setPresets] = useState<PeerSets | null>(null);
+  const [preset, setPreset] = useState<string>("");
+  const peersRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    fetch("/api/peer-sets").then((r) => (r.ok ? r.json() : null)).then(setPresets).catch(() => setPresets(null));
+  }, []);
+
+  function onPreset(name: string) {
+    setPreset(name);
+    const set = presets?.sets.find((s) => s.name === name);
+    if (set && peersRef.current) peersRef.current.value = set.members.map((m) => m.ticker).filter((t) => t !== ticker).join(" ");
+  }
+  const toLoad = presets?.sets.find((s) => s.name === preset)?.members.filter((m) => !m.stored && m.lei) ?? [];
 
   async function compare(target: string, peers: string[], netDebt: Record<string, string>) {
     setBusy("Comparing…");
@@ -138,10 +155,26 @@ export default function TradingComps({ ticker }: { ticker: string | null }) {
       </p>
       <form className="panel form" onSubmit={onSubmit} aria-labelledby="trading-comps-title">
         <p className="field">Target<b>{ticker ?? "load a company above"}</b></p>
+        {presets && (
+          <label className="field">
+            Preset peer set (AEX)
+            <select value={preset} onChange={(e) => onPreset(e.target.value)}>
+              <option value="">Type your own</option>
+              {presets.sets.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+            </select>
+          </label>
+        )}
         <label className="field field-wide">
           Peer tickers (space or comma separated)
-          <input name="peers" placeholder="e.g. PEP KDP MNST" autoComplete="off" required />
+          <input ref={peersRef} name="peers" placeholder="e.g. PEP KDP MNST" autoComplete="off" required />
         </label>
+        {preset && <p className="meta field-wide">{presets?.about}</p>}
+        {toLoad.length > 0 && (
+          <div className="meta field-wide">
+            Not stored yet: these EU companies load from the command line first (filings.xbrl.org is too slow for the page):
+            <ul>{toLoad.map((m) => <li key={m.ticker}><code>{m.load}</code></li>)}</ul>
+          </div>
+        )}
         <label className="field field-check">
           <input type="checkbox" name="refresh" defaultChecked />
           Fetch the latest 10-K and prices first (one SEC request per company)

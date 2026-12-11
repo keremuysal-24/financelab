@@ -32,6 +32,7 @@ from financelab.services.bonds import price_bond
 from financelab.services.hedging import hedge_report
 from financelab.services.housing import dutch_house_prices
 from financelab.services.football_field import football_field
+from financelab.services.peer_sets import peer_sets
 from financelab.services.company_valuation import fetch_company, overrides_from_text, value_company
 from financelab.services.macro import (
     dutch_inflation, dutch_period_inflation, euro_real_policy_rate, euro_yield_curve, nl_vs_euro_area,
@@ -350,6 +351,13 @@ def _show(value, key: str | None) -> str | None:
     if isinstance(value, Money):
         return f"{value.amount:,.2f}"
     return None  # structured values (beta result, DCF result, forecast) carry their own displays
+
+
+@app.get("/api/peer-sets")
+def get_peer_sets(session: Session = Depends(get_session, scope="function")) -> dict:
+    """Preset peer groups for AEX companies, with which members are stored and how to load the others."""
+    about, sets = peer_sets(session)
+    return {"about": about, "sets": _jsonable(sets)}
 
 
 @app.post("/api/companies/{ticker}/fetch")
