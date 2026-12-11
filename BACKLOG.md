@@ -148,7 +148,7 @@ Real exports never get committed; tests use small synthetic files labelled illus
 
 ## Phase 7: Reports and polish
 
-- [ ] **7.1 Print stylesheet for the tear sheet.** `@media print` so the tear sheet prints as one
+- [x] **7.1 Print stylesheet for the tear sheet.** `@media print` so the tear sheet prints as one
   A4 page (browser print to PDF; no PDF library).
 - [ ] **7.2 Slide-ready chart style.** One shared Plotly layout (font, colours, source footnote)
   used by every chart, so a screenshot drops into a deck. Replace per-chart styling.
@@ -198,3 +198,4 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - 2026-12-11 · 6.1 · (this commit) · pytest (571), web lint+build, browser (core Nov 2026 2.40% -> band 2.60%-3.60% vs deposit rate 2.50%) · Guide §7.6 variants first; core HICP = Eurostat prc_hicp_minr TOT_X_NRG_FOOD (same dataset and CC BY 4.0 licence as headline; loaded into the local DB, EA21 + NL from 2015); r* range gives a shaded band (blank high end = no band); 'actual - rule' still measured against the low r*
 - 2026-12-11 · 6.2 · (this commit) · pytest (572), web lint+build, browser (Nov 2026: NL 3.39% nominal -> 1.35% real, euro area 3.96% -> 1.90%) · Guide §7.6c first; nominal = ECB IRS long-term convergence yield (NL and U2, same definition, monthly since 2015; ECB reuse terms already recorded in providers/ecb.py); proxy = SPF longer-term euro area HICP expectation, latest round before each month, labelled on the page; history starts at the first stored SPF round (2024-01); ECB _period now reads YYYY-MM
 - 2026-12-11 · 6.3 · (this commit) · pytest (573), web lint+build, real workbook from the local API recomputed in Python (6 sheets, all figures match), browser link returns the xlsx · concept already in Guide §7.8, no new text; one sheet per variable x horizon; forecast/outcome/naive in blue, missing values blank (not 0); errors, MAE, RMSE via SUMSQ/COUNT and Theil's U as formulas, no array formulas; plain download link shown only after the data loaded
+- 2026-12-11 · 7.1 · none · checked · already built in 02f484f (@page A4, @media print hides buttons and top bar, break-inside: avoid); measured with the print rules applied at 210 mm width: KO and MSFT tear sheets are 205 mm tall, inside A4's 297 mm
