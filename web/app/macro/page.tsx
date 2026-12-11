@@ -1,5 +1,6 @@
 "use client";
 
+import { AXIS, LABEL } from "@/lib/chart";
 import Link from "next/link";
 import ToolHero from "@/components/ToolHero";
 import HousePrices from "./HousePrices";
@@ -246,11 +247,11 @@ function RealLongRates() {
               {Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).map((v) => (
                 <g key={v}>
                   <line x1={TP.left} x2={TW - TP.right} y1={y(v / 100)} y2={y(v / 100)} stroke="currentColor" strokeOpacity={v === 0 ? 0.45 : 0.12} />
-                  <text x={TP.left - 8} y={y(v / 100) + 4} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity={0.65}>{v}%</text>
+                  <text x={TP.left - 8} y={y(v / 100) + 4} textAnchor="end" {...AXIS}>{v}%</text>
                 </g>
               ))}
               {h.map((p, i) => p.month.endsWith("-01-01") && (
-                <text key={p.month} x={x(i)} y={TH - 8} textAnchor="middle" fontSize="11" fill="currentColor" fillOpacity={0.65}>{p.month.slice(0, 4)}</text>
+                <text key={p.month} x={x(i)} y={TH - 8} textAnchor="middle" {...AXIS}>{p.month.slice(0, 4)}</text>
               ))}
               <polyline points={line("euro_area_real")} fill="none" stroke="currentColor" strokeOpacity={0.5} strokeWidth={1.5} strokeDasharray="5 4" />
               <polyline points={line("nl_real")} fill="none" stroke="currentColor" strokeWidth={2.5} />
@@ -259,8 +260,8 @@ function RealLongRates() {
                   <title>{`${monthName(p.month.slice(0, 7))}: NL ${p.nl_real?.display ?? "n/a"}, euro area ${p.euro_area_real?.display ?? "n/a"}, πᵉ ${p.expected_inflation.display}`}</title>
                 </rect>
               ))}
-              {last.nl_real && <text x={x(h.length - 1) + 8} y={y(Number(last.nl_real.value)) + 4} fontSize="12" fill="currentColor">NL {last.nl_real.display}</text>}
-              {last.euro_area_real && <text x={x(h.length - 1) + 8} y={y(Number(last.euro_area_real.value)) + 4} fontSize="12" fill="currentColor" fillOpacity={0.65}>EA {last.euro_area_real.display}</text>}
+              {last.nl_real && <text x={x(h.length - 1) + 8} y={y(Number(last.nl_real.value)) + 4} {...LABEL}>NL {last.nl_real.display}</text>}
+              {last.euro_area_real && <text x={x(h.length - 1) + 8} y={y(Number(last.euro_area_real.value)) + 4} {...LABEL} fillOpacity={0.65}>EA {last.euro_area_real.display}</text>}
             </svg>
           )}
           <p className="tool-meta">
@@ -326,11 +327,11 @@ function YieldCurve() {
             {ticks.map((t) => (
               <g key={t}>
                 <line x1={PAD.left} x2={CW - PAD.right} y1={y(t / 100)} y2={y(t / 100)} stroke="currentColor" strokeOpacity={0.12} />
-                <text x={PAD.left - 8} y={y(t / 100) + 4} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity={0.65}>{t.toFixed(1)}%</text>
+                <text x={PAD.left - 8} y={y(t / 100) + 4} textAnchor="end" {...AXIS}>{t.toFixed(1)}%</text>
               </g>
             ))}
             {tenors.map((m, i) => (
-              <text key={m} x={x(i)} y={CH - PAD.bottom + 18} textAnchor="middle" fontSize="11" fill="currentColor" fillOpacity={0.65}>{m}</text>
+              <text key={m} x={x(i)} y={CH - PAD.bottom + 18} textAnchor="middle" {...AXIS}>{m}</text>
             ))}
             {curves.map((k, n) => {
               const last = [...k.points].reverse().find((p) => p.spot.value !== null);
@@ -344,7 +345,7 @@ function YieldCurve() {
                     </circle>
                   ))}
                   {last && (
-                    <text x={x(lastI) + 10} y={y(Number(last.spot.value)) + 4} fontSize="12" fill="currentColor">
+                    <text x={x(lastI) + 10} y={y(Number(last.spot.value)) + 4} {...LABEL}>
                       {dayName(k.curve_date)} · {last.spot.display}
                     </text>
                   )}
@@ -418,11 +419,11 @@ function TermSpread() {
             {ticks.map((v) => (
               <g key={v}>
                 <line x1={GP.left} x2={GW - GP.right} y1={y(v)} y2={y(v)} stroke="currentColor" strokeOpacity={v === 0 ? 0.45 : 0.12} />
-                <text x={GP.left - 8} y={y(v) + 4} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity={0.65}>{v > 0 ? `+${v}` : v} bp</text>
+                <text x={GP.left - 8} y={y(v) + 4} textAnchor="end" {...AXIS}>{v > 0 ? `+${v}` : v} bp</text>
               </g>
             ))}
             {m.map((p, i) => p.day.slice(5, 7) === "01" && (
-              <text key={p.day} x={x(i)} y={GH - 8} textAnchor="middle" fontSize="11" fill="currentColor" fillOpacity={0.65}>{p.day.slice(0, 4)}</text>
+              <text key={p.day} x={x(i)} y={GH - 8} textAnchor="middle" {...AXIS}>{p.day.slice(0, 4)}</text>
             ))}
             <polyline points={m.map((p, i) => `${x(i)},${y(bp[i])}`).join(" ")} fill="none" stroke="currentColor" strokeWidth={2.5} />
             {m.map((p, i) => (
@@ -430,7 +431,7 @@ function TermSpread() {
                 <title>{`${dayName(p.day)}: ${p.slope_10y_2y.display}`}</title>
               </rect>
             ))}
-            <text x={x(m.length - 1) + 8} y={y(bp[bp.length - 1]) + 4} fontSize="12" fill="currentColor">{last.slope_10y_2y.display}</text>
+            <text x={x(m.length - 1) + 8} y={y(bp[bp.length - 1]) + 4} {...LABEL}>{last.slope_10y_2y.display}</text>
           </svg>
           <p className="tool-meta">
             Month-end · shaded = inverted ({inverted} of {m.length} months) · hover for values · history covers what is stored
@@ -665,11 +666,11 @@ function TaylorRule() {
                 {ticks.map((v) => (
                   <g key={v}>
                     <line x1={TP.left} x2={TW - TP.right} y1={y(v / 100)} y2={y(v / 100)} stroke="currentColor" strokeOpacity={v === 0 ? 0.45 : 0.12} />
-                    <text x={TP.left - 8} y={y(v / 100) + 4} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity={0.65}>{v}%</text>
+                    <text x={TP.left - 8} y={y(v / 100) + 4} textAnchor="end" {...AXIS}>{v}%</text>
                   </g>
                 ))}
                 {h.map((p, i) => p.month.endsWith("-01-01") && Number(p.month.slice(0, 4)) % 2 === 1 && (
-                  <text key={p.month} x={x(i)} y={TH - 8} textAnchor="middle" fontSize="11" fill="currentColor" fillOpacity={0.65}>{p.month.slice(0, 4)}</text>
+                  <text key={p.month} x={x(i)} y={TH - 8} textAnchor="middle" {...AXIS}>{p.month.slice(0, 4)}</text>
                 ))}
                 {band && <polygon points={bandArea} fill="currentColor" fillOpacity={0.12} stroke="none" />}
                 <polyline points={ruleLine} fill="none" stroke="currentColor" strokeOpacity={0.5} strokeWidth={1.5} strokeDasharray="5 4" />
@@ -685,8 +686,8 @@ function TaylorRule() {
                   const [ar, aa] = yr <= ya ? [yr - shift, ya + shift] : [yr + shift, ya - shift];
                   return (
                     <>
-                      <text x={x(h.length - 1) + 8} y={ar + 4} fontSize="12" fill="currentColor" fillOpacity={0.65}>Rule {last.rule.display}</text>
-                      {last.actual && <text x={x(h.length - 1) + 8} y={aa + 4} fontSize="12" fill="currentColor">ECB {last.actual.display}</text>}
+                      <text x={x(h.length - 1) + 8} y={ar + 4} {...LABEL} fillOpacity={0.65}>Rule {last.rule.display}</text>
+                      {last.actual && <text x={x(h.length - 1) + 8} y={aa + 4} {...LABEL}>ECB {last.actual.display}</text>}
                     </>
                   );
                 })()}
@@ -795,11 +796,11 @@ function DebtDynamics() {
             {ticks.map((v) => (
               <g key={v}>
                 <line x1={DP.left} x2={DW - DP.right} y1={y(v / 100)} y2={y(v / 100)} stroke="currentColor" strokeOpacity={0.12} />
-                <text x={DP.left - 8} y={y(v / 100) + 4} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity={0.65}>{v}%</text>
+                <text x={DP.left - 8} y={y(v / 100) + 4} textAnchor="end" {...AXIS}>{v}%</text>
               </g>
             ))}
             {pts.filter((p) => p.year % 5 === 0).map((p) => (
-              <text key={p.year} x={x(p.year)} y={DH - 8} textAnchor="middle" fontSize="11" fill="currentColor" fillOpacity={0.65}>{p.year}</text>
+              <text key={p.year} x={x(p.year)} y={DH - 8} textAnchor="middle" {...AXIS}>{p.year}</text>
             ))}
             <line x1={x(last.year)} x2={x(last.year)} y1={DP.top} y2={DH - DP.bottom} stroke="currentColor" strokeOpacity={0.2} />
             <polyline points={histLine} fill="none" stroke="currentColor" strokeWidth={2.5} />
@@ -809,9 +810,9 @@ function DebtDynamics() {
                 <title>{`${h.year}: debt ${h.debt_ratio.display} of GDP, r ${h.interest_rate.display}, g ${h.growth.display}`}</title>
               </circle>
             ))}
-            <text x={x(last.year) - 6} y={DP.top + 10} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity={0.65}>Eurostat</text>
-            <text x={x(last.year) + 6} y={DP.top + 10} fontSize="11" fill="currentColor" fillOpacity={0.65}>projection</text>
-            <text x={x(end.year) + 8} y={y(Number(end.debt_ratio.value)) + 4} fontSize="12" fill="currentColor">{end.year} · {end.debt_ratio.display}</text>
+            <text x={x(last.year) - 6} y={DP.top + 10} textAnchor="end" {...AXIS}>Eurostat</text>
+            <text x={x(last.year) + 6} y={DP.top + 10} {...AXIS}>projection</text>
+            <text x={x(end.year) + 8} y={y(Number(end.debt_ratio.value)) + 4} {...LABEL}>{end.year} · {end.debt_ratio.display}</text>
           </svg>
 
           <p className="tool-label" style={{ marginTop: "1.5rem" }}>Why the ratio moved (percentage points of GDP): Δd = snowball − pb + stock-flow</p>
@@ -916,14 +917,14 @@ function CpbForecasts() {
             {ticks.map((v) => (
               <g key={v}>
                 <line x1={FP.left} x2={FW - FP.right} y1={y(v / 100)} y2={y(v / 100)} stroke="currentColor" strokeOpacity={v === 0 ? 0.45 : 0.12} />
-                <text x={FP.left - 8} y={y(v / 100) + 4} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity={0.65}>{v}%</text>
+                <text x={FP.left - 8} y={y(v / 100) + 4} textAnchor="end" {...AXIS}>{v}%</text>
               </g>
             ))}
             {rows.map((r, i) => {
               const f = r.forecast.value === null ? null : Number(r.forecast.value), o = r.outcome_first.value === null ? null : Number(r.outcome_first.value);
               return (
                 <g key={r.year}>
-                  <text x={x(i)} y={FH - 8} textAnchor="middle" fontSize="11" fill="currentColor" fillOpacity={0.65}>{r.year}</text>
+                  <text x={x(i)} y={FH - 8} textAnchor="middle" {...AXIS}>{r.year}</text>
                   {f !== null && o !== null && <line x1={x(i)} x2={x(i)} y1={y(f)} y2={y(o)} stroke="currentColor" strokeOpacity={0.35} strokeWidth={2} />}
                   {f !== null && <circle cx={x(i)} cy={y(f)} r={5} fill="none" stroke="currentColor" strokeWidth={1.5}><title>{`${r.year} forecast ${r.forecast.display} (${r.forecast.source})`}</title></circle>}
                   {o !== null && <circle cx={x(i)} cy={y(o)} r={5} fill="currentColor"><title>{`${r.year} outcome ${r.outcome_first.display}, error ${r.error_first.display ?? "n/a"}`}</title></circle>}
@@ -931,9 +932,9 @@ function CpbForecasts() {
               );
             })}
             <circle cx={FW - FP.right + 18} cy={FP.top + 6} r={5} fill="none" stroke="currentColor" strokeWidth={1.5} />
-            <text x={FW - FP.right + 28} y={FP.top + 10} fontSize="12" fill="currentColor">CPB forecast</text>
+            <text x={FW - FP.right + 28} y={FP.top + 10} {...LABEL}>CPB forecast</text>
             <circle cx={FW - FP.right + 18} cy={FP.top + 26} r={5} fill="currentColor" />
-            <text x={FW - FP.right + 28} y={FP.top + 30} fontSize="12" fill="currentColor">Outcome</text>
+            <text x={FW - FP.right + 28} y={FP.top + 30} {...LABEL}>Outcome</text>
           </svg>
 
           <table className="tool-table" style={{ marginTop: "1rem" }}>

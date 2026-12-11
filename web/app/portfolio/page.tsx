@@ -1,5 +1,6 @@
 "use client";
 
+import { AXIS } from "@/lib/chart";
 import Link from "next/link";
 import ToolHero from "@/components/ToolHero";
 import CurrencyHedge from "./CurrencyHedge";
@@ -199,11 +200,11 @@ function Lines({ series, lo, hi, ticks, tick, label }: {
       {ticks.map((t) => (
         <g key={t}>
           <line x1={RL} x2={RW - 8} y1={y(t)} y2={y(t)} stroke="currentColor" strokeOpacity={t === 0 ? 0.4 : 0.12} />
-          <text x={RL - 6} y={y(t) + 4} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity={0.65}>{tick(t)}</text>
+          <text x={RL - 6} y={y(t) + 4} textAnchor="end" {...AXIS}>{tick(t)}</text>
         </g>
       ))}
       {[months[0], months[months.length - 1]].map((m, i) => (
-        <text key={m} x={x(m)} y={RH - 6} textAnchor={i ? "end" : "start"} fontSize="11" fill="currentColor" fillOpacity={0.65}>{m.slice(0, 7)}</text>
+        <text key={m} x={x(m)} y={RH - 6} textAnchor={i ? "end" : "start"} {...AXIS}>{m.slice(0, 7)}</text>
       ))}
       {series.map((s) => (
         <polyline key={s.name} fill="none" stroke="currentColor" strokeWidth={1.6} strokeDasharray={s.dash}

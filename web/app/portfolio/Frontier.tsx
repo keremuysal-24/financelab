@@ -1,5 +1,6 @@
 "use client";
 
+import { AXIS } from "@/lib/chart";
 import { useState, type FormEvent } from "react";
 
 // Values arrive as strings from the API; Number() below only places shapes, labels show the API's display strings.
@@ -75,13 +76,13 @@ export default function Frontier() {
             {ticks(x0, x1).map((t) => (
               <g key={`x${t}`}>
                 <line x1={x(String(t))} x2={x(String(t))} y1={T} y2={H - B} stroke="currentColor" strokeOpacity={0.1} />
-                <text x={x(String(t))} y={H - B + 16} textAnchor="middle" fontSize="11" fill="currentColor" fillOpacity={0.65}>{Math.round(t * 100)}%</text>
+                <text x={x(String(t))} y={H - B + 16} textAnchor="middle" {...AXIS}>{Math.round(t * 100)}%</text>
               </g>
             ))}
             {ticks(y0, y1).map((t) => (
               <g key={`y${t}`}>
                 <line x1={L} x2={W - R} y1={y(String(t))} y2={y(String(t))} stroke="currentColor" strokeOpacity={0.1} />
-                <text x={L - 6} y={y(String(t)) + 4} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity={0.65}>{Math.round(t * 100)}%</text>
+                <text x={L - 6} y={y(String(t)) + 4} textAnchor="end" {...AXIS}>{Math.round(t * 100)}%</text>
               </g>
             ))}
             <text x={(L + W - R) / 2} y={H - 4} textAnchor="middle" fontSize="11" fill="currentColor">volatility per year</text>

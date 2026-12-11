@@ -1,5 +1,6 @@
 "use client";
 
+import { AXIS } from "@/lib/chart";
 import { post, type MoneyOut, type Tag } from "./CompanyDcf";
 import { useEffect, useRef, useState } from "react";
 
@@ -102,7 +103,7 @@ export default function FootballField({ ticker, peers, netDebt }: { ticker: stri
           <g key={t}>
             <line x1={x(String(t))} x2={x(String(t))} y1={TOP - 8} y2={H - BOTTOM} stroke="currentColor" strokeOpacity={0.15} />
             {/* axis tick labels are chart furniture, rounded to whole dollars */}
-            <text x={x(String(t))} y={H - BOTTOM + 18} textAnchor="middle" fontSize="11" fill="currentColor" fillOpacity={0.65}>{Math.round(t)}</text>
+            <text x={x(String(t))} y={H - BOTTOM + 18} textAnchor="middle" {...AXIS}>{Math.round(t)}</text>
           </g>
         ))}
         {f.bars.map((b, i) => {
@@ -118,11 +119,11 @@ export default function FootballField({ ticker, peers, netDebt }: { ticker: stri
                     <title>{`${b.label}: ${v.low.display} to ${v.high.display}${v.mid ? `, mid ${v.mid.display}` : ""}`}</title>
                   </rect>
                   {v.mid && <line x1={x(v.mid.value)} x2={x(v.mid.value)} y1={y + 6} y2={y + ROW - 6} stroke="currentColor" strokeWidth={2} />}
-                  <text x={x(v.low.value) - 6} y={y + ROW / 2 + 4} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity={0.65}>{v.low.display}</text>
-                  <text x={x(v.high.value) + 6} y={y + ROW / 2 + 4} fontSize="11" fill="currentColor" fillOpacity={0.65}>{v.high.display}</text>
+                  <text x={x(v.low.value) - 6} y={y + ROW / 2 + 4} textAnchor="end" {...AXIS}>{v.low.display}</text>
+                  <text x={x(v.high.value) + 6} y={y + ROW / 2 + 4} {...AXIS}>{v.high.display}</text>
                 </>
               ) : (
-                <text x={LABEL_W} y={y + ROW / 2 + 4} fontSize="11" fill="currentColor" fillOpacity={0.65}>— {b.band.missing_reason}</text>
+                <text x={LABEL_W} y={y + ROW / 2 + 4} {...AXIS}>— {b.band.missing_reason}</text>
               )}
             </g>
           );
