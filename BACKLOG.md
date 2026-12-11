@@ -124,7 +124,7 @@ Real exports never get committed; tests use small synthetic files labelled illus
 
 - [x] **5.1 Rolling risk.** Rolling 36-month volatility and rolling correlation between two
   assets, pure functions + chart on the Portfolio page. Job: risk teams at asset managers.
-- [ ] **5.2 Brinson-Fama attribution.** Allocation, selection and interaction effects per
+- [x] **5.2 Brinson-Fama attribution.** Allocation, selection and interaction effects per
   sector for one period, with a check that they sum to the active return. Job: performance
   analysts at asset managers, every monthly report.
 - [ ] **5.3 Efficient frontier chart.** `core/risk` has covariance and minimum-variance weights.
@@ -191,3 +191,4 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - 2026-12-11 · 4.5 · (this commit) · pytest, web lint+build, browser: picking 'Information services' fills the peers and shows the ESEF load command for REN.AS · 8 sets by business model (banks/insurers left out), Dutch members carry their LEI from the filings.xbrl.org entity search (identifiers, not data) because ESEF loads by LEI from the CLI; US members fetch via EDGAR as before; GET /api/peer-sets marks which are stored
 - 2026-12-11 · 4.6 · (this commit) · pytest (557), web lint+build, browser on KO with illustrative segments (bridge hand-added to 122,963) · Guide §6.6 first; core.sotp reuses equity_bridge (its DCF reconcile check now optional, None for SOTP); negative segment EBITDA allowed for central costs, multiple must be > 0; segments typed in millions, ASSUMPTION; up to 4 rows on the DCF tab, shown even when the DCF needs input; _jsonable now treats tuples like lists
 - 2026-12-11 · 5.1 · (this commit) · pytest, web lint+build, browser KO/PEP (latest corr 0.598) and KO/WKL.AS in EUR via the API · Guide §8.4b first; month-end closes taken from the stored weekly adjusted closes (no new fetch); windows need 36 consecutive months; the current month is left out; close loading + EUR/USD conversion lifted out of minimum_variance into a shared helper
+- 2026-12-11 · 5.2 · (this commit) · pytest, web lint+build, browser reproduces the Guide example (0.40 + 0.00 + 0.40 = 0.80%) · Guide §8.9b first; Brinson-Hood-Beebower formulas (Fachler variant explained, same totals); typed sector rows like Rebalance; weights must sum to 100% within 0.01 point; reconcile check shown; one period only (no multi-period linking)

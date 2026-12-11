@@ -33,6 +33,7 @@ from financelab.services.hedging import hedge_report
 from financelab.services.housing import dutch_house_prices
 from financelab.services.football_field import football_field
 from financelab.services.peer_sets import peer_sets
+from financelab.services.attribution import compute_attribution
 from financelab.services.sotp import value_sotp
 from financelab.services.company_valuation import fetch_company, overrides_from_text, value_company
 from financelab.services.macro import (
@@ -286,7 +287,7 @@ def get_session() -> Iterator[Session]:
 
 
 # Rates get a percent display, beta three decimals, everything else money-style.
-RATE_KEYS = {"erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
+RATE_KEYS = {"allocation", "selection", "interaction", "effect", "portfolio_return", "benchmark_return", "erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
              "nwc_pct_of_change", "risk_free", "country_risk_premium", "cost_of_equity", "cost_of_debt", "wacc", "r_squared",
              "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence", "weight", "portfolio_volatility", "irr", "irr_grid", "move", "funding_ratio", "hedge_ratio", "tracking_error", "active_return", "target", "turnover", "cumulative", "annualised", "currency_effect", "hedge_carry", "savings_rate", "ours", "real", "ytm", "price_change", "duration_only", "with_convexity", "share", "value_change", "estimate"}
 BETA_KEYS = {"beta", "beta_used", "convexity", "dv01", "correlation"}  # three decimals
@@ -798,6 +799,19 @@ def portfolio_funding(assets: str, asset_duration: str, payment: str, years: str
     """Funding ratio of a level stream of pension payments, and its sensitivity to parallel rate shocks. rate in percent."""
     try:
         return _jsonable(compute_funding(assets, asset_duration, payment, years, rate, currency))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+class AttributionIn(BaseModel):
+    rows: str  # one line per sector: "sector, portfolio weight %, portfolio return %, benchmark weight %, benchmark return %"
+
+
+@app.post("/api/portfolio/attribution")
+def portfolio_attribution(body: AttributionIn) -> dict:
+    """Brinson allocation, selection and interaction per sector for one period, with a check that they sum to the active return."""
+    try:
+        return _jsonable(compute_attribution(body.rows))
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 

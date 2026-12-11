@@ -7,6 +7,7 @@ import BondPricing from "./BondPricing";
 import PensionFunding from "./PensionFunding";
 import Rebalance from "./Rebalance";
 import TrackingError from "./TrackingError";
+import Attribution from "./Attribution";
 import { SECTIONS } from "@/lib/sections";
 import { useState, ViewTransition, type FormEvent } from "react";
 
@@ -138,6 +139,7 @@ export default function PortfolioPage() {
         <RollingRisk />
         <FactorRegression />
         <TrackingError />
+        <Attribution />
         <CurrencyHedge />
         <BondPricing />
         <PensionFunding />

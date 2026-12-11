@@ -382,3 +382,12 @@ def test_sotp_as_strings(monkeypatch):
     v = body["result"]["value"]
     assert v["segment_values"][0] == ["A", {"value": "800", "display": "800.00", "currency": "EUR"}]
     assert v["bridge"]["value_per_share"]["value"] == "95"
+
+
+def test_attribution_as_strings():
+    # Guide 8.9b, illustrative: allocation 0.40% + selection 0.00% + interaction 0.40% = active 0.80%
+    r = client.post("/api/portfolio/attribution", json={"rows": "Tech, 60, 10, 50, 8\nEnergy, 40, 2, 50, 4"})
+    v = r.json()["value"]
+    assert (v["allocation"]["display"], v["selection"]["display"], v["active_return"]["display"]) == ("0.40%", "0.00%", "0.80%")
+    assert v["sectors"][0]["effect"]["display"] == "2.00%" and v["reconciles"] is True
+    assert client.post("/api/portfolio/attribution", json={"rows": "Tech, 60, 10"}).status_code == 422
