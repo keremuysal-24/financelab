@@ -88,14 +88,14 @@ Each of these has a tested core function but stops before the API or the page.
 Core (`core/spending.py`) and CAMT.053 parsing (`ingestion/camt.py`) exist. No service, API or page.
 Real exports never get committed; tests use small synthetic files labelled illustrative.
 
-- [ ] **3.1 Spending service.** Parse an uploaded CAMT.053 file in memory (no DB storage of
+- [x] **3.1 Spending service.** Parse an uploaded CAMT.053 file in memory (no DB storage of
   transactions), categorise with the existing rules, return `monthly_summary` and `recurring`.
 - [ ] **3.2 API.** `POST /api/spending/analyze` (multipart upload, size limit, reject non-XML),
   amounts as strings, currency on every amount. Test with a synthetic CAMT file.
 - [ ] **3.3 Spending page.** New `web/app/spending/page.tsx` + top-bar link: upload, monthly
   table by category, recurring payments list, "budget vs actual" with budgets typed in the page
   (kept in `localStorage`, not sent anywhere). Text says it's rules, not financial advice.
-- [ ] **3.4 Category rules file.** Move the rules to an editable JSON in the repo with
+- [x] **3.4 Category rules file.** Move the rules to an editable JSON in the repo with
   generic merchant patterns only (e.g. supermarket chains), no personal data.
 - [ ] **3.5 Dutch bank CSV imports (ING, Rabobank, ABN AMRO).** BLOCKED until the user provides
   a sample export (headers only is enough). Don't guess the column layouts.
@@ -179,3 +179,5 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - 2026-12-11 · 2.2 · (this commit) · pytest with DB, web lint+build · /api/data/imports + table with empty state; fixed finished_at (Postgres now() is the transaction start, so it could precede started_at)
 - 2026-12-11 · 2.3 · (this commit) · pytest with DB (529 passed), web lint+build, Data page checked in the browser · prices already had a 'behind' flag; added core/quality.overdue for rate and macro series: due = period end + 2 x median spacing + 7 days. Period-dated (spacing >= 28 days) series count from the period's end, after the first version falsely flagged October data on 11 Dec. ECB_DFR and finished SPF target years are not judged
 - 2026-12-11 · 2.4 · none · checked · already built: price_quality_report lists currencies per series and counts mixed currencies as an issue; shown on the Data page
+- 2026-12-11 · 3.1 · (this commit) · pytest · services/spending.analyze_statement parses in memory, nothing stored; 5 MB limit; budget vs actual added to core/spending (remaining = budget - actual) because the page must not calculate; Guide Part 10 §10.1 already explains the analyzer
+- 2026-12-11 · 3.4 · (same commit as 3.1) · test that rules load · services/data/spending_rules.json: 42 generic Dutch merchant patterns, none shorter than 3 letters; 'essent' tightened to 'essent retail' so it can't match 'essential'. The CLI still takes a CSV of rules

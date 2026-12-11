@@ -113,3 +113,23 @@ def recurring(transactions: list[Transaction]) -> list[Recurring]:
         if len({d.replace(day=1) for d in days}) >= RECURRING_MONTHS
     ]
     return sorted(found, key=lambda r: r.amount.amount, reverse=True)
+
+
+@dataclass(frozen=True)
+class BudgetLine:
+    category: str
+    budget: Money  # what the user plans to spend per month (an ASSUMPTION)
+    actual: Money  # what went out that month (CALCULATED)
+    remaining: Money  # budget - actual: negative means over budget
+
+
+def budget_vs_actual(month: MonthSummary, budgets: dict[str, Money]) -> list[BudgetLine]:
+    """One line per budgeted category, in the budgets' order; a category with no spending this month has actual 0.
+
+    Here 0 is a real value (nothing went out), not a gap: the month's transactions were all read.
+    """
+    out = []
+    for category, budget in budgets.items():
+        actual = month.by_category.get(category, Money(Decimal(0), budget.currency))
+        out.append(BudgetLine(category, budget, actual, budget - actual))  # raises CurrencyMismatchError
+    return out

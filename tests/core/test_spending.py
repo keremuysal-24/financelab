@@ -54,3 +54,22 @@ def test_recurring_needs_three_months_of_same_payee_and_amount():
     [found] = recurring(stream + gym)
     assert found.counterparty == "Streamdienst" and found.amount.amount == 10 and found.months == 3
     assert found.last == date(2026, 3, 9)
+
+
+from financelab.core.spending import budget_vs_actual  # noqa: E402
+
+
+def test_budget_vs_actual_hand_example():
+    # January above: groceries 150 vs a budget of 100 -> 50 over (remaining -50); housing 800 vs 1,000 -> 200 left;
+    # a budgeted category with no spending ("Eating out", budget 60) -> actual 0, 60 left.
+    (jan,) = monthly_summary(JAN, RULES)
+    eur = lambda x: Money(Decimal(x), "EUR")  # noqa: E731
+    lines = budget_vs_actual(jan, {"Groceries": eur(100), "Housing": eur(1000), "Eating out": eur(60)})
+    assert [(b.category, b.actual.amount, b.remaining.amount) for b in lines] == [
+        ("Groceries", 150, -50), ("Housing", 800, 200), ("Eating out", 0, 60)]
+
+
+def test_budget_in_another_currency_is_refused():
+    (jan,) = monthly_summary(JAN, RULES)
+    with pytest.raises(CurrencyMismatchError):
+        budget_vs_actual(jan, {"Groceries": Money(Decimal(100), "USD")})

@@ -1,0 +1,43 @@
+"""The made-up statement from tests/ingestion/test_camt.py: rent -800 (1 Jan), salary +2,000 (25 Jan), illustrative."""
+
+from decimal import Decimal
+
+import pytest
+
+from financelab.core.spending import Rule
+from financelab.services.spending import analyze_statement, default_rules
+from tests.ingestion.test_camt import STATEMENT
+
+
+def test_statement_summary_with_a_budget():
+    # January: income 2,000, spending 800 (rent) -> savings rate 1,200 / 2,000 = 60%; housing budget 750 -> 50 over
+    r = analyze_statement(STATEMENT, {"Housing": "750"}, rules=[Rule("Housing", "huur")])
+    assert (r.transactions, r.currency, r.uncategorised) == (2, "EUR", 0)
+    (jan,) = r.months
+    assert jan.summary.savings_rate.value == Decimal("0.6")
+    (line,) = jan.budget
+    assert (line.actual.amount, line.remaining.amount) == (800, -50)
+
+
+def test_without_rules_rent_is_uncategorised():
+    assert analyze_statement(STATEMENT, rules=[]).uncategorised == 1
+
+
+@pytest.mark.parametrize("xml, message", [
+    (b"not xml at all", "not an XML file"),
+    (b"<Document/>", "no booked entries"),
+    (b"<a>" + b" " * 5_000_001 + b"</a>", "the limit is"),
+])
+def test_bad_files_are_refused_with_a_reason(xml, message):
+    with pytest.raises(ValueError, match=message):
+        analyze_statement(xml)
+
+
+def test_bad_budget_names_the_category():
+    with pytest.raises(ValueError, match="Budget for Housing"):
+        analyze_statement(STATEMENT, {"Housing": "lots"})
+
+
+def test_default_rules_load_and_never_match_short_fragments():
+    rules = default_rules()
+    assert rules and all(len(r.pattern) >= 3 for r in rules)
