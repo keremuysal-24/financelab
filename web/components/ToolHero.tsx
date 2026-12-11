@@ -46,7 +46,6 @@ export default function ToolHero({ src, title, kind, tag }: { src: string; title
       <nav className="home-links" aria-label="More">
         <Link href="/" className="home-mark" aria-label="Finlab home">F.</Link>
         <Link href="/notes">IBEB</Link>
-        <Link href="/blog">Blog</Link>
       </nav>
       <h1>{title}</h1>
       <p className="tool-hero-kind">{kind}</p>

@@ -63,7 +63,7 @@ a { color: var(--link); text-decoration: none; }
 .hero { display: flex; flex-direction: column; align-items: flex-start; padding: 0 clamp(20px, 2.8vw, 40px); } /* left-aligned, as on eugenewan.art */
 /* justified grey text under the wordmark, sized after eugenewan.art's hero paragraph */
 .hero-about { max-width: 380px; margin: 4px 0 0; font-size: 14px; font-weight: 500; line-height: 1.25; letter-spacing: -0.01em; text-align: justify; color: rgba(0, 0, 0, 0.5); }
-/* Notes and Blog, top right of the homepage */
+/* Notes link, top right of the homepage */
 .home-links {
   position: absolute; top: 0; left: 0; right: 0; z-index: 3; height: 40px;
   display: flex; justify-content: flex-end; align-items: center; gap: 24px;
@@ -170,7 +170,7 @@ a { color: var(--link); text-decoration: none; }
 .missing { margin: 0; color: var(--muted); }
 .error { margin: 0; color: var(--error); }
 
-/* --- notes and blog --- */
+/* --- notes --- */
 .entry-group { margin-top: 40px; }
 .entry-group h2 { margin: 0; font-size: 22px; font-weight: 600; }
 .entry-list { list-style: none; margin: 16px 0 0; padding: 0; display: grid; }
@@ -191,45 +191,6 @@ a { color: var(--link); text-decoration: none; }
 .prose blockquote { margin: 1em 0; padding-left: 1em; border-left: 2px solid var(--line); color: var(--muted); }
 .prose table { border-collapse: collapse; }
 .prose th, .prose td { border: 1px solid var(--line); padding: 6px 12px; text-align: left; }
-
-/* --- blog front page: lead story, category columns, latest list, side boxes --- */
-.news {
-  max-width: 1440px; margin: 0 auto; padding: 40px clamp(20px, 2.8vw, 40px) 96px;
-  display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr) minmax(0, 0.95fr); gap: 32px; align-items: start;
-}
-.news a { color: var(--ink); }
-.news a:hover { text-decoration: underline; text-underline-offset: 0.15em; }
-.news-head { margin: 0 0 14px; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
-.news-meta { margin: 6px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
-.news-meta .status { color: var(--figure); }
-/* picture slot: an uploaded image, or a tile in the category colour */
-.art-img, .art-tile { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; }
-.art-tile {
-  display: grid; place-items: center; background: var(--bg); color: var(--fg);
-  font-family: var(--font-script); font-size: clamp(28px, 4vw, 56px);
-}
-.lead { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; padding-bottom: 32px; border-bottom: 1px solid var(--line); }
-.lead-title { margin: 0; font-size: clamp(28px, 3.2vw, 44px); line-height: 1.1; letter-spacing: -0.02em; font-weight: 800; }
-.lead-summary { margin: 14px 0 0; color: var(--muted); font-size: 17px; }
-.lead-related { margin: 18px 0 0; padding-left: 1.1em; display: grid; gap: 10px; font-size: 17px; }
-.news-cols { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 28px; }
-.news-col { padding: 0 20px; border-left: 1px solid var(--line); }
-.news-col:first-child { padding-left: 0; border-left: 0; }
-.news-col:last-child { padding-right: 0; }
-.news-card { display: grid; gap: 12px; }
-.news-card-title { font-size: 19px; font-weight: 600; line-height: 1.3; }
-.news-more { list-style: none; margin: 16px 0 0; padding: 0; display: grid; }
-.news-more li { padding: 10px 0; border-top: 1px solid var(--line); font-size: 15px; line-height: 1.35; }
-.news-latest { padding-left: 24px; border-left: 1px solid var(--line); }
-.news-latest ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 22px; }
-.news-latest li a { font-size: 18px; font-weight: 500; line-height: 1.35; }
-.news-side { display: grid; gap: 24px; }
-.news-box { border: 1px solid var(--line); border-radius: 12px; padding: 20px; background: var(--surface); }
-.news-box .meta { margin: 0; }
-.news-topics { list-style: none; margin: 0; padding: 0; display: grid; }
-.news-topics li { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
-.news-topics a { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; }
-.topic-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--bg); }
 
 /* --- tool page: full-screen photo, then a white editorial page (after eugenewan.art project pages) --- */
 .tool-page { background: #ffffff; color: #111111; }
@@ -316,15 +277,9 @@ html:active-view-transition-type(open-tool)::view-transition-new(root) { animati
 
 /* --- small screens --- */
 @media (max-width: 1000px) {
-  .news { grid-template-columns: minmax(0, 1fr); padding: 24px 16px 64px; }
-  .news-latest { padding-left: 0; border-left: 0; }
   .form { grid-template-columns: 1fr 1fr; }
   .panel { padding: 20px; }
   .sheet { margin: 56px 12px 24px; padding: 24px 18px 20px; }
-}
-@media (max-width: 520px) {
-  .lead, .news-cols { grid-template-columns: minmax(0, 1fr); }
-  .news-col { padding: 24px 0 0; border-left: 0; }
 }
 
 

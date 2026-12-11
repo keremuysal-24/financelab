@@ -5,10 +5,9 @@ export default function Home() {
   return (
     <main>
       <div className="stage">
-        {/* the site top bar is hidden on home, so Notes and Blog live here */}
+        {/* the site top bar is hidden on home, so Notes lives here */}
         <nav className="home-links" aria-label="More">
           <Link href="/notes">IBEB</Link>
-          <Link href="/blog">Blog</Link>
         </nav>
         <div className="home">
           <header className="hero">
