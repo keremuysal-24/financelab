@@ -97,7 +97,7 @@ Real exports never get committed; tests use small synthetic files labelled illus
   (kept in `localStorage`, not sent anywhere). Text says it's rules, not financial advice.
 - [x] **3.4 Category rules file.** Move the rules to an editable JSON in the repo with
   generic merchant patterns only (e.g. supermarket chains), no personal data.
-- [ ] **3.5 Dutch bank CSV imports (ING, Rabobank, ABN AMRO).** BLOCKED until the user provides
+- [ ] BLOCKED: needs a sample CSV export from the user **3.5 Dutch bank CSV imports (ING, Rabobank, ABN AMRO).** BLOCKED until the user provides
   a sample export (headers only is enough). Don't guess the column layouts.
 
 ## Phase 4: Company / Valuation, next level
@@ -183,3 +183,4 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - 2026-12-11 · 3.4 · (same commit as 3.1) · test that rules load · services/data/spending_rules.json: 42 generic Dutch merchant patterns, none shorter than 3 letters; 'essent' tightened to 'essent retail' so it can't match 'essential'. The CLI still takes a CSV of rules
 - 2026-12-11 · 3.2 · (this commit) · pytest · POST /api/spending/analyze takes JSON {statement: XML text, budgets}: no file-upload dependency, size limit via Field(max_length) and the service's 5 MB check, non-XML rejected with 422
 - 2026-12-11 · 3.3 · (this commit) · pytest, web lint+build, browser test with a synthetic 3-month statement (savings rate 52%, groceries 150 vs budget 100 -> -50, 3 recurring) · plain 'page' layout with top-bar and home links (no cover photo yet); budgets in localStorage and sent only to the local API; added Housing rules 'huur' and 'hypotheek'
+- 2026-12-11 · 3.5 · none · BLOCKED · needs a sample export (headers only) per bank; CAMT.053 covers all Dutch banks meanwhile. Also logged: commit 910315a went in with one failing test (pipe hid the exit code), fixed in 18f7a8b; runs now use pipefail
