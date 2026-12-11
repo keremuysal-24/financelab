@@ -1,5 +1,6 @@
 "use client";
 
+import { apiFailure } from "@/lib/api";
 import { useState, type FormEvent, type MouseEvent } from "react";
 import { NUM } from "./CompanyDcf";
 
@@ -71,7 +72,7 @@ export default function Lbo() {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(typeof data.detail === "string" ? data.detail : `The API answered ${res.status}.`);
+        throw new Error(typeof data.detail === "string" ? data.detail : apiFailure(res.status));
       }
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement("a");

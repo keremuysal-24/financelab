@@ -1,5 +1,6 @@
 "use client";
 
+import { apiFailure } from "@/lib/api";
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import Scenarios from "./Scenarios";
 import Sotp from "./Sotp";
@@ -88,7 +89,7 @@ function Cell({ t, k: key }: { t: Tag | undefined; k: string }) {
 export async function post(url: string, body?: object) {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : `The API answered ${res.status}.`);
+  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : apiFailure(res.status));
   return data;
 }
 
@@ -143,7 +144,7 @@ export default function CompanyDcf({ ticker }: { ticker: string | null }) {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(typeof data.detail === "string" ? data.detail : `The API answered ${res.status}.`);
+        throw new Error(typeof data.detail === "string" ? data.detail : apiFailure(res.status));
       }
       const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "dcf.xlsx";
       const url = URL.createObjectURL(await res.blob());

@@ -1,5 +1,6 @@
 "use client";
 
+import { apiFailure } from "@/lib/api";
 import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 
@@ -47,7 +48,7 @@ function millions(value: string): string {
 async function post(url: string, body?: object) {
   const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : `The API answered ${res.status}.`);
+  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : apiFailure(res.status));
   return data;
 }
 

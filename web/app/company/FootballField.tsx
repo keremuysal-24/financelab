@@ -1,5 +1,6 @@
 "use client";
 
+import { apiFailure } from "@/lib/api";
 import { AXIS } from "@/lib/chart";
 import { post, type MoneyOut, type Tag } from "./CompanyDcf";
 import { useEffect, useRef, useState } from "react";
@@ -60,7 +61,7 @@ export default function FootballField({ ticker, peers, netDebt }: { ticker: stri
       const res = await fetch(`/api/companies/${encodeURIComponent(ticker)}/football-field.xlsx`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: request,
       });
-      if (!res.ok) throw new Error(`The API answered ${res.status}.`);
+      if (!res.ok) throw new Error(apiFailure(res.status));
       save(await res.blob(), /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "football-field.xlsx");
     } catch (e) {
       setSaveError(e instanceof TypeError ? "Can't reach the finlab API. Is it running on port 8010?" : (e as Error).message);

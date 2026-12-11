@@ -1,5 +1,6 @@
 "use client";
 
+import { apiFailure } from "@/lib/api";
 import { useState, type FormEvent, type MouseEvent, type RefObject } from "react";
 import { NUM, post, type MoneyOut, type Tag } from "./CompanyDcf";
 
@@ -24,7 +25,7 @@ export default function Scenarios({ ticker, form, body }: {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(typeof data.detail === "string" ? data.detail : `The API answered ${res.status}.`);
+        throw new Error(typeof data.detail === "string" ? data.detail : apiFailure(res.status));
       }
       const a = document.createElement("a");
       a.href = URL.createObjectURL(await res.blob());

@@ -1,5 +1,6 @@
 "use client";
 
+import { apiFailure } from "@/lib/api";
 import { NUM, TAG, millions, post, raw, type MoneyOut, type Tag } from "./CompanyDcf";
 import FootballField from "./FootballField";
 import { useEffect, useRef, useState, type FormEvent } from "react";
@@ -124,7 +125,7 @@ export default function TradingComps({ ticker }: { ticker: string | null }) {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(typeof data.detail === "string" ? data.detail : `The API answered ${res.status}.`);
+        throw new Error(typeof data.detail === "string" ? data.detail : apiFailure(res.status));
       }
       const url = URL.createObjectURL(await res.blob());
       const a = document.createElement("a");

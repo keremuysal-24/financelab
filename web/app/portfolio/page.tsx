@@ -1,5 +1,6 @@
 "use client";
 
+import { apiFailure } from "@/lib/api";
 import { AXIS } from "@/lib/chart";
 import Link from "next/link";
 import ToolHero from "@/components/ToolHero";
@@ -64,7 +65,7 @@ export default function PortfolioPage() {
       const res = await fetch(`/api/portfolio/risk.xlsx?${params}`);
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(typeof data.detail === "string" ? data.detail : `The API answered ${res.status}.`);
+        throw new Error(typeof data.detail === "string" ? data.detail : apiFailure(res.status));
       }
       const a = document.createElement("a");
       a.href = URL.createObjectURL(await res.blob());
