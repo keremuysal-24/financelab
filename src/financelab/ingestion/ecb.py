@@ -1,4 +1,5 @@
-"""Load ECB Data Portal series: the euro AAA yield curve, the deposit facility rate and SPF inflation expectations.
+"""Load ECB Data Portal series: the euro AAA yield curve, the deposit facility rate, SPF inflation expectations
+and the daily euro reference rates in USD and GBP.
 
 Usage:  python -m financelab.ingestion.ecb
 Each series loads on its own, so one failure (the API often answers 503) doesn't stop the others.
@@ -39,8 +40,18 @@ DFR_SERIES = "ECB_DFR"
 DFR_SOURCE = f"Source: ECB statistics, deposit facility rate ({ecb.DFR_KEY}), dates of change"
 DFR_START = "1999-01-01"  # the whole history: one row per decision, a few dozen rows
 
-FX_DAILY_SERIES = "EURUSD_DAILY"
-FX_DAILY_SOURCE = f"Source: ECB statistics, euro reference rate, US dollars per euro ({ecb.EURUSD_KEY}), daily"
+FX_NAMES = {"USD": "US dollars", "GBP": "pounds sterling"}  # the currencies stored companies report or trade in
+
+
+def fx_daily_series(ccy: str) -> str:
+    return f"EUR{ccy}_DAILY"
+
+
+def fx_daily_source(ccy: str) -> str:
+    return f"Source: ECB statistics, euro reference rate, {FX_NAMES[ccy]} per euro ({ecb.fx_key(ccy)}), daily"
+
+
+FX_DAILY_SERIES, FX_DAILY_SOURCE = fx_daily_series("USD"), fx_daily_source("USD")
 FX_DAILY_YEARS = 6  # as far back as the stored weekly prices go
 
 LONG_RATE_GEOS = {"NL": "Netherlands", "U2": "euro area"}
@@ -139,20 +150,24 @@ def ingest_long_rates(session: Session, *, fetch: Callable = ecb.series_csv) -> 
 
 
 def parse_fx_daily(csv_text: str) -> list[tuple[date, Decimal]]:
-    """(day, US dollars per euro). The rate is a price, not a percent, so it is stored as published."""
+    """(day, units of a currency per euro). The rate is a price, not a percent, so it is stored as published."""
     out = []
     for r in _rows(csv_text, ("TIME_PERIOD", "OBS_VALUE")):
         value = Decimal(r["OBS_VALUE"].strip())
-        if not Decimal("0.5") < value < Decimal("2.5"):  # EUR/USD has stayed between 0.82 and 1.60 since 1999
-            raise ValueError(f"EUR/USD {value} on {r['TIME_PERIOD']} is implausible; check the ECB file")
+        if not Decimal("0.5") < value < Decimal("2.5"):  # USD 0.82-1.60, GBP 0.57-0.98 per euro since 1999
+            raise ValueError(f"rate per euro {value} on {r['TIME_PERIOD']} is implausible; check the ECB file")
         out.append((date.fromisoformat(r["TIME_PERIOD"]), value))
     return out
 
 
+def ingest_fx_daily(session: Session, today: date, ccy: str, *, fetch: Callable = ecb.series_csv) -> int:
+    """Store the daily euro reference rate in ccy for the last FX_DAILY_YEARS years (published rates aren't revised)."""
+    return _store_rates(session, fx_daily_series(ccy), fx_daily_source(ccy),
+                        parse_fx_daily(fetch(ecb.fx_key(ccy), f"{today.year - FX_DAILY_YEARS}-01-01")))
+
+
 def ingest_eurusd_daily(session: Session, today: date, *, fetch: Callable = ecb.series_csv) -> int:
-    """Store the daily euro reference rate in dollars for the last FX_DAILY_YEARS years (published rates aren't revised)."""
-    return _store_rates(session, FX_DAILY_SERIES, FX_DAILY_SOURCE,
-                        parse_fx_daily(fetch(ecb.EURUSD_KEY, f"{today.year - FX_DAILY_YEARS}-01-01")))
+    return ingest_fx_daily(session, today, "USD", fetch=fetch)
 
 
 def ingest_spf(session: Session, *, fetch: Callable = ecb.series_csv, today: date) -> int:
@@ -183,6 +198,8 @@ def main(argv: list[str]) -> int:
                                                               lambda: ingest_long_rates(session)),
             "SPF inflation expectations": attempt(session, "ECB SPF inflation expectations",
                                                   lambda: ingest_spf(session, today=today)),
+            **{f"euro reference rate in {c}": attempt(session, f"ECB EUR/{c} reference rate",
+                                                      lambda c=c: ingest_fx_daily(session, today, c)) for c in FX_NAMES},
         }
     for name, status in results.items():
         print(f"{name}: {status}")

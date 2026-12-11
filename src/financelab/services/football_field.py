@@ -67,7 +67,7 @@ def football_field(session: Session, ticker: str, overrides: Overrides, peers: l
             bars.append(Bar(f"{label} comps", f"peers' Q1 to Q3 {label} applied to {v.ticker}; mid = peer median",
                             band))
 
-    w = fifty_two_week_range(_real_closes(session, v.ticker), today, v.currency)
+    w = fifty_two_week_range(_real_closes(session, v.ticker, v.currency), today, v.currency)
     band = _missing(w.missing_reason) if w.value is None else Tagged(Band(w.value.low, None, w.value.high),
                                                                        Provenance.CALCULATED)
     bars.append(Bar("52-week trading range", "lowest to highest daily close over the past year", band))

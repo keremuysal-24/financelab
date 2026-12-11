@@ -7,7 +7,7 @@ from decimal import Decimal as D
 import pytest
 
 from financelab.core.company import IFRS_LINE_ITEMS, INSTANT_ITEMS, LINE_ITEMS
-from financelab.core.values import Provenance
+from financelab.core.values import Money, Provenance
 from financelab.db.models import Company, FinancialFact, Price, Rate
 from financelab.ingestion.market import ADJUSTED_SOURCE, ERP_SERIES, MARKET_INDEX, REAL_SOURCE
 from financelab.ingestion.ecb import EUR_RATE_SERIES
@@ -288,7 +288,24 @@ def test_price_in_another_currency_is_asked_for(session):
     seed_eur(session, price_currency="USD")
     v = value_company(session, EUR_TICKER, SAME, TODAY)
     assert "price" in v.needs_input
-    assert v.price.missing_reason == "the stored price is in USD but the accounts are in EUR; enter the share price in EUR"
+    assert v.price.missing_reason == (
+        "the stored price is in USD but the accounts are in EUR, and there is no ECB EUR/USD reference rate for "
+        "2000-01-31 (run python -m financelab.ingestion.ecb); enter the share price in EUR")
+
+
+def test_price_in_another_currency_is_converted_at_the_same_days_ecb_rate(session):
+    """Illustrative: a 50-dollar close at 1.25 dollars per euro is 40 euros. A rate from another day is not used."""
+    seed_eur(session, price_currency="USD")
+    session.add(Rate(series="EURUSD_DAILY", rate_date=date(2000, 1, 28), value=D("1.10"), provenance="SOURCED",
+                     source="illustrative"))
+    session.flush()
+    assert value_company(session, EUR_TICKER, SAME, TODAY).price.value is None  # Friday's rate, Monday's close
+    session.add(Rate(series="EURUSD_DAILY", rate_date=date(2000, 1, 31), value=D("1.25"), provenance="SOURCED",
+                     source="illustrative"))
+    session.flush()
+    price = value_company(session, EUR_TICKER, SAME, TODAY).price
+    assert (price.value, price.provenance) == (Money(D(40), "EUR"), Provenance.CALCULATED)
+    assert "50 USD close on 2000-01-31" in price.source and "1.25 USD per EUR" in price.source
 
 
 
@@ -321,3 +338,18 @@ def test_fetch_of_a_stored_esef_company_refreshes_market_data_only(session, monk
     assert calls == [(EUR_TICKER, "EUR")]
     assert out["filings"]["company_id"] == LEI and out["filings"]["facts_inserted"] == 0
     assert out["filings"]["facts_skipped"] > 0 and "ingestion.esef EXB.AS" in out["filings"]["source"]
+
+
+def test_real_closes_in_another_currency_are_converted_day_by_day(session):
+    """Illustrative: 50 and 55 dollars at 1.25 and 1.10 dollars per euro are 40 and 50 euros; a day without a rate drops."""
+    from financelab.services.company_valuation import _real_closes
+
+    days = date(2000, 1, 26), date(2000, 1, 27), date(2000, 1, 28)
+    for day, close in zip(days, (50, 55, 60)):
+        session.add(Price(symbol="EXC.AS", price_date=day, close=D(close), currency="USD", provenance="SOURCED",
+                          source=REAL_SOURCE))
+    for day, rate in zip(days[:2], ("1.25", "1.10")):
+        session.add(Rate(series="EURUSD_DAILY", rate_date=day, value=D(rate), provenance="SOURCED", source="illustrative"))
+    session.flush()
+    assert _real_closes(session, "EXC.AS", "EUR") == {days[0]: D(40), days[1]: D(50)}
+    assert _real_closes(session, "EXC.AS", "USD") == {days[0]: D(50), days[1]: D(55), days[2]: D(60)}

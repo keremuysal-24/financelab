@@ -25,3 +25,8 @@ def series_csv(key: str, start: str) -> str:
         return resp.read().decode("utf-8-sig")
 # Euro reference rate: US dollars per 1 euro, one row per business day
 EURUSD_KEY = "EXR/D.USD.EUR.SP00.A"
+
+
+def fx_key(ccy: str) -> str:
+    """Euro reference rate: units of ccy per 1 euro, one row per TARGET business day."""
+    return f"EXR/D.{ccy}.EUR.SP00.A"

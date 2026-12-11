@@ -21,3 +21,12 @@ def usd_to_eur(closes: dict[date, Decimal], usd_per_eur: dict[date, Decimal], pe
         if rates:
             out[day] = close / rates[0]
     return out
+
+
+def convert(amount: Decimal, from_ccy: str, to_ccy: str, per_eur: dict[str, Decimal]) -> Decimal:
+    """amount / S_from * S_to, where S_x = units of x per euro (ECB quotes every rate against the euro; S_EUR = 1).
+
+    per_eur must hold the rate of each non-euro currency involved, all for the same day; a missing one raises KeyError.
+    """
+    rate = lambda ccy: Decimal(1) if ccy == "EUR" else per_eur[ccy]
+    return amount / rate(from_ccy) * rate(to_ccy)

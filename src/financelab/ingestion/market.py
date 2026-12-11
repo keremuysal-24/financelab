@@ -23,6 +23,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from financelab.db.models import Company, Price, Rate
+from financelab.ingestion.ecb import FX_NAMES
 from financelab.ingestion.edgar import normalize_ticker
 from financelab.providers import damodaran, ecb, treasury, yahoo
 from financelab.ingestion.audit import attempt
@@ -33,6 +34,7 @@ ADJUSTED_SOURCE = "yahoo-finance adjusted (unofficial, personal use)"
 # shortcut: EUR means the AEX, right for the Dutch ESEF filers loaded today; a German one would want the DAX
 MARKET_INDEXES = {"USD": "^GSPC", "EUR": "^AEX"}  # S&P 500, AEX
 MARKET_INDEX = MARKET_INDEXES["USD"]
+CONVERTIBLE = {"EUR", *FX_NAMES}  # currencies with a stored ECB euro reference rate
 RATE_SERIES = "UST10Y"
 ERP_SERIES = "ERP_DAMODARAN"
 ERP_SHEET = "Historical ERP"
@@ -78,7 +80,8 @@ def _require(currency: str, expected: str) -> None:
 def _load_close(session: Session, ticker: str, close: Callable, expected: str) -> None:
     """A year of real daily closes: the latest is the share price, the year gives the 52-week range."""
     series, currency = close(ticker)
-    _require(currency, expected)
+    if not {currency, expected} <= CONVERTIBLE:  # stored in its own currency; readers convert at the ECB rate
+        _require(currency, expected)
     rows = [_price_row(ticker, day, amount, currency, REAL_SOURCE)
             for day, value in series if (amount := to_decimal(value)) is not None]
     if not rows:

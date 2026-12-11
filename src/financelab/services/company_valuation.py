@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from financelab.core.beta import BetaResult, blume, regression_beta
+from financelab.core.fx import convert
 from financelab.core.returns import simple_return, years_before
 from financelab.core.company import (
     IFRS_LINE_ITEMS, LINE_ITEMS, Drivers, YearFigures, cost_of_debt, forecast, gross_debt, growth_warning, historical_drivers, history,
@@ -23,7 +24,7 @@ from financelab.core.valuation import (
 )
 from financelab.core.values import Money, Provenance, Tagged
 from financelab.db.models import Company, FinancialFact, Price, Rate
-from financelab.ingestion.ecb import EUR_RATE_SERIES
+from financelab.ingestion.ecb import EUR_RATE_SERIES, FX_NAMES, fx_daily_series
 from financelab.ingestion.edgar import ingest_company, normalize_ticker
 from financelab.ingestion.market import (
     ADJUSTED_SOURCE, ERP_SERIES, MARKET_INDEXES, RATE_SERIES, REAL_SOURCE, ingest_market,
@@ -140,10 +141,29 @@ def _adjusted(session: Session, symbol: str, since: date | None = None) -> dict[
     return dict(session.execute(q).all())
 
 
-def _real_closes(session: Session, symbol: str) -> dict[date, Decimal]:
-    """Traded closes (not dividend-adjusted): what the price really was, for ranges a reader recognises."""
-    q = select(Price.price_date, Price.close).where(Price.symbol == symbol, Price.source == REAL_SOURCE)
-    return dict(session.execute(q).all())
+def _fx_per_eur(session: Session, ccy: str) -> dict[date, Decimal]:
+    return dict(session.execute(select(Rate.rate_date, Rate.value).where(Rate.series == fx_daily_series(ccy))).all())
+
+
+def _real_closes(session: Session, symbol: str, currency: str) -> dict[date, Decimal]:
+    """Traded closes (not dividend-adjusted) in `currency`, for ranges a reader recognises.
+
+    Closes in another currency are converted at the same day's ECB rate; a day without that rate is dropped.
+    """
+    q = select(Price.price_date, Price.close, Price.currency).where(Price.symbol == symbol, Price.source == REAL_SOURCE)
+    out, rates = {}, {}
+    for day, close, ccy in session.execute(q).all():
+        if ccy == currency:
+            out[day] = close
+            continue
+        needed = {ccy, currency} - {"EUR"}
+        if not needed <= FX_NAMES.keys():
+            continue
+        for c in needed - rates.keys():
+            rates[c] = _fx_per_eur(session, c)
+        if all(day in rates[c] for c in needed):
+            out[day] = convert(close, ccy, currency, {c: rates[c][day] for c in needed})
+    return out
 
 
 def _price(session: Session, ticker: str, today: date, override: Decimal | None, currency: str) -> Tagged[Money]:
@@ -153,10 +173,29 @@ def _price(session: Session, ticker: str, today: date, override: Decimal | None,
                                               Price.price_date <= today).order_by(Price.price_date.desc())).scalar()
     if row is None:
         return _ask("no stored closing price; enter the share price")
-    if row.currency != currency:  # e.g. a US listing of a euro reporter: no silent FX
-        return _ask(f"the stored price is in {row.currency} but the accounts are in {currency}; "
-                    f"enter the share price in {currency}")
+    if row.currency != currency:  # e.g. RELX: GBP accounts, EUR price. Converted only at the same day's ECB rate
+        return _converted_price(session, row, currency)
     return Tagged(Money(row.close, row.currency), Provenance.SOURCED, source=f"{row.source}, close on {row.price_date}")
+
+
+def _converted_price(session: Session, row: Price, currency: str) -> Tagged[Money]:
+    """The close in the reporting currency: close / S_from * S_to, S = the ECB reference rate per euro on the close's day."""
+    rates, used = {}, []
+    for ccy in {row.currency, currency} - {"EUR"}:
+        if ccy not in FX_NAMES:
+            return _ask(f"the stored price is in {row.currency} but the accounts are in {currency}, and FinanceLab "
+                        f"stores no ECB rate for {ccy}; enter the share price in {currency}")
+        rate = session.execute(select(Rate).where(Rate.series == fx_daily_series(ccy),
+                                                  Rate.rate_date == row.price_date)).scalar()
+        if rate is None:
+            return _ask(f"the stored price is in {row.currency} but the accounts are in {currency}, and there is no ECB "
+                        f"EUR/{ccy} reference rate for {row.price_date} (run python -m financelab.ingestion.ecb); "
+                        f"enter the share price in {currency}")
+        rates[ccy] = rate.value
+        used.append(f"{rate.value.normalize():f} {ccy} per EUR ({rate.source})")
+    return Tagged(Money(convert(row.close, row.currency, currency, rates), currency), Provenance.CALCULATED,
+                  source=f"{row.close.normalize():f} {row.currency} close on {row.price_date} ({row.source}) converted at "
+                         f"{'; '.join(used)}, rate of the same day")
 
 
 def _latest_rate(session: Session, series: str, today: date) -> Rate | None:

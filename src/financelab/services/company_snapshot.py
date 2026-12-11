@@ -39,7 +39,7 @@ def company_snapshot(session: Session, ticker: str, ov: Overrides, today: date) 
         valuation=v,
         return_1y=period_return(closes, today, 1),
         cagr_5y=period_return(closes, today, 5),
-        trading_range=fifty_two_week_range(_real_closes(session, v.ticker), today, v.currency),
+        trading_range=fifty_two_week_range(_real_closes(session, v.ticker, v.currency), today, v.currency),
         revenue_growth_3y=revenue_cagr(v.history, 3),
         ebit_margin=ebit_margin(last),
         reported_net_debt=net_debt(last),

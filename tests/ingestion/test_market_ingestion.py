@@ -69,9 +69,9 @@ def test_yahoo_failure_reported(session):
 
 
 @needs_db
-def test_non_usd_close_is_missing(session):
-    r = ingest_market(session, "EXA", **fakes(close=lambda s: ([(date(1999, 11, 26), 10.0)], "EUR")))
-    assert r.price == "missing (currency is EUR, not USD)"
+def test_close_in_a_currency_without_an_ecb_rate_is_missing(session):
+    r = ingest_market(session, "EXA", **fakes(close=lambda s: ([(date(1999, 11, 26), 10.0)], "CHF")))
+    assert r.price == "missing (currency is CHF, not USD)"
 
 
 def adjusted_rows(session, symbol):
@@ -163,7 +163,7 @@ def test_erp_in_percent_points_refused():
 
 
 @needs_db
-def test_eur_company_loads_the_aex_and_refuses_a_usd_listing(session):
+def test_eur_company_loads_the_aex_and_keeps_a_usd_listing_in_usd(session):
     asked = []
 
     def weekly_eur(symbol, years=5):
@@ -174,5 +174,6 @@ def test_eur_company_loads_the_aex_and_refuses_a_usd_listing(session):
                       **fakes(close=lambda s: ([(date(1999, 11, 26), 10.0)], "USD"), weekly=weekly_eur))
     assert asked == ["EXB.AS", "^AEX"]  # the home index, not the S&P 500
     assert r.adjusted == "ok"
-    assert r.price == "missing (currency is USD, not EUR)"  # a US listing of a euro reporter: never converted
+    assert r.price == "ok"  # a US listing of a euro reporter: stored in USD, converted only when read
+    assert session.execute(select(Price.currency).where(Price.symbol == "EXB.AS", Price.source == REAL_SOURCE)).scalar() == "USD"
     assert r.rate.startswith("missing (") and "yahoo is down" in r.rate  # the ECB fake failed, not the Treasury
