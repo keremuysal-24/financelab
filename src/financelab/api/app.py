@@ -33,6 +33,7 @@ from financelab.services.hedging import hedge_report
 from financelab.services.housing import dutch_house_prices
 from financelab.services.football_field import football_field
 from financelab.services.peer_sets import peer_sets
+from financelab.services.sotp import value_sotp
 from financelab.services.company_valuation import fetch_company, overrides_from_text, value_company
 from financelab.services.macro import (
     dutch_inflation, dutch_period_inflation, euro_real_policy_rate, euro_yield_curve, nl_vs_euro_area,
@@ -333,7 +334,7 @@ def _jsonable(obj, key: str | None = None):
         return {f.name: _field(getattr(obj, f.name), f.name) for f in dataclasses.fields(obj)}
     if isinstance(obj, dict):
         return {k: _jsonable(v, k) for k, v in obj.items()}
-    if isinstance(obj, list):
+    if isinstance(obj, (list, tuple)):
         return [_jsonable(v, key) for v in obj]
     return obj  # str, bool, int count, None
 
@@ -905,3 +906,20 @@ def company_football_field_xlsx(ticker: str, body: FootballFieldIn,
     football_field_workbook(f).save(buf)
     name = f"{f.ticker.replace('.', '-')}-football-field-{f.as_of}.xlsx"
     return Response(buf.getvalue(), media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+class SotpIn(OverridesIn):
+    """The DCF form's inputs (for the bridge overrides) plus the segments: name, EBITDA in millions, multiple."""
+
+    segments: list[dict[str, str]] = []
+
+
+@app.post("/api/companies/{ticker}/sotp")
+def company_sotp(ticker: str, body: SotpIn, session: Session = Depends(get_session, scope="function")) -> dict:
+    overrides = _overrides(body)
+    try:
+        return _jsonable(value_sotp(session, ticker, body.segments, overrides, body.today or date.today()))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))

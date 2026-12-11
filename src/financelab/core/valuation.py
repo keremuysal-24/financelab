@@ -209,11 +209,11 @@ class EquityBridge:
     lines: list[BridgeLine]
     equity_value: Money
     value_per_share: Money
-    reconciles: bool  # the lines land exactly on the DCF's own equity value
+    reconciles: bool | None  # the lines land exactly on the DCF's own equity value; None when there is no DCF (SOTP)
 
 
 def equity_bridge(enterprise_value: Money, lines: list[BridgeLine], diluted_shares: Decimal,
-                  dcf_equity: Money) -> Tagged[EquityBridge]:
+                  dcf_equity: Money | None = None) -> Tagged[EquityBridge]:
     """Walk from EV to equity value line by line: equity = EV + Σ lines; per share = equity / diluted shares.
 
     dcf_equity is the equity value dcf() computed; reconciles checks the itemised lines add up to it.
@@ -225,8 +225,37 @@ def equity_bridge(enterprise_value: Money, lines: list[BridgeLine], diluted_shar
         return _missing("diluted share count must be positive")
     equity = sum((line.amount.value for line in lines), enterprise_value)  # Money + Money checks currencies
     per_share = Money(equity.amount / diluted_shares, equity.currency)
-    return Tagged(EquityBridge(enterprise_value, lines, equity, per_share, equity == dcf_equity),
+    return Tagged(EquityBridge(enterprise_value, lines, equity, per_share, None if dcf_equity is None else equity == dcf_equity),
                   Provenance.CALCULATED)
+
+
+# --- sum of the parts ---
+
+@dataclass(frozen=True)
+class Segment:
+    name: str
+    metric: Money  # usually segment EBITDA; negative for central costs
+    multiple: Decimal  # e.g. EV/EBITDA chosen for this segment
+
+
+@dataclass(frozen=True)
+class SOTPResult:
+    segment_values: list[tuple[str, Money]]  # metric x multiple, per segment
+    bridge: EquityBridge  # EV = sum of the segment values, walked to equity per share
+
+
+def sotp(segments: list[Segment], lines: list[BridgeLine], diluted_shares: Decimal) -> Tagged[SOTPResult]:
+    """Sum of the parts: EV = Σ multiple_i x metric_i, then the equity bridge. Raises CurrencyMismatchError on mixed currencies."""
+    if not segments:
+        return _missing("enter at least one segment")
+    if bad := next((s.name for s in segments if s.multiple <= 0), None):
+        return _missing(f"{bad}: the multiple must be positive")
+    values = [(s.name, Money(s.metric.amount * s.multiple, s.metric.currency)) for s in segments]
+    ev = values[0][1]
+    for _, v in values[1:]:
+        ev = ev + v
+    b = equity_bridge(ev, lines, diluted_shares)
+    return b if b.value is None else Tagged(SOTPResult(values, b.value), Provenance.CALCULATED)
 
 
 # --- reverse DCF ---

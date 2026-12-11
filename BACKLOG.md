@@ -116,7 +116,7 @@ Real exports never get committed; tests use small synthetic files labelled illus
   workbook as a sheet, and a "download PNG" on the chart (Plotly's built-in `toImage`).
 - [x] **4.5 Peer-set presets for AEX names.** A small JSON of peer groups the user can pick from
   (tickers only, no data). Fetch uses the existing ESEF/EDGAR paths.
-- [ ] **4.6 Sum-of-the-parts (SOTP).** Segment EV via a multiple per segment, minus net debt
+- [x] **4.6 Sum-of-the-parts (SOTP).** Segment EV via a multiple per segment, minus net debt
   bridge reused from `core/valuation.equity_bridge`. Inputs typed in (segment EBITDA is not in
   standard XBRL tags), each labelled ASSUMPTION. Job: Big 4 and corporate finance on conglomerates.
 
@@ -189,3 +189,4 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - 2026-12-11 · 4.3 · (this commit) · pytest (547) incl. a tiny formula evaluator that computes the sheet; real MSFT and KO workbooks tie to the app to 4 decimals · one 'Scenarios' sheet: shared inputs + growth/margin per case in blue, forecast and DCF per case as formulas, Check row per case; POST (not GET) because it takes the same DCF form body as /scenarios; 409 when the base DCF needs input (e.g. PEP capex)
 - 2026-12-11 · 4.4 · (this commit) · pytest, web lint+build, real KO workbook from the local API, PNG technique checked in the browser (bar keeps the page colour) · own football-field.xlsx (table + native stacked-bar chart, bar length as formula) instead of a sheet in the DCF workbook, whose request carries no peer set; the chart is hand-drawn SVG, not Plotly, so PNG = SVG -> canvas at 2x on white, no new dependency
 - 2026-12-11 · 4.5 · (this commit) · pytest, web lint+build, browser: picking 'Information services' fills the peers and shows the ESEF load command for REN.AS · 8 sets by business model (banks/insurers left out), Dutch members carry their LEI from the filings.xbrl.org entity search (identifiers, not data) because ESEF loads by LEI from the CLI; US members fetch via EDGAR as before; GET /api/peer-sets marks which are stored
+- 2026-12-11 · 4.6 · (this commit) · pytest (557), web lint+build, browser on KO with illustrative segments (bridge hand-added to 122,963) · Guide §6.6 first; core.sotp reuses equity_bridge (its DCF reconcile check now optional, None for SOTP); negative segment EBITDA allowed for central costs, multiple must be > 0; segments typed in millions, ASSUMPTION; up to 4 rows on the DCF tab, shown even when the DCF needs input; _jsonable now treats tuples like lists

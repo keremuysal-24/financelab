@@ -311,3 +311,17 @@ def test_implied_undefined_end():
     # growth >= WACC at the top of the range: dcf has no value there, and the reason is passed on
     r = implied(lambda g: run_dcf(terminal_growth=g), eur("10"), D("-0.05"), D("0.20"))
     assert r.value is None and "growth must be below" in r.missing_reason
+
+
+def test_sotp_hand_example():
+    # Guide 6.6, illustrative: 100 x 8 + 50 x 12 = 1,400 EV; - net debt 400 - minorities 100 + associates 50 = 950; / 10 = 95
+    from financelab.core.valuation import BridgeLine, Segment, claim, sotp
+    from financelab.core.values import Money, Provenance, Tagged
+    eur = lambda x: Money(D(x), "EUR")  # noqa: E731
+    a = lambda x: Tagged(eur(x), Provenance.ASSUMPTION, source="illustrative")  # noqa: E731
+    lines = [claim("net_debt", a(400)), claim("minority_interest", a(100)), BridgeLine("associates", a(50))]
+    r = sotp([Segment("A", eur(100), D(8)), Segment("B", eur(50), D(12))], lines, D(10)).value
+    assert r.segment_values == [("A", eur(800)), ("B", eur(600))]
+    assert (r.bridge.enterprise_value, r.bridge.equity_value, r.bridge.value_per_share) == (eur(1400), eur(950), eur(95))
+    assert r.bridge.reconciles is None
+    assert "positive" in sotp([Segment("A", eur(100), D(0))], lines, D(10)).missing_reason

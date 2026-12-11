@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import Scenarios from "./Scenarios";
+import Sotp from "./Sotp";
 
 // Every number arrives from the API as a string (never a float); this page only displays them.
 export type Tag = { value: unknown; display: string | null; provenance: string; source: string | null; missing_reason: string | null };
@@ -39,7 +40,7 @@ const ROWS: [string, string][] = [
   ["diluted_shares", "Diluted shares (millions)"],
 ];
 // Bridge lines are keyed by line item; "net_debt" appears only when the user typed net debt in.
-const LABEL: Record<string, string> = {
+export const LABEL: Record<string, string> = {
   ...Object.fromEntries(ROWS), net_debt: "Net debt (your input)",
   long_term_debt_noncurrent: "Long-term debt, non-current", long_term_debt_current: "Long-term debt, current portion",
   bonds_noncurrent: "Bonds, non-current", notes_noncurrent: "Notes, non-current", other_borrowings_noncurrent: "Other borrowings, non-current",
@@ -326,6 +327,7 @@ export default function CompanyDcf({ ticker }: { ticker: string | null }) {
               <p className="meta">Illustrative model output from your assumptions, not investment advice.</p>
             </>
           )}
+          <Sotp ticker={v.ticker} form={formRef} body={formBody} />
         </>
       )}
     </section>

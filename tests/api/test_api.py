@@ -360,3 +360,25 @@ def test_football_field_xlsx_downloads(monkeypatch):
         app.dependency_overrides.clear()
     assert r.status_code == 200 and "EXA-AS-football-field-2026-12-11.xlsx" in r.headers["content-disposition"]
     assert load_workbook(BytesIO(r.content))["Football field"]["D3"].value == 120
+
+
+def test_sotp_as_strings(monkeypatch):
+    # Guide 6.6 hand example, illustrative: segment values 800 and 600 -> 95.00 per share
+    from financelab.api import app as api
+    from financelab.core.valuation import BridgeLine, Segment, claim, sotp
+    from financelab.core.values import Money, Provenance, Tagged
+    from financelab.services.sotp import SOTP
+    eur = lambda x: Money(Decimal(x), "EUR")  # noqa: E731
+    a = lambda x: Tagged(eur(x), Provenance.ASSUMPTION, source="illustrative")  # noqa: E731
+    segs = [Segment("A", eur(100), Decimal(8)), Segment("B", eur(50), Decimal(12))]
+    r = sotp(segs, [claim("net_debt", a(400)), claim("minority_interest", a(100)), BridgeLine("associates", a(50))], Decimal(10))
+    out = SOTP("EXA.AS", "Example NV", "EUR", date(2026, 12, 11), segs, r, a(90), Tagged(None, Provenance.CALCULATED, missing_reason="n/a"))
+    monkeypatch.setattr(api, "value_sotp", lambda *args: out)
+    app.dependency_overrides[api.get_session] = lambda: None
+    try:
+        body = client.post("/api/companies/EXA.AS/sotp", json={"segments": []}).json()
+    finally:
+        app.dependency_overrides.clear()
+    v = body["result"]["value"]
+    assert v["segment_values"][0] == ["A", {"value": "800", "display": "800.00", "currency": "EUR"}]
+    assert v["bridge"]["value_per_share"]["value"] == "95"
