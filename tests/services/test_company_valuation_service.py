@@ -309,8 +309,7 @@ def test_price_in_another_currency_is_converted_at_the_same_days_ecb_rate(sessio
 
 
 
-def test_eur_beta_is_against_the_aex_and_erp_is_labelled_an_assumption(session):
-    seed_eur(session)
+def add_aex_and_stock(session):
     m = st = D(100)  # the AEX alternates +1% / -1%, the stock +2% / -2% -> beta 2
     for week in range(60):
         day = date(1998, 11, 1) + timedelta(weeks=week)
@@ -320,10 +319,27 @@ def test_eur_beta_is_against_the_aex_and_erp_is_labelled_an_assumption(session):
                                provenance="SOURCED", source=ADJUSTED_SOURCE)])
         sign = 1 if week % 2 == 0 else -1
         m, st = m * (1 + sign * D("0.01")), st * (1 + sign * D("0.02"))
+
+
+def test_eur_beta_is_against_the_aex_and_erp_is_labelled_an_assumption(session):
+    seed_eur(session)
+    add_aex_and_stock(session)
     add_erp(session, date(2000, 1, 1), "0.0441")
     v = value_company(session, EUR_TICKER, Overrides(), TODAY)
     assert abs(v.beta.value.beta - 2) < D("0.0001")
+    assert v.beta_used.source == "raw regression beta vs ^AEX, weekly returns"
     assert v.erp.provenance == Provenance.ASSUMPTION and "mature-market premium for a EUR company" in v.erp.source
+
+
+def test_beta_index_follows_the_listing_not_the_reporting_currency(session):
+    """Like RELX: accounts in GBP (no GBP index set), shares traded in EUR -> beta against the AEX."""
+    seed_eur(session)
+    session.get(Company, LEI).currency = "GBP"
+    add_aex_and_stock(session)
+    session.flush()
+    v = value_company(session, EUR_TICKER, Overrides(), TODAY)
+    assert abs(v.beta.value.beta - 2) < D("0.0001")
+    assert v.beta_used.source == "raw regression beta vs ^AEX, weekly returns"
 
 
 def test_fetch_of_a_stored_esef_company_refreshes_market_data_only(session, monkeypatch):

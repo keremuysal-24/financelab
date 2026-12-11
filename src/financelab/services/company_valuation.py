@@ -141,6 +141,11 @@ def _adjusted(session: Session, symbol: str, since: date | None = None) -> dict[
     return dict(session.execute(q).all())
 
 
+def _listing_currency(session: Session, ticker: str) -> str | None:
+    """The currency of the stored weekly prices, which picks the index the beta is measured against."""
+    return session.scalar(select(Price.currency).where(Price.symbol == ticker, Price.source == ADJUSTED_SOURCE).limit(1))
+
+
 def _fx_per_eur(session: Session, ccy: str) -> dict[date, Decimal]:
     return dict(session.execute(select(Rate.rate_date, Rate.value).where(Rate.series == fx_daily_series(ccy))).all())
 
@@ -238,14 +243,14 @@ def _erp(session: Session, today: date, override: Decimal | None, currency: str 
                   source=f"A. Damodaran, NYU Stern, implied ERP on {row.rate_date}: {row.source}")
 
 
-def _beta_used(beta: Tagged[BetaResult], ov: Overrides) -> Tagged[Decimal]:
+def _beta_used(beta: Tagged[BetaResult], ov: Overrides, index: str) -> Tagged[Decimal]:
     if ov.beta is not None:
         return _yours(ov.beta)
     if beta.value is None:
         return _ask(f"{beta.missing_reason}; enter beta")
     if ov.adjusted_beta:
-        return Tagged(blume(beta.value.beta), Provenance.CALCULATED, source="Blume-adjusted: 0.67 x raw beta + 0.33")
-    return Tagged(beta.value.beta, Provenance.CALCULATED, source="raw regression beta")
+        return Tagged(blume(beta.value.beta), Provenance.CALCULATED, source=f"Blume-adjusted: 0.67 x raw beta vs {index} + 0.33")
+    return Tagged(beta.value.beta, Provenance.CALCULATED, source=f"raw regression beta vs {index}, weekly returns")
 
 
 def _reported(year: YearFigures, item: str) -> Tagged[Money]:
@@ -277,9 +282,9 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
         HOUSE_TERMINAL_GROWTH, Provenance.ASSUMPTION, source="FinanceLab house assumption")
     price = _price(session, ticker, today, ov.price, cur)
     since = years_before(today, BETA_YEARS)
-    index = MARKET_INDEXES.get(cur, "")  # the company's home market: S&P 500 for USD, AEX for EUR
+    index = MARKET_INDEXES.get(_listing_currency(session, ticker) or cur, "")  # where the shares trade: S&P 500, AEX
     beta = regression_beta(_adjusted(session, ticker, since), _adjusted(session, index, since))
-    beta_used = _beta_used(beta, ov)
+    beta_used = _beta_used(beta, ov, index)
     rf = _risk_free(session, today, ov.risk_free, cur)  # a rate in the cash flows' own currency
     crp = _yours(ov.country_risk_premium) if ov.country_risk_premium is not None else Tagged(
         Decimal(0), Provenance.ASSUMPTION, source="none: a mature market (enter one for a riskier country)")

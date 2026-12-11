@@ -177,3 +177,24 @@ def test_eur_company_loads_the_aex_and_keeps_a_usd_listing_in_usd(session):
     assert r.price == "ok"  # a US listing of a euro reporter: stored in USD, converted only when read
     assert session.execute(select(Price.currency).where(Price.symbol == "EXB.AS", Price.source == REAL_SOURCE)).scalar() == "USD"
     assert r.rate.startswith("missing (") and "yahoo is down" in r.rate  # the ECB fake failed, not the Treasury
+
+
+@needs_db
+def test_gbp_reporter_traded_in_eur_loads_the_aex(session):
+    """RELX-like: GBP accounts, EUR listing. The index follows the listing currency."""
+    asked = []
+
+    def weekly_eur(symbol, years=5):
+        asked.append(symbol)
+        return [(date(1999, 11, 19), 100.0), (date(1999, 11, 26), 101.0)], "EUR"
+
+    r = ingest_market(session, "EXG.AS", currency="GBP", ecb_csv=boom,
+                      **fakes(close=lambda s: ([(date(1999, 11, 26), 10.0)], "EUR"), weekly=weekly_eur))
+    assert (asked, r.adjusted, r.price) == (["EXG.AS", "^AEX"], "ok", "ok")
+
+
+@needs_db
+def test_listing_without_an_index_is_missing(session):
+    r = ingest_market(session, "EXH.L", currency="GBP", ecb_csv=boom,
+                      **fakes(weekly=lambda s, years=5: ([(date(1999, 11, 26), 10.0)], "GBp")))
+    assert r.adjusted == "missing (no market index set for GBp listings)"

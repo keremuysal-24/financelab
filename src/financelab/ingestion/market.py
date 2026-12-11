@@ -30,7 +30,7 @@ from financelab.ingestion.audit import attempt
 
 REAL_SOURCE = "yahoo-finance (unofficial, personal use)"
 ADJUSTED_SOURCE = "yahoo-finance adjusted (unofficial, personal use)"
-# The market in the beta regression, by the company's currency.
+# The market in the beta regression, by the currency the shares trade in.
 # shortcut: EUR means the AEX, right for the Dutch ESEF filers loaded today; a German one would want the DAX
 MARKET_INDEXES = {"USD": "^GSPC", "EUR": "^AEX"}  # S&P 500, AEX
 MARKET_INDEX = MARKET_INDEXES["USD"]
@@ -93,12 +93,15 @@ def _load_close(session: Session, ticker: str, close: Callable, expected: str) -
                                                set_={"close": stmt.excluded.close, "loaded_at": func.now()}))
 
 
-def _load_adjusted(session: Session, ticker: str, weekly: Callable, expected: str) -> None:
-    if expected not in MARKET_INDEXES:
-        raise ValueError(f"no market index set for {expected} companies")
-    for symbol in (ticker, MARKET_INDEXES[expected]):
-        series, currency = weekly(symbol, years=WEEKLY_YEARS)
-        _require(currency, expected)
+def _load_adjusted(session: Session, ticker: str, weekly: Callable) -> None:
+    """The stock and the index of the market it trades in: a beta needs both returns in one currency."""
+    stock = weekly(ticker, years=WEEKLY_YEARS)
+    listing = stock[1]  # e.g. RELX reports in GBP but trades in EUR in Amsterdam: regressed on the AEX
+    if listing not in MARKET_INDEXES:
+        raise ValueError(f"no market index set for {listing} listings")
+    index = MARKET_INDEXES[listing]
+    for symbol, (series, currency) in ((ticker, stock), (index, weekly(index, years=WEEKLY_YEARS))):
+        _require(currency, listing)
         rows = [_price_row(symbol, day, amount, currency, ADJUSTED_SOURCE)
                 for day, value in series if (amount := to_decimal(value)) is not None]
         if not rows:
@@ -166,7 +169,7 @@ def ingest_market(session: Session, ticker: str, *, currency: str = "USD", close
     return MarketResult(
         price=attempt(session, f"Yahoo daily closes {ticker}", lambda: _load_close(session, ticker, close, currency)),
         adjusted=attempt(session, f"Yahoo weekly adjusted closes {ticker}",
-                         lambda: _load_adjusted(session, ticker, weekly, currency)),
+                         lambda: _load_adjusted(session, ticker, weekly)),
         rate=attempt(session, "ECB euro AAA yield curve" if currency == "EUR" else "US Treasury 10-year yield", rate),
         erp=attempt(session, "Damodaran equity risk premium", lambda: _load_erp(session, erp_xlsx)),
     )
