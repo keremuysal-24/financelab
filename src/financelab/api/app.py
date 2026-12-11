@@ -509,6 +509,18 @@ class CompsIn(BaseModel):
     peers: list[str]
     today: date | None = None  # price date; defaults to today
     net_debt: dict[str, str] = {}  # ticker -> net debt in USD millions, as the page shows it; replaces the 10-K's
+    shares: dict[str, str] = {}  # ticker -> diluted shares in millions, for reports with no usable share count
+
+
+def _typed_shares(text: dict[str, str]) -> dict[str, Decimal]:
+    """ticker -> diluted shares typed in millions; blank entries are dropped."""
+    try:
+        out = {t: number(f"Diluted shares for {t.upper()}", v) * 1_000_000 for t, v in text.items() if v.strip()}
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    if any(n <= 0 for n in out.values()):
+        raise HTTPException(status_code=422, detail="Diluted shares: must be above 0")
+    return out
 
 
 def _typed_net_debt(text: dict[str, str]) -> dict[str, Decimal]:
@@ -523,7 +535,7 @@ def _typed_net_debt(text: dict[str, str]) -> dict[str, Decimal]:
 def company_comps(ticker: str, body: CompsIn, session: Session = Depends(get_session, scope="function")) -> dict:
     typed = _typed_net_debt(body.net_debt)
     try:
-        return _jsonable(compute_comps(session, ticker, body.peers, body.today or date.today(), typed))
+        return _jsonable(compute_comps(session, ticker, body.peers, body.today or date.today(), typed, _typed_shares(body.shares)))
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
@@ -533,7 +545,7 @@ def company_comps_xlsx(ticker: str, body: CompsIn, session: Session = Depends(ge
     """The same comps as an Excel sheet: figures as inputs, multiples, MEDIAN/QUARTILE and implied value as formulas."""
     typed = _typed_net_debt(body.net_debt)
     try:
-        c = compute_comps(session, ticker, body.peers, body.today or date.today(), typed)
+        c = compute_comps(session, ticker, body.peers, body.today or date.today(), typed, _typed_shares(body.shares))
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     buf = BytesIO()

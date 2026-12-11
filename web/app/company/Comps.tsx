@@ -55,6 +55,7 @@ export default function TradingComps({ ticker }: { ticker: string | null }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [asked, setAsked] = useState<{ target: string; peers: string[] } | null>(null);
   const [typed, setTyped] = useState<Record<string, string>>({}); // ticker -> net debt you entered, millions of its reporting currency
+  const [typedShares, setTypedShares] = useState<Record<string, string>>({}); // ticker -> diluted shares you entered, millions
   const [presets, setPresets] = useState<PeerSets | null>(null);
   const [preset, setPreset] = useState<string>("");
   const peersRef = useRef<HTMLInputElement>(null);
@@ -70,9 +71,9 @@ export default function TradingComps({ ticker }: { ticker: string | null }) {
   }
   const toLoad = presets?.sets.find((s) => s.name === preset)?.members.filter((m) => !m.stored && m.lei) ?? [];
 
-  async function compare(target: string, peers: string[], netDebt: Record<string, string>) {
+  async function compare(target: string, peers: string[], netDebt: Record<string, string>, shares: Record<string, string> = {}) {
     setBusy("Comparing…");
-    setC(await post(`/api/companies/${encodeURIComponent(target)}/comps`, { peers, net_debt: netDebt }));
+    setC(await post(`/api/companies/${encodeURIComponent(target)}/comps`, { peers, net_debt: netDebt, shares }));
     setAsked({ target, peers });
   }
 
@@ -101,11 +102,14 @@ export default function TradingComps({ ticker }: { ticker: string | null }) {
 
   async function onRecalculate(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const entered = Object.fromEntries([...new FormData(e.currentTarget)].map(([k, v]) => [k, String(v).trim()]));
+    const all = [...new FormData(e.currentTarget)].map(([k, v]) => [k, String(v).trim()] as const);
+    const entered = Object.fromEntries(all.filter(([k]) => !k.startsWith("shares:")));
+    const shares = Object.fromEntries(all.filter(([k]) => k.startsWith("shares:")).map(([k, v]) => [k.slice(7), v]));
     setError(null);
     try {
-      await compare(asked!.target, asked!.peers, entered);
+      await compare(asked!.target, asked!.peers, entered, shares);
       setTyped(entered);
+      setTypedShares(shares);
     } catch (err) {
       setError(err instanceof TypeError ? "Can't reach the finlab API. Is it running on port 8010?" : (err as Error).message);
     } finally {
@@ -121,7 +125,7 @@ export default function TradingComps({ ticker }: { ticker: string | null }) {
       const res = await fetch(`/api/companies/${encodeURIComponent(asked!.target)}/comps.xlsx`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ peers: asked!.peers, net_debt: typed }),
+        body: JSON.stringify({ peers: asked!.peers, net_debt: typed, shares: typedShares }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -142,6 +146,8 @@ export default function TradingComps({ ticker }: { ticker: string | null }) {
 
   // Companies whose 10-K net debt can't be read, plus any you already overrode.
   const needDebt = c ? [c.target, ...c.peers].filter((r) => r.claims.value === null || typed[r.ticker]) : [];
+  // ESEF reports often have no usable share count (Guide 3.6): the reader types it, as on the DCF form
+  const needShares = c ? [c.target, ...c.peers].filter((r) => r.shares.value === null || typedShares[r.ticker]) : [];
 
   const excluded = c ? [...new Set(MULTIPLES.flatMap(([k, l]) => (c.stats[k].value?.excluded ?? []).map((x) => `${l} · ${x}`)))] : [];
   const price = c?.target.price;
@@ -232,9 +238,17 @@ export default function TradingComps({ ticker }: { ticker: string | null }) {
             </div>
           </div>
 
-          {needDebt.length > 0 && (
-            <form className="panel form" onSubmit={onRecalculate} aria-label="Net debt you enter">
-              <p className="eyebrow">Net debt you enter (millions, in each company&apos;s reporting currency)</p>
+          {(needDebt.length > 0 || needShares.length > 0) && (
+            <form className="panel form" onSubmit={onRecalculate} aria-label="Figures you enter">
+              {needShares.length > 0 && <p className="eyebrow">Diluted shares you enter (millions)</p>}
+              {needShares.map((r) => (
+                <label className="field" key={`shares:${r.ticker}`}>
+                  {r.ticker}
+                  <input name={`shares:${r.ticker}`} inputMode="decimal" autoComplete="off" defaultValue={typedShares[r.ticker] ?? ""} placeholder="from the annual report (EPS note)" />
+                  <span className="meta" style={{ overflowWrap: "anywhere" }}>{r.shares.value === null ? r.shares.missing_reason : `your input: ${r.shares.display}`}</span>
+                </label>
+              ))}
+              {needDebt.length > 0 && <p className="eyebrow">Net debt you enter (millions, in each company&apos;s reporting currency)</p>}
               {needDebt.map((r) => (
                 <label className="field" key={r.ticker}>
                   {r.ticker}
@@ -242,7 +256,7 @@ export default function TradingComps({ ticker }: { ticker: string | null }) {
                   <span className="meta" style={{ overflowWrap: "anywhere" }}>{r.claims.value === null ? r.claims.missing_reason : `your input: ${r.claims.source}`}</span>
                 </label>
               ))}
-              <p className="meta">Debt (bonds, loans, commercial paper, finance leases) minus cash and short-term securities. Negative means net cash. Leave blank to use the 10-K.</p>
+              {needDebt.length > 0 && <p className="meta">Debt (bonds, loans, commercial paper, finance leases) minus cash and short-term securities. Negative means net cash. Leave blank to use the 10-K.</p>}
               <div className="form-actions">
                 <button className="button" disabled={!!busy}>{busy ?? "Recalculate"}</button>
               </div>

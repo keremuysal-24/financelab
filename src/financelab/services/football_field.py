@@ -58,7 +58,8 @@ def football_field(session: Session, ticker: str, overrides: Overrides, peers: l
     bars = [Bar("DCF", "value per share at WACC ±1 point and terminal growth ±0.5 point; mid = your base case", dcf)]
 
     if peers:
-        c = compute_comps(session, v.ticker, peers, today, peer_net_debt)
+        typed_shares = {v.ticker: v.diluted_shares.value} if v.diluted_shares.provenance == Provenance.ASSUMPTION else None
+        c = compute_comps(session, v.ticker, peers, today, peer_net_debt, typed_shares)
         for key, label in COMPS_LABELS.items():
             i = c.implied_per_share[key]
             band = _missing(i.missing_reason) if i.value is None else Tagged(

@@ -3,7 +3,7 @@
 Facts are plain dicts with the financial_facts column names.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
@@ -257,6 +257,35 @@ def _fcff(f: dict[str, Tagged], tax_rate: Tagged, nwc: Tagged, currency: str) ->
     return fcff(money("ebit"), tax_rate.value, money("d_and_a"), money("capex"), Money(nwc.value, currency))
 
 
+def implied_diluted_shares(profit_to_owners: Decimal, diluted_eps: Decimal) -> Tagged[Decimal]:
+    """IAS 33 turned around: diluted shares = profit attributable to owners of the parent / diluted EPS."""
+    if diluted_eps == 0:
+        return _calc_missing("diluted EPS is zero, so the share count can't be recovered from it")
+    return Tagged(profit_to_owners / diluted_eps, Provenance.CALCULATED)
+
+
+def _shares_from_eps(facts: list[dict], currency: str) -> dict[date, Tagged[Decimal]]:
+    """Diluted shares per year from profit to owners / diluted EPS, both tagged in the reporting currency.
+    A year whose EPS is tagged only in another currency gets a missing reason: never converted, never assumed."""
+    def series(concept: str, unit: str) -> dict[date, Tagged[Decimal]]:
+        return annual_series([f for f in facts if f["unit"] == unit], "x", {"x": (concept,)})
+    profit = series("ProfitLossAttributableToOwnersOfParent", currency)
+    eps = series("DilutedEarningsLossPerShare", f"{currency}/shares")
+    other = {f["period_end"]: f["unit"] for f in facts
+             if f["concept"] == "DilutedEarningsLossPerShare" and f["unit"] != f"{currency}/shares"}
+    out = {}
+    for end in profit.keys() | other.keys():
+        if end in profit and end in eps:
+            n = implied_diluted_shares(profit[end].value, eps[end].value)
+            out[end] = n if n.value is None else replace(n, source=(
+                f"profit to owners {profit[end].value:,.0f} / diluted EPS {eps[end].value} (IAS 33; EPS rounded to the cent, "
+                f"about ±0.1%): {eps[end].source}"))
+        elif end in other and end not in eps:
+            out[end] = _calc_missing(f"no share count tagged, and diluted EPS is tagged in {other[end]}, not "
+                                     f"{currency}/shares: not used (type the diluted shares instead)")
+    return out
+
+
 def history(facts: list[dict], years: int = 5, line_items: dict = LINE_ITEMS, currency: str = USD) -> list[YearFigures]:
     """The most recent `years` fiscal years, oldest first.
 
@@ -266,6 +295,11 @@ def history(facts: list[dict], years: int = 5, line_items: dict = LINE_ITEMS, cu
     series = {item: annual_series(facts, item, line_items) for item in line_items}
     ends = sorted({end for s in series.values() for end in s})
     per_year = {end: {item: series[item].get(end) or _absent(item, report) for item in line_items} for end in ends}
+    if line_items is IFRS_LINE_ITEMS:  # most ESEF filers tag EPS but no share count: recover it (Guide 3.6)
+        implied = _shares_from_eps(facts, currency)
+        for end in ends:
+            if per_year[end]["diluted_shares"].value is None and end in implied:
+                per_year[end]["diluted_shares"] = implied[end]
     out = []
     for i, end in enumerate(ends):
         f = per_year[end]

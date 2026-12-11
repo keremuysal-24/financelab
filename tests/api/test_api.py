@@ -406,3 +406,8 @@ def test_stress_as_strings():
 def test_risk_xlsx_rejects_bad_confidence_before_loading():
     r = client.get("/api/portfolio/risk.xlsx", params={"symbol": "KO", "confidence": "40"})
     assert r.status_code == 422 and "Confidence" in r.json()["detail"]
+
+
+def test_comps_typed_shares_validation():
+    r = client.post("/api/companies/X/comps", json={"peers": [], "shares": {"X": "-5"}})
+    assert r.status_code == 422 and "above 0" in r.json()["detail"]

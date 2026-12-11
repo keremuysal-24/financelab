@@ -14,7 +14,7 @@ type Snapshot = {
   valuation: {
     ticker: string; name: string; currency: string; as_of: string; date_warning: string | null;
     history: { period_end: string; figures: Record<string, Tag>; fcff: Tag }[];
-    price: Tag; risk_free: Tag; erp: Tag; beta_used: Tag; cost_of_equity: Tag; wacc: Tag; terminal_growth: Tag;
+    price: Tag; diluted_shares: Tag; risk_free: Tag; erp: Tag; beta_used: Tag; cost_of_equity: Tag; wacc: Tag; terminal_growth: Tag;
     dcf: Tag & { value: { value_per_share: MoneyOut; terminal_share_of_ev: Shown } | null };
   };
   return_1y: Tag & { value: PeriodReturn | null }; cagr_5y: Tag & { value: PeriodReturn | null };
@@ -47,24 +47,27 @@ function Table({ title, lines }: { title: string; lines: Line[] }) {
 }
 
 export default function TearSheet() {
-  const ticker = useSearchParams().get("ticker");
+  const params = useSearchParams();
+  const ticker = params.get("ticker");
+  const shares = params.get("shares");  // diluted shares in millions, for reports with no usable share count
   const [s, setS] = useState<Snapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!ticker) return;
     let live = true;
-    post(`/api/companies/${encodeURIComponent(ticker)}/snapshot`)
+    post(`/api/companies/${encodeURIComponent(ticker)}/snapshot`, shares ? { diluted_shares: shares } : {})
       .then((data) => live && setS(data))
       .catch((e) => live && setError(e instanceof TypeError ? "Can't reach the finlab API. Is it running on port 8010?" : (e as Error).message));
     return () => { live = false; };
-  }, [ticker]);
+  }, [ticker, shares]);
 
   if (!ticker) {
     return (
       <main className={css.sheet}>
         <form className={css.pick}>
           <label>Ticker <input name="ticker" autoComplete="off" required /></label>
+          <label>Diluted shares, millions (only if the report has none) <input name="shares" inputMode="decimal" autoComplete="off" /></label>
           <button className="button">Make tear sheet</button>
         </form>
       </main>
@@ -93,6 +96,7 @@ export default function TearSheet() {
   ];
   const valuation: Line[] = [
     { label: `Share price, ${cur}`, t: v.price },
+    { label: "Diluted shares, m", t: v.diluted_shares, text: inMillions(v.diluted_shares, v.diluted_shares.value as string) },
     { label: "Risk-free rate", t: v.risk_free },
     { label: "Equity risk premium", t: v.erp },
     { label: "Beta", t: v.beta_used },

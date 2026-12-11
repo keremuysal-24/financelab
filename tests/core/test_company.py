@@ -417,3 +417,25 @@ def test_ifrs_reported_working_capital_with_the_wrong_sign_is_not_used():
     assert y.change_in_nwc.value is None and "rebuild" in y.change_in_nwc.missing_reason
     (z,) = ifrs_year(change_in_nwc=-10)  # nothing to tie it to: not trusted either
     assert z.change_in_nwc.value is None
+
+
+# --- diluted shares recovered from EPS (Guide 3.6): profit 1,000 million / diluted EPS 4.00 = 250 million shares ---
+
+def _eps_facts(eps_unit: str) -> list[dict]:
+    base = dict(taxonomy="ifrs-full", form="ESEF")
+    return [dict(fact("Revenue", 5_000_000_000), **base, unit="EUR"),
+            dict(fact("ProfitLossAttributableToOwnersOfParent", 1_000_000_000), **base, unit="EUR"),
+            dict(fact("DilutedEarningsLossPerShare", "4.00"), **base, unit=eps_unit)]
+
+
+def test_ifrs_diluted_shares_from_profit_and_eps():
+    from financelab.core.company import implied_diluted_shares
+    y = history(_eps_facts("EUR/shares"), line_items=IFRS_LINE_ITEMS, currency="EUR")[-1]
+    shares = y["diluted_shares"]
+    assert shares.value == Decimal(250_000_000) and shares.provenance.value == "CALCULATED" and "IAS 33" in shares.source
+    assert implied_diluted_shares(Decimal(100), Decimal(0)).value is None  # zero EPS: no count, never a division error
+
+
+def test_ifrs_eps_in_another_currency_is_not_used():
+    shares = history(_eps_facts("AED/shares"), line_items=IFRS_LINE_ITEMS, currency="EUR")[-1]["diluted_shares"]
+    assert shares.value is None and "AED/shares" in shares.missing_reason

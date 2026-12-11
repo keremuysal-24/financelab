@@ -69,7 +69,8 @@ def _money(t: Tagged[Decimal], currency: str) -> Tagged[Money]:
     return Tagged(Money(t.value, currency), t.provenance, t.source)
 
 
-def _row(session: Session, ticker: str, today: date, typed: dict[str, Decimal]) -> CompsRow:
+def _row(session: Session, ticker: str, today: date, typed: dict[str, Decimal],
+         typed_shares: dict[str, Decimal] | None = None) -> CompsRow:
     company = find_company(session, ticker)
     if company is None:
         raise LookupError(f"no data for {ticker.strip().upper()}; fetch it first")
@@ -81,7 +82,8 @@ def _row(session: Session, ticker: str, today: date, typed: dict[str, Decimal]) 
     or_none = lambda item, what: (_money(last[item], cur) if last[item].value is not None
                                   else _assumed_none(what, last, report))
 
-    price, shares = _price(session, ticker, today, None, cur), last["diluted_shares"]
+    price = _price(session, ticker, today, None, cur)
+    shares = _yours(typed_shares[ticker]) if (typed_shares or {}).get(ticker) is not None else last["diluted_shares"]
     nd = net_debt(last) if typed.get(ticker) is None else _yours(Money(typed[ticker], cur))
     minority = or_none("minority_interest", "minority interest")
     associates = or_none("associates", "equity-method investments")
@@ -125,19 +127,23 @@ def _row(session: Session, ticker: str, today: date, typed: dict[str, Decimal]) 
 
 
 def compute_comps(session: Session, target: str, peers: list[str], today: date,
-                  net_debt: dict[str, Decimal] | None = None) -> CompsResult:
+                  net_debt: dict[str, Decimal] | None = None, shares: dict[str, Decimal] | None = None) -> CompsResult:
     """Value `target` at its peers' multiples. Raises LookupError if any company hasn't been fetched.
 
     net_debt: ticker -> net debt in that company's reporting currency, typed by the user where the
-    annual report's can't be read (replaces it).
+    annual report's can't be read (replaces it). shares: ticker -> diluted share count typed by the user, for
+    filers whose report has no usable one (replaces it).
     """
     typed = {}
     for k, v in (net_debt or {}).items():  # under both spellings a company's stored ticker may have
         typed[k.strip().upper()] = typed[normalize_ticker(k)] = v
-    t = _row(session, target, today, typed)
+    typed_shares = {}
+    for k, v in (shares or {}).items():
+        typed_shares[k.strip().upper()] = typed_shares[normalize_ticker(k)] = v
+    t = _row(session, target, today, typed, typed_shares)
     rows, seen = [], {t.ticker}
     for p in peers:
-        r = _row(session, p, today, typed)
+        r = _row(session, p, today, typed, typed_shares)
         if r.ticker not in seen:
             seen.add(r.ticker)
             rows.append(r)
