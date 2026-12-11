@@ -19,7 +19,9 @@ from financelab.core.values import Provenance, Tagged
 from financelab.db.models import MacroObservation, Rate
 from financelab.ingestion.cbs import CPI_SERIES, CPI_UNIT, INFLATION_SERIES, SOURCE
 from financelab.ingestion.cpb import LABELS as CPB_LABELS, VARIABLES as CPB_VARIABLES, forecast_series, outcome_series
-from financelab.ingestion.ecb import DFR_SERIES, DFR_SOURCE, SPF_SERIES, SPF_SOURCE, curve_series, curve_source
+from financelab.ingestion.ecb import (
+    DFR_SERIES, DFR_SOURCE, SPF_SERIES, SPF_SOURCE, curve_series, curve_source, long_rate_series, long_rate_source,
+)
 from financelab.ingestion.eurostat import (
     CORE_HICP,
     FISCAL, FISCAL_GEOS, FISCAL_UNIT, GEOS, INDICATORS, Indicator, fiscal_series, fiscal_source, series, source,
@@ -128,6 +130,61 @@ def euro_real_policy_rate(session: Session, today: date) -> RealPolicyRate:
         real = replace(real_return(policy.value, expected.value),
                        source="Fisher: (1 + deposit rate) / (1 + expected inflation) - 1")
     return RealPolicyRate(today, policy, expected, real)
+
+
+@dataclass(frozen=True)
+class RealLongPoint:
+    month: date
+    expected_inflation: Decimal  # SPF longer-term, latest round on or before the month
+    nl_real: Decimal | None  # real 10y yield, CALCULATED; None if the nominal yield is missing that month
+    euro_area_real: Decimal | None
+
+
+@dataclass(frozen=True)
+class RealLongRates:
+    month: date  # latest month with both yields and an SPF round
+    nl_nominal: Tagged[Decimal]  # SOURCED
+    euro_area_nominal: Tagged[Decimal]  # SOURCED
+    expected_inflation: Tagged[Decimal]  # SOURCED, used as a proxy (see Guide 7.6c)
+    nl_real: Tagged[Decimal]  # CALCULATED, Fisher
+    euro_area_real: Tagged[Decimal]  # CALCULATED, Fisher
+    history: list[RealLongPoint]  # oldest first, from the first stored SPF round
+
+
+def real_long_rates(session: Session, today: date) -> RealLongRates:
+    """Nominal 10y yields for NL and the euro area deflated by SPF longer-term expected inflation (a proxy).
+    Raises LookupError if the yields or the survey aren't stored."""
+    nominal = {g: dict(session.execute(select(Rate.rate_date, Rate.value).where(
+        Rate.series == long_rate_series(g), Rate.rate_date <= today)).all()) for g in ("NL", "U2")}
+    surveys = sorted(session.execute(select(MacroObservation.period, MacroObservation.value).where(
+        MacroObservation.series == SPF_SERIES + "LT", MacroObservation.period <= today)).all())
+    if not nominal["NL"] or not nominal["U2"]:
+        raise LookupError("no 10-year yields loaded yet: run python -m financelab.ingestion.ecb")
+    if not surveys:
+        raise LookupError("no SPF longer-term expectation loaded yet: run python -m financelab.ingestion.ecb")
+
+    def expected(m: date) -> tuple[date, Decimal] | None:
+        known = [(p, v) for p, v in surveys if p <= m]
+        return known[-1] if known else None
+
+    def real(n: Decimal | None, e: Decimal) -> Decimal | None:
+        return None if n is None else real_return(n, e).value
+
+    history = [RealLongPoint(m, e[1], real(nominal["NL"].get(m), e[1]), real(nominal["U2"].get(m), e[1]))
+               for m in sorted(set(nominal["NL"]) | set(nominal["U2"])) if (e := expected(m))]
+    both = [p for p in history if p.nl_real is not None and p.euro_area_real is not None]
+    if not both:
+        raise LookupError("no month has both 10-year yields and an SPF round")
+    m = both[-1].month
+    survey, pi = expected(m)
+    fisher = "Fisher: (1 + nominal 10y) / (1 + expected inflation) - 1"
+    return RealLongRates(
+        m, Tagged(nominal["NL"][m], Provenance.SOURCED, f"{long_rate_source('NL')}, {m:%b %Y}"),
+        Tagged(nominal["U2"][m], Provenance.SOURCED, f"{long_rate_source('U2')}, {m:%b %Y}"),
+        Tagged(pi, Provenance.SOURCED, f"{SPF_SOURCE}, longer term, {survey.year} Q{(survey.month + 2) // 3} round; "
+                                       "euro area proxy for Dutch 10y expectations"),
+        replace(real_return(nominal["NL"][m], pi), source=fisher), replace(real_return(nominal["U2"][m], pi), source=fisher),
+        history)
 
 
 @dataclass(frozen=True)

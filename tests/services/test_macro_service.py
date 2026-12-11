@@ -240,3 +240,21 @@ def test_term_spread_history_takes_each_months_last_day(session):
 def test_term_spread_history_empty_is_a_lookup_error(session):
     with pytest.raises(LookupError, match="no ECB yield curve"):
         term_spread_history(session, date(3500, 1, 1))
+
+
+@needs_db
+def test_real_long_rates_nl_and_euro_area(session):
+    # guide 7.6c, illustrative: NL 3.0%, euro area 4.0%, SPF longer-term 2.0% ->
+    # NL real 1.03/1.02 - 1 = 0.98%, euro area 1.04/1.02 - 1 = 1.96%
+    from financelab.ingestion.ecb import ingest_long_rates
+    from financelab.services.macro import real_long_rates
+    nominal = {"NL": "3.0", "U2": "4.0"}
+    ingest_long_rates(session, fetch=lambda key, start: f"TIME_PERIOD,OBS_VALUE\n2999-01,{nominal[key.split('.')[1]]}\n")
+    session.add(MacroObservation(series=SPF_SERIES + "LT", period=date(2998, 10, 1), value=Decimal("0.02"),
+                                 unit="fraction", provenance="SOURCED", source="test"))
+    session.flush()
+    r = real_long_rates(session, date(2999, 2, 1))
+    assert r.month == date(2999, 1, 1) and r.nl_nominal.value == Decimal("0.03")
+    assert round(r.nl_real.value, 6) == Decimal("0.009804") and round(r.euro_area_real.value, 6) == Decimal("0.019608")
+    assert r.nl_real.provenance.value == "CALCULATED" and "proxy" in r.expected_inflation.source
+    assert r.history[-1].nl_real == r.nl_real.value

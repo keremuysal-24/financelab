@@ -15,6 +15,8 @@ type Spreads = { source: string; months: { day: string; slope_10y_2y: Tagged }[]
 type Comparison = { indicator: string; frequency: string; source: string; period: string | null; nl: Tagged; euro_area: Tagged; gap: Tagged;
   history: { period: string; nl: string; euro_area: string }[] };
 type Rate = { value: string; display: string };
+type RealLong = { month: string; nl_nominal: Tagged; euro_area_nominal: Tagged; expected_inflation: Tagged; nl_real: Tagged;
+  euro_area_real: Tagged; history: { month: string; expected_inflation: Rate; nl_real: Rate | null; euro_area_real: Rate | null }[] };
 type Taylor = { month: string; measure: string; inflation: Tagged; inflation_target: Tagged; neutral_rate: Tagged; neutral_rate_high: Tagged;
   output_gap: Tagged; rule_rate: Tagged; rule_rate_high: Tagged;
   actual_rate: Tagged; actual_minus_rule: Tagged; sensitivity: { neutral_rate: Rate; cells: { output_gap: Rate; rule: Rate }[] }[];
@@ -126,6 +128,7 @@ export default function MacroPage() {
         <HousePrices />
         <NlVsEuroArea />
         <RealPolicyRate />
+        <RealLongRates />
         <TaylorRule />
         <DebtDynamics />
         <CpbForecasts />
@@ -184,6 +187,85 @@ function RealPolicyRate() {
           <p className="tool-meta">
             As of {r.as_of} · {[r.policy_rate.source, r.expected_inflation.source].filter(Boolean).join(" · ")} ·
             refresh with python -m financelab.ingestion.ecb
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+// Dutch and euro area 10-year yields deflated by long-term expected inflation (a labelled proxy). Every figure comes
+// from the API; Number() only places points on the chart.
+function RealLongRates() {
+  const [r, setR] = useState<RealLong | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/macro/real-long-rates")
+      .then(async (res) => {
+        const body = await res.json();
+        if (res.ok) setR(body);
+        else setError(typeof body.detail === "string" ? body.detail : "Could not load the 10-year yields.");
+      })
+      .catch(() => setError("Can't reach the finlab API. Is it running on port 8010?"));
+  }, []);
+
+  const h = r?.history ?? [];
+  const vals = h.flatMap((p) => [p.nl_real, p.euro_area_real].flatMap((v) => (v ? [Number(v.value) * 100] : [])));
+  const lo = Math.floor(Math.min(0, ...vals)), hi = Math.ceil(Math.max(...vals, 1));
+  const x = (i: number) => TP.left + (i / Math.max(1, h.length - 1)) * (TW - TP.left - TP.right);
+  const y = (v: number) => TP.top + (1 - (v * 100 - lo) / (hi - lo || 1)) * (TH - TP.top - TP.bottom);
+  const line = (k: "nl_real" | "euro_area_real") =>
+    h.flatMap((p, i) => (p[k] ? [`${x(i)},${y(Number(p[k]!.value))}`] : [])).join(" ");
+  const last = h[h.length - 1];
+
+  return (
+    <section className="tool-calc" aria-labelledby="real-long-title">
+      <p className="tool-label" id="real-long-title">Real 10-year yield, Netherlands vs euro area:</p>
+      <p className="tool-hint">
+        The 10-year government bond yield minus the inflation expected over its life: the real cost of long-term
+        borrowing and the real return on safe long-term saving. Expected inflation is a proxy: the ECB forecasters&apos;
+        longer-term euro area expectation (about five years ahead), the same for both lines.
+      </p>
+      {error && <p className="tool-error" role="alert">{error}</p>}
+      {!r && !error && <p className="tool-hint">Loading…</p>}
+      {r && (
+        <>
+          <div className="tool-results" aria-live="polite">
+            <Figure label="NL 10y, real" formula={`nominal ${r.nl_nominal.display}`} t={r.nl_real} />
+            <Figure label="Euro area 10y, real" formula={`nominal ${r.euro_area_nominal.display}`} t={r.euro_area_real} />
+            <Figure label="Expected inflation (proxy)" formula="SPF longer term, euro area" t={r.expected_inflation} />
+          </div>
+          <p className="tool-meta">
+            {monthName(r.month.slice(0, 7))} · real = (1 + i) / (1 + πᵉ) − 1 · {r.nl_nominal.source} · {r.euro_area_nominal.source}
+            · {r.expected_inflation.source}
+          </p>
+          {h.length > 1 && (
+            <svg viewBox={`0 0 ${TW} ${TH}`} width="100%" style={{ display: "block", overflow: "visible", maxWidth: TW, marginTop: "1rem" }} role="img"
+                 aria-label={`Real 10-year yields, Netherlands and euro area, monthly, ${monthName(h[0].month.slice(0, 7))} to ${monthName(last.month.slice(0, 7))}`}>
+              {Array.from({ length: hi - lo + 1 }, (_, i) => lo + i).map((v) => (
+                <g key={v}>
+                  <line x1={TP.left} x2={TW - TP.right} y1={y(v / 100)} y2={y(v / 100)} stroke="currentColor" strokeOpacity={v === 0 ? 0.45 : 0.12} />
+                  <text x={TP.left - 8} y={y(v / 100) + 4} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity={0.65}>{v}%</text>
+                </g>
+              ))}
+              {h.map((p, i) => p.month.endsWith("-01-01") && (
+                <text key={p.month} x={x(i)} y={TH - 8} textAnchor="middle" fontSize="11" fill="currentColor" fillOpacity={0.65}>{p.month.slice(0, 4)}</text>
+              ))}
+              <polyline points={line("euro_area_real")} fill="none" stroke="currentColor" strokeOpacity={0.5} strokeWidth={1.5} strokeDasharray="5 4" />
+              <polyline points={line("nl_real")} fill="none" stroke="currentColor" strokeWidth={2.5} />
+              {h.map((p, i) => (
+                <rect key={p.month} x={x(i) - 3} y={TP.top} width={6} height={TH - TP.top - TP.bottom} fill="transparent">
+                  <title>{`${monthName(p.month.slice(0, 7))}: NL ${p.nl_real?.display ?? "n/a"}, euro area ${p.euro_area_real?.display ?? "n/a"}, πᵉ ${p.expected_inflation.display}`}</title>
+                </rect>
+              ))}
+              {last.nl_real && <text x={x(h.length - 1) + 8} y={y(Number(last.nl_real.value)) + 4} fontSize="12" fill="currentColor">NL {last.nl_real.display}</text>}
+              {last.euro_area_real && <text x={x(h.length - 1) + 8} y={y(Number(last.euro_area_real.value)) + 4} fontSize="12" fill="currentColor" fillOpacity={0.65}>EA {last.euro_area_real.display}</text>}
+            </svg>
+          )}
+          <p className="tool-meta">
+            Monthly, from the first stored SPF round · solid = Netherlands, dashed = euro area · both use the same
+            deflator, so the gap is the nominal spread · hover for values
           </p>
         </>
       )}

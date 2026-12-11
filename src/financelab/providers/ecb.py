@@ -13,6 +13,8 @@ AAA_CURVE_KEY = "YC/B.U2.EUR.4F.G_N_A.SV_C_YM." + "+".join(f"SR_{m}" for m in CU
 DFR_KEY = "FM/B.U2.EUR.4F.KR.DFR.LEV"
 # Survey of Professional Forecasters: average point forecast of euro area HICP inflation, every horizon (%)
 SPF_HICP_KEY = "SPF/Q.U2.HICP.POINT..Q.AVG"
+# Long-term interest rate for convergence purposes (10-year government bond yield, monthly average, %): {geo} = NL or U2
+LONG_RATE_KEY = "IRS/M.{geo}.L.L40.CI.0000.EUR.N.Z"
 DATA_URL = "https://data-api.ecb.europa.eu/service/data/{key}?format=csvdata&startPeriod={start}"
 
 

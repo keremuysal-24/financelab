@@ -43,15 +43,30 @@ FX_DAILY_SERIES = "EURUSD_DAILY"
 FX_DAILY_SOURCE = f"Source: ECB statistics, euro reference rate, US dollars per euro ({ecb.EURUSD_KEY}), daily"
 FX_DAILY_YEARS = 6  # as far back as the stored weekly prices go
 
+LONG_RATE_GEOS = {"NL": "Netherlands", "U2": "euro area"}
+LONG_RATE_START = "2015-01"
+
+
+def long_rate_series(geo: str) -> str:
+    return f"{geo}_LTIR10Y"  # stored under the first day of the month
+
+
+def long_rate_source(geo: str) -> str:
+    return (f"Source: ECB statistics, long-term interest rate for convergence purposes, {LONG_RATE_GEOS[geo]} "
+            f"({ecb.LONG_RATE_KEY.format(geo=geo)}), monthly average")
+
+
 SPF_SERIES = "EA_SPF_HICP_"  # + the horizon: a target year ("2027") or "LT" (longer term)
 SPF_SOURCE = "Source: ECB statistics, Survey of Professional Forecasters, HICP inflation, average point forecast"
 
 
 def _period(text: str) -> date:
-    """ECB TIME_PERIOD as a date: '2026-09-16' stays a day; '2026-Q4' becomes the quarter's first day."""
+    """ECB TIME_PERIOD as a date: '2026-09-16' stays a day; '2026-Q4' and '2026-11' become the period's first day."""
     if "-Q" in text:
         year, quarter = text.split("-Q")
         return date(int(year), 3 * int(quarter) - 2, 1)
+    if len(text) == 7:
+        return date(int(text[:4]), int(text[5:]), 1)
     return date.fromisoformat(text)
 
 
@@ -116,6 +131,13 @@ def ingest_policy_rate(session: Session, *, fetch: Callable = ecb.series_csv) ->
     return _store_rates(session, DFR_SERIES, DFR_SOURCE, parse_ecb_csv(fetch(ecb.DFR_KEY, DFR_START)))
 
 
+def ingest_long_rates(session: Session, *, fetch: Callable = ecb.series_csv) -> int:
+    """Store the 10-year convergence yield for the Netherlands and the euro area, monthly since 2015."""
+    return sum(_store_rates(session, long_rate_series(g), long_rate_source(g),
+                            parse_ecb_csv(fetch(ecb.LONG_RATE_KEY.format(geo=g), LONG_RATE_START)))
+               for g in LONG_RATE_GEOS)
+
+
 def parse_fx_daily(csv_text: str) -> list[tuple[date, Decimal]]:
     """(day, US dollars per euro). The rate is a price, not a percent, so it is stored as published."""
     out = []
@@ -157,6 +179,8 @@ def main(argv: list[str]) -> int:
         results = {
             "euro AAA yield curve": attempt(session, "ECB euro AAA yield curve", lambda: ingest_curve(session, today=today)),
             "ECB deposit facility rate": attempt(session, "ECB deposit facility rate", lambda: ingest_policy_rate(session)),
+            "10y convergence yields (NL, euro area)": attempt(session, "ECB 10y convergence yields",
+                                                              lambda: ingest_long_rates(session)),
             "SPF inflation expectations": attempt(session, "ECB SPF inflation expectations",
                                                   lambda: ingest_spf(session, today=today)),
         }
