@@ -26,6 +26,7 @@ from financelab.reports.scenarios_workbook import scenarios_workbook
 from financelab.reports.football_field_workbook import football_field_workbook
 from financelab.reports.risk_workbook import risk_workbook
 from financelab.reports.cpb_forecasts_workbook import cpb_forecasts_workbook
+from financelab.services.macro_memo import macro_memo
 from financelab.ingestion.cpb import LICENCE as CPB_LICENCE
 from financelab.services.company_snapshot import company_snapshot
 from financelab.services.comps import compute_comps
@@ -291,7 +292,7 @@ def get_session() -> Iterator[Session]:
 
 
 # Rates get a percent display, beta three decimals, everything else money-style.
-RATE_KEYS = {"breakeven", "nominal", "nl_nominal", "euro_area_nominal", "nl_real", "euro_area_real", "rule_high", "rule_rate_high", "neutral_rate_high", "target_return", "weights", "mean_return", "allocation", "selection", "interaction", "effect", "portfolio_return", "benchmark_return", "erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
+RATE_KEYS = {"figure", "breakeven", "nominal", "nl_nominal", "euro_area_nominal", "nl_real", "euro_area_real", "rule_high", "rule_rate_high", "neutral_rate_high", "target_return", "weights", "mean_return", "allocation", "selection", "interaction", "effect", "portfolio_return", "benchmark_return", "erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
              "nwc_pct_of_change", "risk_free", "country_risk_premium", "cost_of_equity", "cost_of_debt", "wacc", "r_squared",
              "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence", "weight", "portfolio_volatility", "irr", "irr_grid", "move", "funding_ratio", "hedge_ratio", "tracking_error", "active_return", "target", "turnover", "cumulative", "annualised", "currency_effect", "hedge_carry", "savings_rate", "ours", "real", "ytm", "price_change", "duration_only", "with_convexity", "share", "value_change", "estimate"}
 BETA_KEYS = {"beta", "beta_used", "convexity", "dv01", "correlation"}  # three decimals
@@ -639,6 +640,12 @@ def macro_real_long_rates(deflator: str = "survey", today: date | None = None,
         raise HTTPException(422, str(e)) from e
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
+
+
+@app.get("/api/macro/memo")
+def macro_memo_endpoint(today: date | None = None, session: Session = Depends(get_session, scope="function")) -> dict:
+    """One-page macro memo: three key messages, every figure with its period and source, and the assumptions."""
+    return _jsonable(macro_memo(session, today or date.today()))
 
 
 @app.get("/api/macro/yield-curve")

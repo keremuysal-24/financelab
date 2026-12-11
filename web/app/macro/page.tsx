@@ -73,6 +73,7 @@ export default function MacroPage() {
               over the last twelve months. Below, CBS&apos;s published rate sits next to the rate recomputed here from
               the index, so you can see the two agree, the way an analyst checks a model against reported figures.
             </p>
+            <p className="tool-summary"><Link href="/macro/memo">One-page memo of the key figures →</Link> (prints on one A4 page)</p>
           </div>
           <div>
             <p className="tool-label">Inputs:</p>

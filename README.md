@@ -56,7 +56,8 @@ Open http://localhost:3001. Set `FINANCELAB_API_URL` if the API runs elsewhere.
 | `/` | Home: links to every section | no |
 | `/returns` | Simple and annualised returns, XIRR, TWR vs MWR, real returns | no |
 | `/company` | Overview, DCF with sensitivity and Excel export, scenarios, trading comps, football field, SOTP, LBO | yes (LBO and manual DCF: no) |
-| `/company/tear-sheet?ticker=KO` | One-page tear sheet, prints to one A4 page | yes |
+| `/company/tear-sheet?ticker=KO` | One-page tear sheet, prints to one A4 page (`&shares=` for ESEF reports with no share count) | yes |
+| `/macro/memo` | One-page macro memo: three key messages, the figures with sources, the assumptions | yes |
 | `/macro` | Dutch CPI, real ECB policy rate, real 10y yields NL vs euro area (market breakeven or survey), euro yield curve, NL vs euro area, Taylor rule, debt dynamics, house prices, CPB forecast errors | yes |
 | `/portfolio` | Risk metrics and Excel export, rolling risk, frontier, factor regression, tracking error, rebalancing, attribution, currency hedge, bonds, pension funding and stress tests | mostly (rebalance, attribution, stress, funding on typed inputs: no) |
 | `/spending` | Dutch bank export analysis: categories, savings rate, budget vs actual (local only) | no |
