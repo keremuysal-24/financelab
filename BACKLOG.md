@@ -1,0 +1,172 @@
+# FinanceLab overnight backlog
+
+Written 2026-12-11 after checking the code against the CLAUDE.md roadmap. Most roadmap steps
+already work end to end (core → service → API → web). This list is what is still missing or
+half-wired, plus the next professional features.
+
+## How to run this file (rules for the agent)
+
+1. Work top to bottom. Take the first task whose box is `[ ]` and that is not marked BLOCKED.
+2. Before the code, write the explanation CLAUDE.md asks for (concept, formula with symbols,
+   inputs and sources, limits, hand-checkable example, which job uses it). Put it in the Claude Doc
+   "The FinanceLab Finance Guide" (id 7f52126d-a318-4bdc-b955-224928e5b86a) in the matching
+   Part. If the Docs connector is not available, append it to `docs/explanations-pending.md`.
+3. Build in the layers: `core` (pure) → `services` → `api` (Decimals as strings) → `web`.
+   Every calculation gets a pytest test using the hand-checkable example.
+4. **Done means all of these pass:**
+   - `.venv/bin/pytest -q` has no failures (DB tests may skip)
+   - `npm --prefix web run lint` passes
+   - `npm --prefix web run build` passes (only for tasks that touch `web/`)
+   - `npm --prefix web test` passes (only if `web/lib` changed)
+5. When done: tick the box, add one line to the Log at the bottom (date, task, commit hash, what
+   you checked), and commit on `main` with a conventional message (`feat(portfolio): ...`).
+   Never push; the user pushes.
+6. **No questions.** If a task needs a decision, take the most conservative option that follows
+   CLAUDE.md, write the decision in the Log, and carry on. If a task truly cannot be done
+   (needs data you don't have, a licence check, a real bank export, a login), mark it
+   `BLOCKED: <reason>` in this file and move to the next task. Do not stall on it.
+7. **Hard limits, overnight included:**
+   - Never invent financial data. Test fixtures use small round numbers, labelled illustrative.
+   - Don't download and store data from a source whose licence you haven't checked; mark BLOCKED.
+   - No new Python or npm dependency without a one-line reason in the Log; prefer what's installed.
+   - Never commit `.env`, secrets, real bank exports or licensed data.
+   - If the test suite goes red and you can't fix it in 3 attempts, `git restore` the task's
+     changes, mark it BLOCKED with the error, and move on. Never leave `main` red.
+   - Banks remain out of scope (bank valuation), personal spending is in scope.
+
+## Phase 0: Green baseline
+
+- [x] **0.1 Commit the pending blog removal.** The working tree already deletes `web/app/blog`
+  and `web/content/blog` (the user decided on 2026-12-11). Check that `npm --prefix web run build`
+  passes and nothing still links to `/blog`, then commit as `refactor(web): remove the blog section`.
+- [x] **0.2 Fix the 7 bond-service test failures without a database.**
+  `tests/services/test_bond_service.py` raises `DATABASE_URL is not set` instead of skipping.
+  Either mark the DB-dependent tests with `needs_db` from `tests/conftest.py`, or (better, if the
+  calculation doesn't need the DB) make the service accept its curve as input so the test runs
+  without one. Check: `.venv/bin/pytest -q` shows 0 failed.
+
+## Phase 1: Built in `core`, not yet available in the app
+
+Each of these has a tested core function but stops before the API or the page.
+
+- [x] **1.1 TWR vs MWR (Portfolio roadmap 2).** `core/returns.twr` exists and `xirr` is wired.
+  Add a service + `POST /api/returns/twr-vs-mwr` taking dated cash flows and valuations,
+  returning both rates and the gap. On the Returns page, show both side by side with a one-line
+  reading ("MWR below TWR: money went in before a weak period"). Job: performance reporting at
+  APG/PGGM, GIPS-style reporting in asset management.
+- [ ] **1.2 Debt-stabilising primary balance.** `core/macro.debt_stabilising_balance` is in the
+  service but not the API. Add it to `/api/macro/debt-dynamics` output and show it under the
+  debt-path chart. Job: CPB / Ministry of Finance fiscal sustainability notes.
+- [ ] **1.3 Term spread chart.** `core/macro.term_spread` is used by a service but has no
+  endpoint. Add `/api/macro/term-spread` (10y − 2y, euro area curve already ingested) and a
+  macro chart with the inversion periods shaded. Job: ECB/DNB monitoring, asset-allocation
+  research.
+- [ ] **1.4 Pension funding twists.** `core/pension.funding_twists` exists in the service.
+  Check whether the Pension Funding panel shows it; if not, expose it in `/api/portfolio/funding-curve-risk`
+  and add a small table (steepener / flattener → funding ratio change). Job: pension fund ALM.
+- [ ] **1.5 LBO sensitivity.** `core/lbo.lbo_sensitivity` exists. Check that `/api/valuation/lbo`
+  returns it and `Lbo.tsx` shows the IRR grid (entry multiple × exit multiple); add whatever is
+  missing, and a sheet in `reports/lbo_workbook.py` with formulas. Job: PE / Big 4 deal advisory.
+- [ ] **1.6 52-week range and beta in the Overview.** Both are computed in services
+  (`fifty_two_week_range`, raw vs Blume beta). Make sure the company Overview shows them with
+  provenance tags and R² next to the beta. Job: equity research tear sheets.
+
+## Phase 2: Data and audit (data/analytics roles)
+
+- [ ] **2.1 Import audit log.** New `ImportRun` table (source, dataset, started_at, finished_at,
+  rows_added, rows_skipped, status, error) + Alembic migration. Every ingestion entry point
+  records one row. Test with the existing DB fixtures (`needs_db`).
+- [ ] **2.2 Audit log on the Data page.** `GET /api/data/imports` (latest 50) and a table on
+  `web/app/data/page.tsx`. Check: build passes, table renders with an empty state.
+- [ ] **2.3 Freshness flags.** Per dataset, show "last observation date" and flag as stale if
+  older than its usual spacing × 2 (reuse `core/quality.frequency`). Show on the Data page.
+- [ ] **2.4 Currency check in the quality report.** Flag any symbol whose stored prices have
+  more than one currency. Pure function in `core/quality.py` + test.
+
+## Phase 3: Spending analyzer (personal finance; local only)
+
+Core (`core/spending.py`) and CAMT.053 parsing (`ingestion/camt.py`) exist. No service, API or page.
+Real exports never get committed; tests use small synthetic files labelled illustrative.
+
+- [ ] **3.1 Spending service.** Parse an uploaded CAMT.053 file in memory (no DB storage of
+  transactions), categorise with the existing rules, return `monthly_summary` and `recurring`.
+- [ ] **3.2 API.** `POST /api/spending/analyze` (multipart upload, size limit, reject non-XML),
+  amounts as strings, currency on every amount. Test with a synthetic CAMT file.
+- [ ] **3.3 Spending page.** New `web/app/spending/page.tsx` + top-bar link: upload, monthly
+  table by category, recurring payments list, "budget vs actual" with budgets typed in the page
+  (kept in `localStorage`, not sent anywhere). Text says it's rules, not financial advice.
+- [ ] **3.4 Category rules file.** Move the rules to an editable JSON in the repo with
+  generic merchant patterns only (e.g. supermarket chains), no personal data.
+- [ ] **3.5 Dutch bank CSV imports (ING, Rabobank, ABN AMRO).** BLOCKED until the user provides
+  a sample export (headers only is enough). Don't guess the column layouts.
+
+## Phase 4: Company / Valuation, next level
+
+- [ ] **4.1 IFRS 16 consistency in comps.** For each peer, show whether EBITDA is pre- or
+  post-IFRS 16 and give an EV/EBITDA with lease liabilities and lease costs treated consistently
+  (both in or both out). Flag peers reporting under US GAAP (ASC 842 treats operating leases
+  differently). Job: Big 4 valuation, every trading-comps exercise.
+- [ ] **4.2 Implied WACC / reverse DCF.** Solve for the WACC (or terminal growth) that makes
+  DCF value = current price (bisection in `core`, no new dependency). Show it next to the DCF.
+  Job: equity research ("what is the market pricing in?").
+- [ ] **4.3 Scenario Excel export.** `reports/scenarios_workbook.py` with base/bull/bear driver
+  inputs on one sheet and live formulas computing value per share. Endpoint
+  `/api/companies/{ticker}/scenarios.xlsx` and a download button.
+- [ ] **4.4 Football field to Excel/PNG.** Add the football field ranges to the valuation
+  workbook as a sheet, and a "download PNG" on the chart (Plotly's built-in `toImage`).
+- [ ] **4.5 Peer-set presets for AEX names.** A small JSON of peer groups the user can pick from
+  (tickers only, no data). Fetch uses the existing ESEF/EDGAR paths.
+- [ ] **4.6 Sum-of-the-parts (SOTP).** Segment EV via a multiple per segment, minus net debt
+  bridge reused from `core/valuation.equity_bridge`. Inputs typed in (segment EBITDA is not in
+  standard XBRL tags), each labelled ASSUMPTION. Job: Big 4 and corporate finance on conglomerates.
+
+## Phase 5: Portfolio, next level
+
+- [ ] **5.1 Rolling risk.** Rolling 36-month volatility and rolling correlation between two
+  assets, pure functions + chart on the Portfolio page. Job: risk teams at asset managers.
+- [ ] **5.2 Brinson-Fama attribution.** Allocation, selection and interaction effects per
+  sector for one period, with a check that they sum to the active return. Job: performance
+  analysts at asset managers, every monthly report.
+- [ ] **5.3 Efficient frontier chart.** `core/risk` has covariance and minimum-variance weights.
+  Add frontier points for a target-return grid (long-only via the closed form where possible;
+  if short positions appear, show them and say so) and plot it with the min-variance point.
+  Keep the estimation-error caveat on the page.
+- [ ] **5.4 Stress scenarios.** Apply user-entered shocks (equity −x%, rates +y bp, EUR/USD z%)
+  to a portfolio and to the pension funding ratio; every shock tagged ASSUMPTION. Job: pension
+  fund risk, DNB-style stress thinking.
+- [ ] **5.5 Risk report export.** `reports/risk_workbook.py`: returns, vol, Sharpe, drawdown,
+  VaR/ES with formulas where Excel can compute them. Download button on the Risk panel.
+
+## Phase 6: Macro, next level
+
+- [ ] **6.1 Taylor rule variants.** Let the user choose inflation measure (headline vs core
+  HICP) and r* (ASSUMPTION), show the band of rule rates vs the actual ECB deposit rate.
+- [ ] **6.2 Real rate chart for NL.** Nominal 10y Dutch yield minus expected inflation (state
+  which proxy and label it), next to the euro area one already built.
+- [ ] **6.3 CPB forecast error table export.** Excel sheet with forecast, outcome, error,
+  mean error, RMSE and Theil's U (already in core) as formulas.
+
+## Phase 7: Reports and polish
+
+- [ ] **7.1 Print stylesheet for the tear sheet.** `@media print` so the tear sheet prints as one
+  A4 page (browser print to PDF; no PDF library).
+- [ ] **7.2 Slide-ready chart style.** One shared Plotly layout (font, colours, source footnote)
+  used by every chart, so a screenshot drops into a deck. Replace per-chart styling.
+- [ ] **7.3 README refresh.** List every page and endpoint in one table, how to run tests,
+  what needs the database.
+- [ ] **7.4 Empty and error states.** Walk every page with the API stopped; every panel must
+  show a readable message, not a blank or a crash. Fix those that don't.
+
+## Needs the user (don't attempt overnight)
+
+- Dutch bank CSV layouts (3.5): needs a sample export.
+- Notes content in `web/content/notes/`: the student's own study notes; write none.
+- Licence checks for any new data source before storing its data.
+- `git push origin main`.
+
+## Log
+
+<!-- one line per finished or blocked task: date · task · commit · checks run · decisions -->
+- 2026-12-11 · 0.1 · 299d548 · web lint, build, node tests · committed the user's blog deletion as-is
+- 2026-12-11 · 0.2 · e67c0c7 · pytest 0 failed · root cause was get_session needing DATABASE_URL for every endpoint (also failed 4 pension/risk API tests); unbound session + 503 handler instead of skipping tests
+- 2026-12-11 · 1.1 · (this commit) · pytest, web lint+build · explanation already in Guide §2.5; last row's flow ignored (account valued as if closed); also fixed -0.00% display of a zero rate in api._percent

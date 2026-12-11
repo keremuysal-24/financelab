@@ -46,7 +46,7 @@ from financelab.services.rebalance import compute_rebalance
 from financelab.services.scenarios import dcf_scenarios
 from financelab.services.tracking import tracking_report
 from financelab.services.risk import minimum_variance, risk_metrics
-from financelab.services.returns import compute_real_return, compute_returns, compute_xirr
+from financelab.services.returns import compute_real_return, compute_returns, compute_twr_vs_mwr, compute_xirr
 from financelab.services.valuation import compute_dcf
 
 app = FastAPI(title="FinanceLab API")
@@ -65,6 +65,8 @@ class TaggedOut(BaseModel):
 
 
 def _percent(t: Tagged) -> TaggedOut:
+    if t.value is not None and t.value.is_zero():
+        t = dataclasses.replace(t, value=t.value.copy_abs())  # -0E-10 from bisection would show as "-0.00%"
     return TaggedOut(
         value=None if t.value is None else f"{t.value.normalize():f}",  # 0.1000… → "0.1", 100 → "100" (not "1E+2")
         display=None if t.value is None else f"{t.value:.2%}",
@@ -115,6 +117,36 @@ def returns_xirr(body: XirrIn) -> XirrOut:
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     return XirrOut(xirr=_percent(r))
+
+
+class ValuationIn(BaseModel):
+    date: str  # YYYY-MM-DD
+    value: str  # portfolio value just before that day's flow
+    flow: str = "0"  # money added positive, withdrawn negative (the portfolio's view)
+
+
+class TwrVsMwrIn(BaseModel):
+    rows: list[ValuationIn]
+    currency: str
+
+
+class TwrVsMwrOut(BaseModel):
+    twr_total: TaggedOut
+    twr: TaggedOut
+    mwr: TaggedOut
+    gap: TaggedOut
+
+
+@app.post("/api/returns/twr-vs-mwr")
+def returns_twr_vs_mwr(body: TwrVsMwrIn) -> TwrVsMwrOut:
+    try:
+        r = compute_twr_vs_mwr([(x.date, x.value, x.flow) for x in body.rows], body.currency)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    fields = ("twr_total", "twr", "mwr", "gap")
+    if r.value is None:
+        return TwrVsMwrOut(**{f: _percent(Tagged(None, r.provenance, missing_reason=r.missing_reason)) for f in fields})
+    return TwrVsMwrOut(**{f: _percent(Tagged(getattr(r.value, f), r.provenance)) for f in fields})
 
 
 class RealReturnIn(BaseModel):

@@ -189,6 +189,39 @@ def twr(points: list[tuple[date, Money, Money]]) -> Tagged[Decimal]:
     return Tagged(growth - 1, Provenance.CALCULATED)
 
 
+@dataclass(frozen=True)
+class TwrVsMwr:
+    twr_total: Decimal  # over the whole span, not annualised
+    twr: Decimal  # per year, so it compares with the MWR
+    mwr: Decimal  # per year (XIRR)
+    gap: Decimal  # mwr - twr: negative = the investor's timing cost money
+
+
+def twr_vs_mwr(points: list[tuple[date, Money, Money]]) -> Tagged[TwrVsMwr]:
+    """Both returns from one set of rows, each per year: (date, value just before that day's flow, flow).
+
+    Flows are seen from the portfolio (money added positive), as in twr. The investor's XIRR flows
+    follow from them: the first row's value + flow and every later flow go in with the sign flipped,
+    and the last row's value comes back out. The last row's flow is ignored (the account is valued
+    there, as if closed). Annualised TWR = (1 + TWR) ** (365 / days) - 1, actual/365 like xirr.
+    """
+    total = twr(points)
+    if total.value is None:
+        return Tagged(None, Provenance.CALCULATED, missing_reason=total.missing_reason)
+    points = sorted(points, key=lambda p: p[0])
+    (d0, v0, f0), (dn, vn, _) = points[0], points[-1]
+    flows = [(d0, Money(-(v0 + f0).amount, v0.currency))]
+    flows += [(d, Money(-f.amount, f.currency)) for d, _, f in points[1:-1]]
+    flows.append((dn, vn))
+    mwr = xirr(flows)
+    if mwr.value is None:
+        return Tagged(None, Provenance.CALCULATED, missing_reason=f"money-weighted return: {mwr.missing_reason}")
+    if total.value <= -1:
+        return Tagged(None, Provenance.CALCULATED, missing_reason="the portfolio lost everything, so no yearly rate exists")
+    per_year = (1 + total.value) ** (XIRR_DAYS_PER_YEAR / (dn - d0).days) - 1
+    return Tagged(TwrVsMwr(total.value, per_year, mwr.value, mwr.value - per_year), Provenance.CALCULATED)
+
+
 def real_return(nominal: Decimal, inflation: Decimal) -> Tagged[Decimal]:
     """Fisher: r_real = (1 + r_nominal) / (1 + inflation) - 1, all fractions over the same period.
 

@@ -10,6 +10,7 @@ type Tagged = { value: string | null; display: string | null; provenance: string
 type Result = { simple_return: Tagged; cagr: Tagged };
 type XirrResult = { xirr: Tagged };
 type RealResult = { real_return: Tagged };
+type TwrMwrResult = { twr_total: Tagged; twr: Tagged; mwr: Tagged; gap: Tagged };
 type PeriodInflation = { source: string; months: number | null; total: Tagged; per_year: Tagged };
 
 const HERO = SECTIONS.find((s) => s.slug === "returns")!.hero!;
@@ -76,7 +77,7 @@ export default function ReturnsPage() {
         </div>
         <div>
           <p className="tool-label">Output:</p>
-          <p className="tool-list">Simple return<br />CAGR<br />XIRR<br />Real return</p>
+          <p className="tool-list">Simple return<br />CAGR<br />XIRR<br />TWR vs MWR<br />Real return</p>
         </div>
       </section>
 
@@ -103,6 +104,7 @@ export default function ReturnsPage() {
       </section>
 
       <XirrCalc />
+      <TwrMwrCalc />
       <RealCalc />
       <p className="tool-foot"><Link href="/">All tools</Link></p>
     </main>
@@ -199,6 +201,104 @@ function XirrCalc() {
       {result && (
         <div className="tool-results" aria-live="polite">
           <Figure label="XIRR, per year" formula="Σ CF / (1 + r)^(days/365) = 0" t={result.xirr} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+// One reading of the gap, from its sign; the numbers above carry the size.
+function gapReading(gap: Tagged): string | null {
+  if (gap.value === null) return null;
+  const g = Number(gap.value); // sign only, never shown
+  if (Math.abs(g) < 0.0005) return "About equal: deposits and withdrawals barely moved the result.";
+  return g < 0
+    ? "MWR below TWR: money went in before weaker periods (or came out before stronger ones). The fund did better than the investor."
+    : "MWR above TWR: money went in before stronger periods. The investor's timing added to the fund's record.";
+}
+
+function TwrMwrCalc() {
+  const [rows, setRows] = useState(() => [nextRow++, nextRow++, nextRow++]);
+  const [result, setResult] = useState<TwrMwrResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const form = new FormData(e.currentTarget);
+    const values = form.getAll("value");
+    const flows = form.getAll("flow");
+    const body = { rows: form.getAll("date").map((date, i) => ({ date, value: values[i], flow: flows[i] || "0" })), currency: form.get("currency") };
+    try {
+      const res = await fetch("/api/returns/twr-vs-mwr", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setResult(null);
+        setError(typeof data.detail === "string" ? data.detail : "Please fill in every row.");
+      } else {
+        setResult(data);
+      }
+    } catch {
+      setError("Can't reach the finlab API. Is it running on port 8010?");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const reading = result && gapReading(result.gap);
+  return (
+    <section className="tool-calc" aria-labelledby="twr-title">
+      <p className="tool-label" id="twr-title">Time-weighted vs money-weighted return:</p>
+      <p className="tool-hint">
+        One row per valuation date: the portfolio value just before that day&apos;s deposit or withdrawal, then the
+        flow (money added positive, taken out negative). Start with value 0 and your first deposit; the last row is
+        the value today and its flow is ignored.
+      </p>
+      <form className="xirr-form" onSubmit={onSubmit}>
+        {rows.map((key, i) => (
+          <div key={key} className="xirr-row">
+            <label className="tool-field">
+              Date
+              <input type="date" name="date" required />
+            </label>
+            <label className="tool-field">
+              Value before flow
+              <input name="value" placeholder={i === 0 ? "e.g. 0" : "e.g. 150"} inputMode="decimal" autoComplete="off" required />
+            </label>
+            <label className="tool-field">
+              Flow
+              <input name="flow" placeholder={i === 0 ? "e.g. 100" : "e.g. 0"} inputMode="decimal" autoComplete="off" />
+            </label>
+            {rows.length > 2 && (
+              <button type="button" className="xirr-remove" aria-label={`Remove row ${i + 1}`} onClick={() => setRows(rows.filter((k) => k !== key))}>×</button>
+            )}
+          </div>
+        ))}
+        <div className="tool-form">
+          <button type="button" className="tool-button tool-button-quiet" onClick={() => setRows([...rows, nextRow++])}>+ Add valuation</button>
+          <label className="tool-field">
+            Currency (ISO)
+            <input name="currency" defaultValue="EUR" maxLength={3} autoComplete="off" required />
+          </label>
+          <button className="tool-button" disabled={busy}>{busy ? "Calculating…" : "Compare"}</button>
+        </div>
+      </form>
+
+      {error && <p className="tool-error" role="alert">{error}</p>}
+
+      {result && (
+        <div className="tool-results" aria-live="polite">
+          <Figure label="TWR, per year (the fund's record)" formula="Π(1 + r_i)^(365/days) − 1" t={result.twr} />
+          <Figure label="MWR, per year (the investor's result)" formula="XIRR of the deposits and final value" t={result.mwr} />
+          <Figure label="Gap, MWR − TWR" formula="negative = timing cost the investor" t={result.gap} />
+          <Figure label="TWR, whole period" formula="Π(1 + r_i) − 1" t={result.twr_total} />
+          {reading && <p className="tool-hint">{reading}</p>}
         </div>
       )}
     </section>

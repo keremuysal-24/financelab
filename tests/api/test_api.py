@@ -284,3 +284,20 @@ def test_portfolio_min_variance_as_strings(monkeypatch):
 def test_endpoint_needing_the_database_is_503_without_one():
     r = TestClient(app).get("/api/data/inventory")
     assert r.status_code == 503 and "DATABASE_URL" in r.json()["detail"]
+
+
+def test_twr_vs_mwr_as_strings():
+    # illustrative: fund +50% then -20%, 100 added before the bad year (tests/core/test_returns.py)
+    rows = [{"date": "2021-01-01", "value": "0", "flow": "100"}, {"date": "2022-01-01", "value": "150", "flow": "100"},
+            {"date": "2023-01-01", "value": "200"}]
+    r = TestClient(app).post("/api/returns/twr-vs-mwr", json={"rows": rows, "currency": "EUR"})
+    assert r.status_code == 200
+    out = r.json()
+    assert out["twr_total"]["display"] == "20.00%" and out["twr"]["display"] == "9.54%"
+    assert out["mwr"]["display"] == "0.00%" and out["gap"]["display"] == "-9.54%"
+
+
+def test_twr_vs_mwr_bad_row_is_422():
+    rows = [{"date": "2021-13-01", "value": "0", "flow": "100"}, {"date": "2022-01-01", "value": "150"}]
+    r = TestClient(app).post("/api/returns/twr-vs-mwr", json={"rows": rows, "currency": "EUR"})
+    assert r.status_code == 422 and "Row 1" in r.json()["detail"]

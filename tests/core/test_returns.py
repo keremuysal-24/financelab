@@ -250,3 +250,19 @@ def test_twr_missing_cases_give_reasons_not_zero():
 def test_twr_refuses_mixed_currencies():
     with pytest.raises(CurrencyMismatchError):
         twr([(Y0, usd("0"), usd("100")), (Y1, Money(Decimal("110"), "EUR"), usd("0"))])
+
+
+from financelab.core.returns import twr_vs_mwr  # noqa: E402
+
+
+def test_twr_vs_mwr_from_one_set_of_rows():
+    # BAD_TIMING above: investor flows -100 (Y0), -100 (Y1), +200 (Y2) -> MWR 0%;
+    # TWR 20% over 730 days -> sqrt(1.2) - 1 = 9.54% a year; gap = 0 - 9.54% = -9.54%.
+    r = twr_vs_mwr(BAD_TIMING).value
+    assert r.twr_total == Decimal("0.2") and r.mwr == 0
+    assert _q(r.twr) == Decimal("0.095445") and _q(r.gap) == Decimal("-0.095445")
+
+
+def test_twr_vs_mwr_passes_on_the_missing_reason():
+    r = twr_vs_mwr([(Y0, usd("0"), usd("100"))])
+    assert r.value is None and "two valuation dates" in r.missing_reason
