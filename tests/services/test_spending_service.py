@@ -41,3 +41,11 @@ def test_bad_budget_names_the_category():
 def test_default_rules_load_and_never_match_short_fragments():
     rules = default_rules()
     assert rules and all(len(r.pattern) >= 3 for r in rules)
+
+
+def test_own_accounts_become_own_transfer_rules_and_too_short_names_are_refused():
+    # The rent payee "Verhuurder" named as an own account (illustrative): its -800 leaves spending; only income remains.
+    (jan,) = analyze_statement(STATEMENT, rules=[], own_accounts=["Verhuurder"]).months
+    assert (jan.summary.spending.amount, jan.summary.own_transfers.amount) == (0, 800)
+    with pytest.raises(ValueError, match="at least 3 characters"):
+        analyze_statement(STATEMENT, own_accounts=["ab"])

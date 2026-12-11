@@ -3,9 +3,13 @@
 Pure code only: no I/O, DB, network or UI. Parsing a bank export lives in ingestion/camt.py.
 
 Savings rate = (income - spending) / income, per month. It is missing when the month has no income
-(dividing by zero would invent a number). Transfers between your own accounts count as income or
-spending here, because one statement can't see the other account: add a rule that tags them
-"Own transfers" and read the totals without that category.
+(dividing by zero would invent a number).
+
+Two kinds of money are not income or spending:
+- Own transfers (category OWN_TRANSFERS, e.g. to your savings account) are left out of both totals and
+  reported on their own. One statement can't see the other account, so a rule has to name it.
+- Refunds: a credit from a counterparty you also paid in these transactions is money back, netted against
+  that category's spending. A refund for a purchase outside the file can't be recognised and counts as income.
 """
 
 from collections import defaultdict
@@ -16,6 +20,7 @@ from decimal import Decimal
 from financelab.core.values import CurrencyMismatchError, Money, Provenance, Tagged
 
 UNCATEGORISED = "Uncategorised"
+OWN_TRANSFERS = "Own transfers"
 RECURRING_MONTHS = 3  # the same payee and amount in at least 3 different months looks like a subscription
 
 
@@ -37,10 +42,11 @@ class Rule:
 class MonthSummary:
     month: date  # first day of the month
     income: Money
-    spending: Money  # a positive number: the money that went out
+    spending: Money  # a positive number: the money that went out, less refunds
     net: Money
+    own_transfers: Money  # net moved to your own accounts (negative: net moved in); in neither total
     savings_rate: Tagged[Decimal]
-    by_category: dict[str, Money]  # spending per category, positive, largest first
+    by_category: dict[str, Money]  # spending per category net of refunds, largest first (negative: net refund)
 
 
 @dataclass(frozen=True)
@@ -55,6 +61,10 @@ def categorise(t: Transaction, rules: list[Rule]) -> str:
     """The first rule whose pattern appears in the counterparty or description wins; order matters."""
     text = f"{t.counterparty} {t.description}".casefold()
     return next((r.category for r in rules if r.pattern.casefold() in text), UNCATEGORISED)
+
+
+def _party(t: Transaction) -> str:
+    return t.counterparty.strip().casefold()
 
 
 def _currency(transactions: list[Transaction]) -> str:
@@ -74,16 +84,21 @@ def monthly_summary(transactions: list[Transaction], rules: list[Rule]) -> list[
     for t in transactions:
         months[t.booked.replace(day=1)].append(t)
 
+    paid = {_party(t) for t in transactions if t.amount.amount < 0 and _party(t)}
+
     out = []
     for month in sorted(months):
-        income, spending, by_cat = zero, zero, defaultdict(lambda: zero)
+        income, spending, own, by_cat = zero, zero, zero, defaultdict(lambda: zero)
         for t in months[month]:
-            if t.amount.amount > 0:
-                income += t.amount
-            else:
-                out_ = Money(-t.amount.amount, ccy)
+            category = categorise(t, rules)
+            out_ = Money(-t.amount.amount, ccy)  # positive for money out, negative for money in
+            if category == OWN_TRANSFERS:
+                own += out_
+            elif t.amount.amount < 0 or _party(t) in paid:  # spending, or a refund that reduces it
                 spending += out_
-                by_cat[categorise(t, rules)] += out_
+                by_cat[category] += out_
+            else:
+                income += t.amount
         net = income - spending
         rate = (
             Tagged(net.amount / income.amount, Provenance.CALCULATED)
@@ -91,7 +106,7 @@ def monthly_summary(transactions: list[Transaction], rules: list[Rule]) -> list[
             else Tagged(None, Provenance.CALCULATED, missing_reason="no income this month")
         )
         ranked = dict(sorted(by_cat.items(), key=lambda kv: kv[1].amount, reverse=True))
-        out.append(MonthSummary(month, income, spending, net, rate, ranked))
+        out.append(MonthSummary(month, income, spending, net, own, rate, ranked))
     return out
 
 

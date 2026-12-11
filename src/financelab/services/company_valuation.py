@@ -27,7 +27,7 @@ from financelab.db.models import Company, FinancialFact, Price, Rate
 from financelab.ingestion.ecb import EUR_RATE_SERIES, FX_NAMES, fx_daily_series
 from financelab.ingestion.edgar import ingest_company, normalize_ticker
 from financelab.ingestion.market import (
-    ADJUSTED_SOURCE, ERP_SERIES, MARKET_INDEXES, RATE_SERIES, REAL_SOURCE, ingest_market,
+    ADJUSTED_SOURCE, ERP_SERIES, GBP_RATE_SERIES, MARKET_INDEXES, RATE_SERIES, REAL_SOURCE, ingest_market,
 )
 from financelab.services.parsing import number
 
@@ -220,6 +220,11 @@ def _risk_free(session: Session, today: date, override: Decimal | None, currency
         return Tagged(annual_from_continuous(row.value).value, Provenance.CALCULATED,
                       source=f"{row.value:.4%} continuously compounded on {row.rate_date}, as annual: e^r - 1. "
                              f"{row.source}")
+    if currency == "GBP":
+        row = _latest_rate(session, GBP_RATE_SERIES, today)
+        if row is None:
+            return _ask("no stored 10-year gilt yield (fetch the company again); enter the risk-free rate")
+        return Tagged(row.value, Provenance.SOURCED, source=f"10-year gilt par yield on {row.rate_date}: {row.source}")
     if currency != "USD":
         return _ask(f"no stored risk-free rate for {currency}; enter one")
     row = _latest_rate(session, RATE_SERIES, today)

@@ -89,7 +89,7 @@ def main(path: str, rules_path: str | None = None) -> None:
     print(f"{len(transactions)} booked transactions")
     for m in monthly_summary(transactions, rules):
         rate = f"{m.savings_rate.value:.1%}" if m.savings_rate.value is not None else m.savings_rate.missing_reason
-        print(f"{m.month:%Y-%m}  in {m.income.amount:>10}  out {m.spending.amount:>10}  savings rate {rate}")
+        print(f"{m.month:%Y-%m}  in {m.income.amount:>10}  out {m.spending.amount:>10}  savings rate {rate}  own transfers {m.own_transfers.amount}")
         for category, spent in m.by_category.items():
             print(f"    {category:<20} {spent.amount:>10}")
     for r in recurring(transactions):

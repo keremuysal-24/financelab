@@ -43,8 +43,31 @@ def fakes(close=None, weekly=None, erp_xlsx=None):
         close=close or (lambda s: ([(date(1999, 11, 26), 101.23456789)], "USD")),
         weekly=weekly or (lambda s, years=5: ([(date(1999, 11, 19), 100.0), (date(1999, 11, 26), 101.0)], "USD")),
         treasury_csv=lambda year: CSV,
+        boe_csv=lambda code, start: BOE_CSV,  # never the network, also for GBP companies
         today=TODAY,
     )
+
+
+BOE_CSV = "DATE,IUDMNPY\n25 Nov 1999,\n26 Nov 1999,5.0920\n"  # illustrative; the blank day is skipped
+
+
+def test_parse_boe_gilt_yield():
+    from financelab.ingestion.market import parse_boe_csv
+    assert parse_boe_csv(BOE_CSV, "IUDMNPY") == [(date(1999, 11, 26), Decimal("0.05092"))]  # percent -> fraction
+    with pytest.raises(ValueError, match="implausible"):
+        parse_boe_csv(BOE_CSV.replace("5.0920", "509.20"), "IUDMNPY")
+    with pytest.raises(ValueError, match="layout changed"):
+        parse_boe_csv(BOE_CSV.replace("IUDMNPY", "IUMALNPY"), "IUDMNPY")
+
+
+@needs_db
+def test_gbp_company_loads_the_gilt_yield_not_the_treasury(session):
+    from financelab.ingestion.market import GBP_RATE_SERIES
+    r = ingest_market(session, "EXG.AS", currency="GBP", **(fakes() | dict(treasury_csv=boom)))
+    assert r.rate == "ok"
+    row = session.execute(select(Rate).where(Rate.series == GBP_RATE_SERIES)).scalar_one()
+    assert (row.rate_date, row.value, row.provenance) == (date(1999, 11, 26), Decimal("0.05092"), "SOURCED")
+    assert "Open Government Licence v3.0" in row.source
 
 
 def test_parse_treasury_10y():

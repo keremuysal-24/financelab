@@ -1056,13 +1056,14 @@ def portfolio_factors(body: FactorsIn, today: date | None = None,
 class SpendingIn(BaseModel):
     statement: str = Field(max_length=MAX_STATEMENT_BYTES)  # the CAMT.053 XML as text
     budgets: dict[str, str] = {}  # category -> monthly budget, e.g. {"Groceries": "300"}
+    own_accounts: list[str] = Field(default=[], max_length=10)  # names on your own other accounts
 
 
 @app.post("/api/spending/analyze")
 def spending_analyze(body: SpendingIn) -> dict:
     """Monthly income, spending per category, savings rate, recurring payments and budget vs actual. Not stored."""
     try:
-        return _jsonable(analyze_statement(body.statement.encode("utf-8"), body.budgets))
+        return _jsonable(analyze_statement(body.statement.encode("utf-8"), body.budgets, own_accounts=body.own_accounts))
     except ValueError as e:  # includes CurrencyMismatchError
         raise HTTPException(status_code=422, detail=str(e))
 

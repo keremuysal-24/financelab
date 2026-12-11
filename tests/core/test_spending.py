@@ -73,3 +73,31 @@ def test_budget_in_another_currency_is_refused():
     (jan,) = monthly_summary(JAN, RULES)
     with pytest.raises(CurrencyMismatchError):
         budget_vs_actual(jan, {"Groceries": Money(Decimal(100), "USD")})
+
+
+from financelab.core.spending import OWN_TRANSFERS  # noqa: E402
+
+
+def test_refunds_net_against_their_category_and_own_transfers_are_left_out():
+    # January (illustrative): salary +2,000; supermarket -300, then +20 back from the same supermarket (a refund);
+    # -500 to my own savings account, +100 back from it. Own transfers net 400 out, left out of both totals.
+    # Income 2,000; spending 300 - 20 = 280; net 1,720; savings rate 1,720 / 2,000 = 86%.
+    # (Counting the refund as income and the transfer as spending would give 1,220 / 2,020 = 60.4%.)
+    month = [
+        tx(date(2026, 1, 25), "2000", "Werkgever BV", "Salaris januari"),
+        tx(date(2026, 1, 5), "-300", "Supermarkt Noord", "Pinbetaling"),
+        tx(date(2026, 1, 8), "20", "Supermarkt Noord", "Retour"),
+        tx(date(2026, 1, 26), "-500", "J. Jansen", "Naar spaarrekening"),
+        tx(date(2026, 1, 28), "100", "J. Jansen", "Van spaarrekening"),
+    ]
+    (jan,) = monthly_summary(month, [Rule(OWN_TRANSFERS, "j. jansen")] + RULES)
+    assert (jan.income.amount, jan.spending.amount, jan.net.amount) == (2000, 280, 1720)
+    assert jan.own_transfers.amount == 400
+    assert jan.savings_rate.value == Decimal("0.86")
+    assert jan.by_category == {"Groceries": Money(Decimal(280), "EUR")}
+
+
+def test_a_credit_from_someone_never_paid_is_income_even_if_a_rule_matches():
+    # DUO pays a student but is never paid back in this statement: +300 is income, not a refund of "Education".
+    (jan,) = monthly_summary([tx(date(2026, 1, 1), "300", "DUO", "Studiefinanciering")], [Rule("Education", "duo")])
+    assert jan.income.amount == 300 and jan.spending.amount == 0 and jan.by_category == {}

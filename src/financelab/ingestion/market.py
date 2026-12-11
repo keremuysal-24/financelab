@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from financelab.db.models import Company, Price, Rate
 from financelab.ingestion.ecb import FX_NAMES
 from financelab.ingestion.edgar import normalize_ticker
-from financelab.providers import damodaran, ecb, treasury, yahoo
+from financelab.providers import boe, damodaran, ecb, treasury, yahoo
 from financelab.ingestion.audit import attempt
 
 REAL_SOURCE = "yahoo-finance (unofficial, personal use)"
@@ -36,6 +36,9 @@ MARKET_INDEXES = {"USD": "^GSPC", "EUR": "^AEX"}  # S&P 500, AEX
 MARKET_INDEX = MARKET_INDEXES["USD"]
 CONVERTIBLE = {"EUR", *FX_NAMES}  # currencies with a stored ECB euro reference rate
 RATE_SERIES = "UST10Y"
+GBP_RATE_SERIES = "GILT10Y_PAR"
+GBP_RATE_SOURCE = ("Source: Bank of England, 10-year nominal par yield on gilts (IADB IUDMNPY, VRP model). Contains "
+                   "public sector information licensed under the Open Government Licence v3.0")
 ERP_SERIES = "ERP_DAMODARAN"
 ERP_SHEET = "Historical ERP"
 DATE_HEADER = "Start of month"
@@ -154,6 +157,29 @@ def _load_erp(session: Session, erp_xlsx: Callable) -> None:
     session.execute(insert(Rate).values(rows).on_conflict_do_nothing(constraint="uq_rates_series_date_source"))
 
 
+def parse_boe_csv(csv_text: str, code: str) -> list[tuple[date, Decimal]]:
+    """(day, yield as a fraction) from an IADB CSV; blank days are skipped, an implausible yield stops the load."""
+    rows = list(csv.reader(io.StringIO(csv_text)))
+    if not rows or [c.strip() for c in rows[0]] != ["DATE", code]:
+        raise ValueError(f"expected the header DATE,{code}; the Bank of England file layout changed")
+    out = []
+    for day, value in (r for r in rows[1:] if len(r) == 2 and r[1].strip()):
+        rate = Decimal(value.strip()) / 100
+        if not Decimal("-0.05") < rate < Decimal("0.25"):
+            raise ValueError(f"{code} {value} on {day} is implausible; check the Bank of England file")
+        out.append((datetime.strptime(day.strip(), "%d %b %Y").date(), rate))
+    return out
+
+
+def _load_gbp_rate(session: Session, boe_csv: Callable, today: date) -> None:
+    rates = parse_boe_csv(boe_csv(boe.GILT_10Y_PAR, date(today.year - 1, 1, 1)), boe.GILT_10Y_PAR)
+    if not rates:
+        raise LookupError("the Bank of England file had no 10-year gilt yields")
+    rows = [dict(series=GBP_RATE_SERIES, rate_date=d, value=v, provenance="SOURCED", source=GBP_RATE_SOURCE)
+            for d, v in rates]
+    session.execute(insert(Rate).values(rows).on_conflict_do_nothing(constraint="uq_rates_series_date_source"))
+
+
 def _load_eur_rate(session: Session, ecb_csv: Callable, today: date) -> None:
     from financelab.ingestion import ecb as ecb_ingestion  # here, not at the top: ecb.py imports this module
     ecb_ingestion.ingest_curve(session, fetch=ecb_csv, today=today)  # the 10-year point is the euro risk-free rate
@@ -162,15 +188,18 @@ def _load_eur_rate(session: Session, ecb_csv: Callable, today: date) -> None:
 def ingest_market(session: Session, ticker: str, *, currency: str = "USD", close: Callable = yahoo.daily_closes,
                   weekly: Callable = yahoo.weekly_adjusted, treasury_csv: Callable = treasury.daily_csv,
                   ecb_csv: Callable = ecb.series_csv, erp_xlsx: Callable = damodaran.erp_xlsx,
-                  today: date) -> MarketResult:
+                  boe_csv: Callable = boe.series_csv, today: date) -> MarketResult:
     """`ticker` as stored for the company (Yahoo's symbol), `currency` its reporting currency."""
-    rate = (lambda: _load_eur_rate(session, ecb_csv, today)) if currency == "EUR" else (
-        lambda: _load_rate(session, treasury_csv, today))
+    # the risk-free rate in the cash flows' own currency
+    rate_name, rate = {
+        "EUR": ("ECB euro AAA yield curve", lambda: _load_eur_rate(session, ecb_csv, today)),
+        "GBP": ("Bank of England 10-year gilt yield", lambda: _load_gbp_rate(session, boe_csv, today)),
+    }.get(currency, ("US Treasury 10-year yield", lambda: _load_rate(session, treasury_csv, today)))
     return MarketResult(
         price=attempt(session, f"Yahoo daily closes {ticker}", lambda: _load_close(session, ticker, close, currency)),
         adjusted=attempt(session, f"Yahoo weekly adjusted closes {ticker}",
                          lambda: _load_adjusted(session, ticker, weekly)),
-        rate=attempt(session, "ECB euro AAA yield curve" if currency == "EUR" else "US Treasury 10-year yield", rate),
+        rate=attempt(session, rate_name, rate),
         erp=attempt(session, "Damodaran equity risk premium", lambda: _load_erp(session, erp_xlsx)),
     )
 

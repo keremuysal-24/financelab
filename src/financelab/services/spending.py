@@ -9,7 +9,7 @@ from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
 from financelab.core.spending import (
-    BudgetLine, MonthSummary, Recurring, Rule, UNCATEGORISED, budget_vs_actual, categorise, monthly_summary, recurring,
+    BudgetLine, MonthSummary, OWN_TRANSFERS, Recurring, Rule, UNCATEGORISED, budget_vs_actual, categorise, monthly_summary, recurring,
 )
 from financelab.core.values import Money
 from financelab.ingestion.camt import parse_camt053
@@ -39,8 +39,14 @@ class SpendingReport:
 
 
 def analyze_statement(xml: bytes, budgets_text: dict[str, str] | None = None,
-                      rules: list[Rule] | None = None) -> SpendingReport:
-    """Raises ValueError with a readable reason on a file that is too big, not XML, or not a CAMT.053 statement."""
+                      rules: list[Rule] | None = None, own_accounts: list[str] | None = None) -> SpendingReport:
+    """Raises ValueError with a readable reason on a file that is too big, not XML, or not a CAMT.053 statement.
+
+    own_accounts: names on your other accounts (e.g. your own name); payments to or from them are own transfers.
+    """
+    own = [a.strip() for a in own_accounts or [] if a.strip()]
+    if any(len(a) < 3 for a in own):
+        raise ValueError("an own-account name needs at least 3 characters, or it would match unrelated payments")
     if len(xml) > MAX_STATEMENT_BYTES:
         raise ValueError(f"the file is {len(xml):,} bytes; the limit is {MAX_STATEMENT_BYTES:,}")
     try:
@@ -49,7 +55,7 @@ def analyze_statement(xml: bytes, budgets_text: dict[str, str] | None = None,
         raise ValueError("not an XML file: download the statement as CAMT.053 (XML) from your bank") from None
     if not transactions:
         raise ValueError("no booked entries found: is this a CAMT.053 statement?")
-    rules = default_rules() if rules is None else rules
+    rules = [Rule(OWN_TRANSFERS, a) for a in own] + (default_rules() if rules is None else rules)  # own first: first match wins
     months = monthly_summary(transactions, rules)  # raises CurrencyMismatchError on mixed currencies
     currency = transactions[0].amount.currency
     budgets = {c.strip(): Money(number(f"Budget for {c}", v), currency)

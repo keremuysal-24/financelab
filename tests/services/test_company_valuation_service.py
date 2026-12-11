@@ -236,7 +236,18 @@ def test_eur_risk_free_is_ecb_rate_converted_to_annual(session):
     session.flush()
     rf = _risk_free(session, TODAY, None, "EUR")
     assert rf.value.quantize(D("0.0000001")) == D("0.0304545") and rf.provenance is Provenance.CALCULATED
-    assert _risk_free(session, TODAY, None, "GBP").value is None  # no GBP series: asks, never borrows another
+    assert _risk_free(session, TODAY, None, "GBP").value is None  # no gilt yield stored: asks, never borrows another
+    assert _risk_free(session, TODAY, None, "CHF").value is None
+
+
+def test_gbp_risk_free_is_the_gilt_par_yield_as_published(session):
+    from financelab.ingestion.market import GBP_RATE_SERIES
+    session.add(Rate(series=GBP_RATE_SERIES, rate_date=date(2000, 1, 31), value=D("0.05092"), provenance="SOURCED",
+                     source="illustrative"))
+    session.flush()
+    rf = _risk_free(session, TODAY, None, "GBP")
+    assert (rf.value, rf.provenance) == (D("0.05092"), Provenance.SOURCED)
+    assert rf.source == "10-year gilt par yield on 2000-01-31: illustrative"
 
 
 def test_cost_of_debt_and_spread_not_both():
