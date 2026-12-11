@@ -11,6 +11,7 @@ type Tagged = { value: string | null; display: string | null; provenance: string
 type RealRate = { as_of: string; policy_rate: Tagged; expected_inflation: Tagged; real_rate: Tagged };
 type Curve = { curve_date: string; points: { maturity: string; spot: Tagged }[]; slope_10y_2y: Tagged };
 type Curves = { latest: Curve; year_earlier: Curve | null };
+type Spreads = { source: string; months: { day: string; slope_10y_2y: Tagged }[] };
 type Comparison = { indicator: string; frequency: string; source: string; period: string | null; nl: Tagged; euro_area: Tagged; gap: Tagged;
   history: { period: string; nl: string; euro_area: string }[] };
 type Rate = { value: string; display: string };
@@ -128,6 +129,7 @@ export default function MacroPage() {
         <DebtDynamics />
         <CpbForecasts />
         <YieldCurve />
+        <TermSpread />
 
         <p className="tool-foot"><Link href="/">All tools</Link></p>
       </main>
@@ -283,6 +285,80 @@ const periodName = (iso: string, frequency: string) =>
   frequency === "quarterly" ? `Q${Math.floor(Number(iso.slice(5, 7)) / 3) + 1} ${iso.slice(0, 4)}` : monthName(iso.slice(0, 7));
 
 // Inflation, unemployment and GDP growth for NL and the euro area, one definition per indicator (Eurostat), with the gap.
+const GW = 720, GH = 240, GP = { top: 16, right: 80, bottom: 30, left: 52 };
+
+// The 10y − 2y spread at each month's end; months below zero (inverted curve) are shaded.
+// Values come from the API as strings; Number() only places points on the chart.
+function TermSpread() {
+  const [d, setD] = useState<Spreads | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch("/api/macro/term-spread")
+      .then(async (res) => {
+        const body = await res.json();
+        if (res.ok) setD(body);
+        else setError(typeof body.detail === "string" ? body.detail : "Could not load the term spread.");
+      })
+      .catch(() => setError("Can't reach the finlab API. Is it running on port 8010?"));
+  }, []);
+
+  const m = d?.months ?? [];
+  const bp = m.map((p) => Number(p.slope_10y_2y.value) * 10000);
+  const lo = Math.min(-50, Math.floor(Math.min(...bp) / 50) * 50), hi = Math.max(50, Math.ceil(Math.max(...bp) / 50) * 50);
+  const x = (i: number) => GP.left + (i / Math.max(1, m.length - 1)) * (GW - GP.left - GP.right);
+  const y = (v: number) => GP.top + (1 - (v - lo) / (hi - lo || 1)) * (GH - GP.top - GP.bottom);
+  const ticks = Array.from({ length: Math.round((hi - lo) / 50) + 1 }, (_, i) => lo + i * 50);
+  const inverted = m.filter((p) => Number(p.slope_10y_2y.value) < 0).length;
+  const last = m[m.length - 1];
+
+  return (
+    <section className="tool-calc" aria-labelledby="spread-title">
+      <p className="tool-label" id="spread-title">Term spread over time (10y − 2y):</p>
+      <p className="tool-hint">
+        The gap between 10-year and 2-year euro AAA yields at each month&apos;s end. Below zero the curve is inverted:
+        markets expect short rates to fall, which has often come before a slowdown, though not reliably in the euro area.
+      </p>
+      {error && <p className="tool-error" role="alert">{error}</p>}
+      {!d && !error && <p className="tool-hint">Loading…</p>}
+      {d && m.length > 1 && (
+        <>
+          <div className="tool-results" aria-live="polite">
+            <Figure label={`Spread, ${dayName(last.day)}`} formula="y(10Y) − y(2Y)" t={last.slope_10y_2y} />
+          </div>
+          <svg viewBox={`0 0 ${GW} ${GH}`} width="100%" style={{ display: "block", overflow: "visible", maxWidth: GW }} role="img"
+               aria-label={`10-year minus 2-year euro AAA spread, month-end, ${monthName(m[0].day.slice(0, 7))} to ${monthName(last.day.slice(0, 7))}; ${inverted} of ${m.length} months inverted`}>
+            {m.map((p, i) => Number(p.slope_10y_2y.value) < 0 && (
+              <rect key={`inv-${p.day}`} x={x(i) - (GW - GP.left - GP.right) / Math.max(1, m.length - 1) / 2} y={GP.top}
+                    width={(GW - GP.left - GP.right) / Math.max(1, m.length - 1)} height={GH - GP.top - GP.bottom} fill="currentColor" fillOpacity={0.06} />
+            ))}
+            {ticks.map((v) => (
+              <g key={v}>
+                <line x1={GP.left} x2={GW - GP.right} y1={y(v)} y2={y(v)} stroke="currentColor" strokeOpacity={v === 0 ? 0.45 : 0.12} />
+                <text x={GP.left - 8} y={y(v) + 4} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity={0.65}>{v > 0 ? `+${v}` : v} bp</text>
+              </g>
+            ))}
+            {m.map((p, i) => p.day.slice(5, 7) === "01" && (
+              <text key={p.day} x={x(i)} y={GH - 8} textAnchor="middle" fontSize="11" fill="currentColor" fillOpacity={0.65}>{p.day.slice(0, 4)}</text>
+            ))}
+            <polyline points={m.map((p, i) => `${x(i)},${y(bp[i])}`).join(" ")} fill="none" stroke="currentColor" strokeWidth={2.5} />
+            {m.map((p, i) => (
+              <rect key={p.day} x={x(i) - 3} y={GP.top} width={6} height={GH - GP.top - GP.bottom} fill="transparent">
+                <title>{`${dayName(p.day)}: ${p.slope_10y_2y.display}`}</title>
+              </rect>
+            ))}
+            <text x={x(m.length - 1) + 8} y={y(bp[bp.length - 1]) + 4} fontSize="12" fill="currentColor">{last.slope_10y_2y.display}</text>
+          </svg>
+          <p className="tool-meta">
+            Month-end · shaded = inverted ({inverted} of {m.length} months) · hover for values · history covers what is stored
+            (refresh: python -m financelab.ingestion.ecb) · Source: {d.source}
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
 function NlVsEuroArea() {
   const [rows, setRows] = useState<Comparison[] | null>(null);
   const [error, setError] = useState<string | null>(null);

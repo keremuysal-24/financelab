@@ -186,6 +186,32 @@ def curve_points(session: Session, today: date) -> tuple[date, dict[Decimal, Dec
     return curve.curve_date, {p.years: p.spot.value for p in curve.points if p.spot.value is not None}
 
 
+@dataclass(frozen=True)
+class SpreadMonth:
+    day: date  # the month's last ECB business day with both yields stored
+    slope_10y_2y: Tagged[Decimal]
+
+
+def term_spread_history(session: Session, start: date = date.min) -> list[SpreadMonth]:
+    """The 10y - 2y euro AAA spread at each month's end, both yields as annual rates. Raises LookupError if none."""
+    rows = session.execute(select(Rate.rate_date, Rate.series, Rate.value).where(
+        Rate.series.in_([curve_series("2Y"), curve_series("10Y")]), Rate.rate_date >= start)).all()
+    by_day: dict[date, dict[str, Decimal]] = {}
+    for day, series, value in rows:
+        by_day.setdefault(day, {})[series] = value
+    month_end: dict[tuple[int, int], date] = {}
+    for day in sorted(d for d, v in by_day.items() if len(v) == 2):
+        month_end[(day.year, day.month)] = day  # later days overwrite earlier ones
+    if not month_end:
+        raise LookupError("no ECB yield curve loaded yet: run python -m financelab.ingestion.ecb")
+    out = []
+    for day in month_end.values():
+        v = by_day[day]
+        ten, two = (annual_from_continuous(v[curve_series(m)]).value for m in ("10Y", "2Y"))
+        out.append(SpreadMonth(day, replace(term_spread(ten, two), source="y(10Y) - y(2Y), annual rates")))
+    return out
+
+
 def euro_yield_curve(session: Session, today: date) -> EuroCurves:
     """The euro AAA curve as known on `today`, and the curve a year before that day. Raises LookupError if none."""
     latest = _curve_on(session, today)

@@ -9,6 +9,7 @@ from financelab.ingestion.ecb import DFR_SERIES, SPF_SERIES, curve_series
 from financelab.providers.ecb import CURVE_MATURITIES
 from financelab.ingestion.eurostat import FISCAL_UNIT, INDICATORS, fiscal_series, fiscal_source, ingest_indicator
 from financelab.services.macro import (
+    term_spread_history,
     dutch_inflation, dutch_period_inflation, euro_real_policy_rate, euro_yield_curve, nl_vs_euro_area, taylor_vs_ecb,
     debt_dynamics, cpb_forecast_accuracy,
 )
@@ -207,3 +208,22 @@ def test_cpb_forecast_accuracy_both_vintages(session):
     # naive errors: 3.0 - 4.0 = -1.0 and 2.0 - 2.5 = -0.5 -> RMSE sqrt((1 + 0.25) / 2) = 0.79; U = 1.0 / 0.79 = 1.26 (naive wins)
     assert t.rows[0].naive.value == Decimal("0.04") and t.rows[2].naive_error.value == Decimal("-0.005")
     assert round(t.theil_u.value, 2) == Decimal("1.26")
+
+
+@needs_db
+def test_term_spread_history_takes_each_months_last_day(session):
+    # illustrative: in June 2999 the last day (the 30th) has 2Y 0, 10Y 3% -> e^0.03 - 1 = +3.04545%;
+    # the 1st (inverted) is not month-end, so it is not shown. July: inverted, 2Y 3% vs 10Y 2% -> negative.
+    _seed_curve(session, date(2999, 6, 1), Decimal("0.03"), Decimal("0.02"))
+    _seed_curve(session, date(2999, 6, 30), Decimal("0"), Decimal("0.03"))
+    _seed_curve(session, date(2999, 7, 15), Decimal("0.03"), Decimal("0.02"))
+    h = term_spread_history(session, date(2999, 1, 1))
+    assert [m.day for m in h] == [date(2999, 6, 30), date(2999, 7, 15)]
+    assert h[0].slope_10y_2y.value.quantize(Decimal("0.0000001")) == Decimal("0.0304545")
+    assert h[1].slope_10y_2y.value < 0
+
+
+@needs_db
+def test_term_spread_history_empty_is_a_lookup_error(session):
+    with pytest.raises(LookupError, match="no ECB yield curve"):
+        term_spread_history(session, date(3500, 1, 1))

@@ -57,7 +57,7 @@ Each of these has a tested core function but stops before the API or the page.
 - [x] **1.2 Debt-stabilising primary balance.** `core/macro.debt_stabilising_balance` is in the
   service but not the API. Add it to `/api/macro/debt-dynamics` output and show it under the
   debt-path chart. Job: CPB / Ministry of Finance fiscal sustainability notes.
-- [ ] **1.3 Term spread chart.** `core/macro.term_spread` is used by a service but has no
+- [x] **1.3 Term spread chart.** `core/macro.term_spread` is used by a service but has no
   endpoint. Add `/api/macro/term-spread` (10y − 2y, euro area curve already ingested) and a
   macro chart with the inversion periods shaded. Job: ECB/DNB monitoring, asset-allocation
   research.
@@ -174,3 +174,4 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - 2026-12-11 · 1.4 · none · checked · already built: twists shown in BondPricing and PensionFunding
 - 2026-12-11 · 1.5 · none · checked · already built: IRR grid in Lbo.tsx and a Sensitivity sheet in lbo_workbook
 - 2026-12-11 · 1.6 · (this commit) · pytest with local DB (519 passed), web lint+build · beta and R² were already shown; added the 52-week range to the snapshot and Overview; shared _real_closes with the football field. From here on pytest runs with .env loaded (tests roll back)
+- 2026-12-11 · 1.3 · (this commit) · pytest with DB, web lint+build, chart checked in the browser (36 months, 7 inverted) · used the curve already stored (2024-01 to 2026-12); the 10y-2y slope uses the euro AAA curve, not the Bund, as in Guide §7.4

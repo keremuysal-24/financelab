@@ -33,7 +33,7 @@ from financelab.services.football_field import football_field
 from financelab.services.company_valuation import fetch_company, overrides_from_text, value_company
 from financelab.services.macro import (
     dutch_inflation, dutch_period_inflation, euro_real_policy_rate, euro_yield_curve, nl_vs_euro_area,
-    taylor_vs_ecb, debt_dynamics, cpb_forecast_accuracy,
+    taylor_vs_ecb, debt_dynamics, cpb_forecast_accuracy, term_spread_history, CURVE_SOURCE,
 )
 from financelab.core.lbo import lbo
 from financelab.reports.comps_workbook import comps_workbook
@@ -582,6 +582,17 @@ def macro_yield_curve(today: date | None = None, session: Session = Depends(get_
         return _jsonable(euro_yield_curve(session, today or date.today()))
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/macro/term-spread")
+def macro_term_spread(start: date = date(2000, 1, 1),
+                      session: Session = Depends(get_session, scope="function")) -> dict:
+    """The euro AAA 10y - 2y spread at each month's end; negative = inverted curve."""
+    try:
+        months = term_spread_history(session, start)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    return {"source": CURVE_SOURCE, "months": _jsonable(months)}
 
 
 @app.get("/api/macro/nl-vs-euro-area")
