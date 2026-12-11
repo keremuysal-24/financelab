@@ -78,9 +78,9 @@ Each of these has a tested core function but stops before the API or the page.
   records one row. Test with the existing DB fixtures (`needs_db`).
 - [x] **2.2 Audit log on the Data page.** `GET /api/data/imports` (latest 50) and a table on
   `web/app/data/page.tsx`. Check: build passes, table renders with an empty state.
-- [ ] **2.3 Freshness flags.** Per dataset, show "last observation date" and flag as stale if
+- [x] **2.3 Freshness flags.** Per dataset, show "last observation date" and flag as stale if
   older than its usual spacing × 2 (reuse `core/quality.frequency`). Show on the Data page.
-- [ ] **2.4 Currency check in the quality report.** Flag any symbol whose stored prices have
+- [x] **2.4 Currency check in the quality report.** Flag any symbol whose stored prices have
   more than one currency. Pure function in `core/quality.py` + test.
 
 ## Phase 3: Spending analyzer (personal finance; local only)
@@ -177,3 +177,5 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - 2026-12-11 · 1.3 · (this commit) · pytest with DB, web lint+build, chart checked in the browser (36 months, 7 inverted) · used the curve already stored (2024-01 to 2026-12); the 10y-2y slope uses the euro AAA curve, not the Bund, as in Guide §7.4
 - 2026-12-11 · 2.1 · (this commit) · pytest with DB (524 passed) · new table import_runs, migration 2c0e9b0cdf06 applied to the local DB (additive only). _attempt moved to ingestion/audit.attempt (records ok and failed runs); EDGAR, ESEF, CBS, CPB and the price CSV call record_import after a successful load. shortcut: a failure that rolls back the whole transaction leaves no record (the raising loaders); rows = rows received, added only where the loader counts inserts
 - 2026-12-11 · 2.2 · (this commit) · pytest with DB, web lint+build · /api/data/imports + table with empty state; fixed finished_at (Postgres now() is the transaction start, so it could precede started_at)
+- 2026-12-11 · 2.3 · (this commit) · pytest with DB (529 passed), web lint+build, Data page checked in the browser · prices already had a 'behind' flag; added core/quality.overdue for rate and macro series: due = period end + 2 x median spacing + 7 days. Period-dated (spacing >= 28 days) series count from the period's end, after the first version falsely flagged October data on 11 Dec. ECB_DFR and finished SPF target years are not judged
+- 2026-12-11 · 2.4 · none · checked · already built: price_quality_report lists currencies per series and counts mixed currencies as an issue; shown on the Data page

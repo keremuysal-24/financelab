@@ -665,7 +665,7 @@ def data_imports(session: Session = Depends(get_session, scope="function")) -> l
 @app.get("/api/data/inventory")
 def data_inventory_endpoint(session: Session = Depends(get_session, scope="function")) -> list:
     """Every stored rate and macro series: observations, first and last date, last load time, sources."""
-    return _jsonable(data_inventory(session))
+    return _jsonable(data_inventory(session, date.today()))
 
 # --- portfolio ---------------------------------------------------------------
 

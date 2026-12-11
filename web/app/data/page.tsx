@@ -15,7 +15,8 @@ type Quality = {
   first: string; last: string; observations: number; frequency: string; age_business_days: number; behind: boolean; gaps: Gap[]; stale_runs: Stale[];
   outliers: { value: Outlier[] | null; missing_reason: string | null }; issues: number;
 };
-type Stored = { table: string; series: string; observations: number; first: string; last: string; last_loaded: string; sources: string[] };
+type Stored = { table: string; series: string; observations: number; first: string; last: string; last_loaded: string; sources: string[];
+  overdue_days: { value: number | null; missing_reason: string | null } };
 type ImportRun = { dataset: string; status: string; rows: number | null; added: number | null; error: string | null; finished_at: string };
 type Row = { symbol: string; source: string | null; currencies: string[]; last_loaded: string; quality: Quality; issues: number };
 
@@ -63,7 +64,7 @@ export default function DataPage() {
         </div>
         <div>
           <p className="tool-label">Checks:</p>
-          <p className="tool-list">Gaps<br />Stale runs<br />Outliers<br />Feed age<br />Currency</p>
+          <p className="tool-list">Gaps<br />Stale runs<br />Outliers<br />Feed age<br />Currency<br />Overdue series<br />Import log</p>
         </div>
       </section>
 
@@ -127,7 +128,7 @@ export default function DataPage() {
           <p className="eyebrow">Rates and macro series: what is stored, through when, loaded when</p>
           <table className="ledger">
             <thead>
-              <tr><th scope="col">Series</th><td style={NUM}><b>Rows</b></td><td style={NUM}><b>From – to</b></td><td style={NUM}><b>Last loaded</b></td><td style={NUM}><b>Source</b></td></tr>
+              <tr><th scope="col">Series</th><td style={NUM}><b>Rows</b></td><td style={NUM}><b>From – to</b></td><td style={NUM}><b>Last loaded</b></td><td style={NUM}><b>Overdue</b></td><td style={NUM}><b>Source</b></td></tr>
             </thead>
             <tbody>
               {stored.map((s) => (
@@ -136,6 +137,9 @@ export default function DataPage() {
                   <td style={NUM}>{s.observations}</td>
                   <td style={NUM}>{s.first} – {s.last}</td>
                   <td style={NUM}>{new Date(s.last_loaded).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}</td>
+                  <td style={NUM} title={s.overdue_days.missing_reason ?? undefined}>
+                    {s.overdue_days.value === null ? "not judged" : s.overdue_days.value > 0 ? <b>{days(s.overdue_days.value)}</b> : "current"}
+                  </td>
                   <td style={{ paddingLeft: 16, textAlign: "left" }} className="meta" title={s.sources.join("\n")}>
                     {s.sources[0] ?? "none recorded"}{s.sources.length > 1 ? ` (+${s.sources.length - 1} more)` : ""}
                   </td>
@@ -144,8 +148,10 @@ export default function DataPage() {
             </tbody>
           </table>
           <p className="meta">
-            No flags here: an event series such as the ECB deposit rate only gets a row when the rate changes, so an old last
-            date can still be current. Use the last-loaded time to see whether an import has run. Hover a source for all of them.
+            Overdue: calendar days past the date the next value was due, in bold. Due = the end of the last period + twice
+            the usual spacing + 7 days for publication lags (a monthly series dated 1 Oct is due by early January). Not
+            judged: the ECB deposit rate (a row only when it changes), finished SPF target years, and series with under 3
+            values; hover for the reason. Hover a source for all of them.
           </p>
         </div>
       )}

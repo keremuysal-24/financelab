@@ -66,3 +66,25 @@ def test_one_missing_month_is_a_gap():
     days = [date(2023, m, 1) for m in range(9, 13)] + [date(2024, 1, 1), date(2024, 2, 1), date(2024, 4, 1)]
     [gap] = gaps(days)
     assert (gap.after, gap.resumes) == (date(2024, 2, 1), date(2024, 4, 1)) and not gap.likely_holiday
+
+
+from financelab.core.quality import overdue  # noqa: E402
+
+
+def test_overdue_monthly_series():
+    # illustrative months Jan-Mar 2999: spacing 31 and 28 days, median 29.5. March is dated Mar 1, so it ends
+    # 29.5 days later; due = Mar 1 + 29.5 + 2 x 29.5 + 7 = 95.5 days, i.e. June 4 (95 days) is still on time.
+    months = [date(2999, 1, 1), date(2999, 2, 1), date(2999, 3, 1)]
+    assert overdue(months, date(2999, 6, 4)).value == 0
+    assert overdue(months, date(2999, 6, 15)).value == 10  # 106 days: 10.5 late, shown as 10 whole days
+
+
+def test_overdue_daily_series_counts_from_the_last_day():
+    # illustrative daily closes 1 day apart: due = last + 2 x 1 + 7 = 9 days; 12 days later is 3 days late
+    days = [date(2999, 1, 1), date(2999, 1, 2), date(2999, 1, 3)]
+    assert overdue(days, date(2999, 1, 12)).value == 0 and overdue(days, date(2999, 1, 15)).value == 3
+
+
+def test_overdue_needs_three_observations():
+    r = overdue([date(2999, 1, 1), date(2999, 2, 1)], date(2999, 6, 1))
+    assert r.value is None and "need 3" in r.missing_reason

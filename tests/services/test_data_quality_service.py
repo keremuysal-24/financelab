@@ -57,9 +57,22 @@ def test_inventory_counts_and_dates_per_series(session):
     for day, src in ((date(1990, 1, 1), "a.csv"), (date(1990, 2, 1), "b.csv")):
         session.add(Rate(series="QTEST_RATE", rate_date=day, value=D("0.01"), provenance="SOURCED", source=src))
     session.flush()
-    [row] = [r for r in data_inventory(session) if r.series == "QTEST_RATE"]
+    [row] = [r for r in data_inventory(session, date(1990, 3, 1)) if r.series == "QTEST_RATE"]
     assert (row.table, row.observations, row.first, row.last, row.sources) == (
         "rates", 2, date(1990, 1, 1), date(1990, 2, 1), ["a.csv", "b.csv"])
+    assert row.overdue_days.value is None and "need 3" in row.overdue_days.missing_reason
+
+
+def test_inventory_flags_an_overdue_series(session):
+    # illustrative monthly series Jan-Mar 1990 (median spacing 29.5 days): due 95.5 days after Mar 1;
+    # June 15 is 106 days after it, 10.5 days late
+    from financelab.db.models import Rate
+    from financelab.services.data_quality import data_inventory
+    for m in (1, 2, 3):
+        session.add(Rate(series="QTEST_LATE", rate_date=date(1990, m, 1), value=D("0.01"), provenance="SOURCED", source="x"))
+    session.flush()
+    [row] = [r for r in data_inventory(session, date(1990, 6, 15)) if r.series == "QTEST_LATE"]
+    assert row.overdue_days.value == 10
 
 
 @needs_db

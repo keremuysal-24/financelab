@@ -10,7 +10,9 @@ from datetime import date, datetime
 from sqlalchemy import distinct, func, select
 from sqlalchemy.orm import Session
 
-from financelab.core.quality import PriceQuality, price_quality
+from financelab.core.quality import PriceQuality, overdue, price_quality
+from financelab.core.values import Provenance, Tagged
+from financelab.ingestion.ecb import DFR_SERIES, SPF_SERIES
 from financelab.db.models import ImportRun, MacroObservation, Price, Rate
 
 
@@ -54,16 +56,32 @@ class StoredSeries:
     last: date  # an event series (a policy rate) only gets a row when it changes, so an old date can be current
     last_loaded: datetime
     sources: list[str]
+    overdue_days: Tagged[int]  # 0 = current; None (with a reason) when the series isn't judged
 
 
-def data_inventory(session: Session) -> list[StoredSeries]:
-    """Every stored rate and macro series: how much, through when, loaded when and from where. Nothing is judged."""
+def _not_judged(series: str) -> str | None:
+    if series == DFR_SERIES:
+        return "event series: a row only when the ECB changes the rate, so an old date can be current"
+    if series.startswith(SPF_SERIES) and series != SPF_SERIES + "LT":
+        return "a target-year forecast: it stops once that year is surveyed no more"
+    return None
+
+
+def data_inventory(session: Session, today: date) -> list[StoredSeries]:
+    """Every stored rate and macro series: how much, through when, loaded when, from where, and whether it is overdue."""
+    dates: dict[str, list[date]] = defaultdict(list)
+    for model, day in ((Rate, Rate.rate_date), (MacroObservation, MacroObservation.period)):
+        for series, d in session.execute(select(model.series, day).distinct()):
+            dates[series].append(d)
     out = []
     for table, model, day in (("rates", Rate, Rate.rate_date), ("macro_observations", MacroObservation, MacroObservation.period)):
         q = (select(model.series, func.count(), func.min(day), func.max(day), func.max(model.loaded_at),
                     func.array_agg(distinct(model.source)))
              .group_by(model.series).order_by(model.series))
-        out += [StoredSeries(table, *row[:5], sorted(s for s in row[5] if s)) for row in session.execute(q)]
+        for row in session.execute(q):
+            reason = _not_judged(row[0])
+            late = Tagged(None, Provenance.CALCULATED, missing_reason=reason) if reason else overdue(dates[row[0]], today)
+            out.append(StoredSeries(table, *row[:5], sorted(s for s in row[5] if s), late))
     return out
 
 

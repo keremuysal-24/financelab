@@ -24,6 +24,7 @@ OUTLIER_CUTOFF = Decimal(5)
 MAD_TO_SD = Decimal("1.4826")
 MIN_RETURNS = 20
 LATE_DAYS = 5  # business days past the next expected close before a feed counts as behind
+OVERDUE_GRACE_DAYS = 7  # a week for publication lags on top of twice the usual spacing
 HOLIDAY_DAYS = 2  # Euronext closes on Good Friday and Easter Monday, Christmas and Boxing Day
 
 
@@ -132,3 +133,20 @@ def price_quality(closes: dict[date, Decimal], today: date) -> PriceQuality:
     behind = age > _usual_spacing(days) + LATE_DAYS
     return PriceQuality(days[0], days[-1], len(days), frequency(days), age, behind, g, s, outliers,
                         sum(not x.likely_holiday for x in g) + len(s) + len(outliers.value or []) + behind)
+
+
+def overdue(days: list[date], today: date) -> Tagged[int]:
+    """Calendar days a regular series is past due; 0 when it is current.
+
+    Due = end of the last observation's period + 2 x the usual (median) spacing + OVERDUE_GRACE_DAYS. Twice the spacing allows for one
+    period still being published; the grace covers weekends and release lags. Calendar days, not business days,
+    because macro series are dated by period (a month, a year), not by trading day.
+    """
+    days = sorted(days)
+    if len(days) < 3:
+        return Tagged(None, Provenance.CALCULATED, missing_reason=f"only {len(days)} observations; need 3 to know the spacing")
+    usual = median((b - a).days for a, b in zip(days, days[1:]))
+    # monthly and longer series are dated by the period's first day (October = Oct 1): count from the period's end
+    period_end = usual if usual >= 28 else 0
+    late = (today - days[-1]).days - (period_end + 2 * usual + OVERDUE_GRACE_DAYS)
+    return Tagged(max(0, int(late)), Provenance.CALCULATED)
