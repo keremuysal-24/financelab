@@ -23,16 +23,19 @@ export default function Attribution() {
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    const typed = Object.fromEntries(new FormData(e.currentTarget));
     setBusy(true);
     setError(null);
     try {
       const res = await fetch("/api/portfolio/attribution", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(Object.fromEntries(new FormData(e.currentTarget))),
+        body: JSON.stringify(typed),
       });
       const data = await res.json();
       setOut(res.ok ? data : null);
+      // the portfolio page's monthly report picks up the last inputs that worked
+      if (res.ok) sessionStorage.setItem("report:attribution", JSON.stringify(typed));
       if (!res.ok) setError(typeof data.detail === "string" ? data.detail : "Please check the inputs.");
     } catch {
       setError("Can't reach the finlab API. Is it running on port 8010?");

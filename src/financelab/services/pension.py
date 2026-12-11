@@ -112,6 +112,10 @@ def funding_curve_risk(session: Session, today: date, assets: str, asset_duratio
 
 def compute_stress(f: dict[str, str], currency: str = "EUR") -> Tagged[list[Outcome]]:
     """Typed fund, liabilities and shocks (percent, bp for rates) -> base, combined and each shock alone. Raises ValueError."""
+    return stress(*parse_stress(f, currency))
+
+
+def parse_stress(f: dict[str, str], currency: str = "EUR") -> tuple[Fund, Shocks]:
     money = lambda k, label: Money(number(label, f.get(k, "")), currency)  # noqa: E731
     pct = lambda k, label: number(label, f.get(k, "")) / Decimal(100)  # noqa: E731
     fund = Fund(money("equities", "Equities"), pct("usd_share", "Dollar share of equities"), money("bonds", "Bonds"),
@@ -119,4 +123,4 @@ def compute_stress(f: dict[str, str], currency: str = "EUR") -> Tagged[list[Outc
                 _whole_years(f.get("years", "")), pct("rate", "Discount rate"))
     shocks = Shocks(pct("equity_shock", "Equity shock"), number("Rate shock", f.get("rate_shock", "")) / Decimal(10_000),
                     pct("eurusd_shock", "EUR/USD shock"))
-    return stress(fund, shocks)
+    return fund, shocks

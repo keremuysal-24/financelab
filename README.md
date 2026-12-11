@@ -105,6 +105,8 @@ on the way. "Needs DB" endpoints answer 503 when `DATABASE_URL` isn't set and 40
 | GET | `/api/data/inventory` | yes | Every stored rate and macro series: observations, first and last date, last load time, sources. |
 | GET | `/api/portfolio/risk` | yes | Risk metrics from stored weekly closes. risk_free and confidence are typed in percent; blank uses the stored 10y yield. |
 | GET | `/api/portfolio/risk.xlsx` | yes | The same risk figures as /risk, as an Excel workbook whose figures are formulas over the weekly closes. |
+| POST | `/api/portfolio/report.xlsx` | yes | Monthly report: Summary, Risk, Prices, Attribution and Stress sheets, every figure a live formula. |
+| GET | `/api/macro/memo` | yes | One-page macro memo: three key messages, every figure with its period and source, and the assumptions. |
 | GET | `/api/portfolio/tracking` | yes | Tracking error, active return, information ratio and beta against a benchmark (default: the index for its currency). |
 | GET | `/api/portfolio/bond` | yes | Price, yield, duration and convexity of an annual-coupon bond: at a typed yield, or on the stored ECB AAA curve. |
 | GET | `/api/portfolio/funding-curve-risk` | yes | Key-rate durations of the liabilities and the funding ratio under curve twists. |

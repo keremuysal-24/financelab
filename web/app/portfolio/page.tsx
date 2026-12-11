@@ -58,11 +58,18 @@ export default function PortfolioPage() {
   }
 
   // The same figures as on screen, as an Excel workbook whose figures are formulas over the weekly closes.
-  async function onDownload(e: MouseEvent<HTMLButtonElement>) {
+  // report: risk alone (GET), or the monthly report with the last attribution and stress inputs run below (POST)
+  async function onDownload(e: MouseEvent<HTMLButtonElement>, report = false) {
     setError(null);
     try {
-      const params = new URLSearchParams(Object.fromEntries(new FormData(e.currentTarget.form!)) as Record<string, string>);
-      const res = await fetch(`/api/portfolio/risk.xlsx?${params}`);
+      const form = Object.fromEntries(new FormData(e.currentTarget.form!)) as Record<string, string>;
+      const saved = (k: string) => JSON.parse(sessionStorage.getItem(`report:${k}`) ?? "null");
+      const res = report
+        ? await fetch("/api/portfolio/report.xlsx", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ ...form, in_eur: form.in_eur === "true", attribution: saved("attribution")?.rows ?? "", stress: saved("stress") }),
+          })
+        : await fetch(`/api/portfolio/risk.xlsx?${new URLSearchParams(form)}`);
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw new Error(typeof data.detail === "string" ? data.detail : apiFailure(res.status));
@@ -137,6 +144,8 @@ export default function PortfolioPage() {
             </label>
             <button className="tool-button" disabled={busy}>{busy ? "Calculating…" : "Calculate"}</button>
             <button type="button" className="tool-button" disabled={busy || !result} onClick={onDownload}>Download Excel</button>
+            <button type="button" className="tool-button" disabled={busy || !result} onClick={(e) => onDownload(e, true)}
+              title="Risk, plus the last attribution and stress you ran below, in one workbook">Monthly report (Excel)</button>
           </form>
 
           {error && <p className="tool-error" role="alert">{error}</p>}

@@ -25,6 +25,9 @@ from financelab.reports.dcf_workbook import dcf_workbook
 from financelab.reports.scenarios_workbook import scenarios_workbook
 from financelab.reports.football_field_workbook import football_field_workbook
 from financelab.reports.risk_workbook import risk_workbook
+from financelab.reports.portfolio_report_workbook import portfolio_report_workbook
+from financelab.core.attribution import brinson
+from financelab.core.stress import stress
 from financelab.reports.cpb_forecasts_workbook import cpb_forecasts_workbook
 from financelab.services.macro_memo import macro_memo
 from financelab.ingestion.cpb import LICENCE as CPB_LICENCE
@@ -37,8 +40,8 @@ from financelab.services.hedging import hedge_report
 from financelab.services.housing import dutch_house_prices
 from financelab.services.football_field import football_field
 from financelab.services.peer_sets import peer_sets
-from financelab.services.attribution import compute_attribution
-from financelab.services.pension import compute_stress
+from financelab.services.attribution import compute_attribution, parse_attribution
+from financelab.services.pension import compute_stress, parse_stress
 from financelab.services.sotp import value_sotp
 from financelab.services.company_valuation import fetch_company, overrides_from_text, value_company
 from financelab.services.macro import (
@@ -906,6 +909,38 @@ def portfolio_stress(body: StressIn) -> dict:
 
 class AttributionIn(BaseModel):
     rows: str  # one line per sector: "sector, portfolio weight %, portfolio return %, benchmark weight %, benchmark return %"
+
+
+class PortfolioReportIn(BaseModel):
+    """The risk form's fields, plus the attribution lines and stress inputs as typed on the page (either may be left out)."""
+
+    symbol: str
+    years: int = 5
+    risk_free: str = ""
+    confidence: str = "95"
+    in_eur: bool = False
+    attribution: str = ""
+    stress: StressIn | None = None
+
+
+@app.post("/api/portfolio/report.xlsx")
+def portfolio_report_xlsx(body: PortfolioReportIn, today: date | None = None,
+                          session: Session = Depends(get_session, scope="function")) -> Response:
+    """Monthly report: Summary, Risk, Prices, Attribution and Stress sheets, every figure a live formula."""
+    rf, c = _risk_inputs(body.years, body.risk_free, body.confidence)
+    try:
+        m, closes = risk_export(session, body.symbol, today or date.today(), body.years, rf, c, body.in_eur)
+        rows = parse_attribution(body.attribution) if body.attribution.strip() else None
+        st = parse_stress(body.stress.model_dump(exclude={"currency"}), body.stress.currency) if body.stress else None
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    buf = BytesIO()
+    portfolio_report_workbook(m, closes, (rows, brinson(rows)) if rows else None,
+                              (*st, stress(*st)) if st else None).save(buf)
+    name = f"{m.symbol.replace('.', '-').replace('^', '')}-report-{m.end_date}.xlsx"
+    return Response(buf.getvalue(), media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.post("/api/portfolio/attribution")
