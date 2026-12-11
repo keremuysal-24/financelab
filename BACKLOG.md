@@ -102,11 +102,11 @@ Real exports never get committed; tests use small synthetic files labelled illus
 
 ## Phase 4: Company / Valuation, next level
 
-- [ ] **4.1 IFRS 16 consistency in comps.** For each peer, show whether EBITDA is pre- or
+- [x] **4.1 IFRS 16 consistency in comps.** For each peer, show whether EBITDA is pre- or
   post-IFRS 16 and give an EV/EBITDA with lease liabilities and lease costs treated consistently
   (both in or both out). Flag peers reporting under US GAAP (ASC 842 treats operating leases
   differently). Job: Big 4 valuation, every trading-comps exercise.
-- [ ] **4.2 Implied WACC / reverse DCF.** Solve for the WACC (or terminal growth) that makes
+- [x] **4.2 Implied WACC / reverse DCF.** Solve for the WACC (or terminal growth) that makes
   DCF value = current price (bisection in `core`, no new dependency). Show it next to the DCF.
   Job: equity research ("what is the market pricing in?").
 - [ ] **4.3 Scenario Excel export.** `reports/scenarios_workbook.py` with base/bull/bear driver
@@ -184,3 +184,5 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - 2026-12-11 · 3.2 · (this commit) · pytest · POST /api/spending/analyze takes JSON {statement: XML text, budgets}: no file-upload dependency, size limit via Field(max_length) and the service's 5 MB check, non-XML rejected with 422
 - 2026-12-11 · 3.3 · (this commit) · pytest, web lint+build, browser test with a synthetic 3-month statement (savings rate 52%, groceries 150 vs budget 100 -> -50, 3 recurring) · plain 'page' layout with top-bar and home links (no cover photo yet); budgets in localStorage and sent only to the local API; added Housing rules 'huur' and 'hypotheek'
 - 2026-12-11 · 3.5 · none · BLOCKED · needs a sample export (headers only) per bank; CAMT.053 covers all Dutch banks meanwhile. Also logged: commit 910315a went in with one failing test (pipe hid the exit code), fixed in 18f7a8b; runs now use pipefail
+- 2026-12-11 · 4.1 · (this commit) · pytest with DB (543), web lint+build, Guide §6.3b written first · fourth multiple EV/EBITDA on the IFRS 16 basis: US GAAP rows add OperatingLeaseLiability to EV and OperatingLeaseCost (new EDGAR concept; stored US companies need one re-fetch) to EBITDA; IFRS rows unchanged; target claims get the leases too for the implied value. Each row carries its lease basis. Not added to the comps Excel export (3 multiples there)
+- 2026-12-11 · 4.2 · none · checked · already built: implied revenue growth and implied WACC (core/valuation.implied, bisection) are shown on the DCF tab; Guide §5.6

@@ -27,10 +27,10 @@ def usd(x) -> Money:
     return Money(D(x), "USD")
 
 
-def seed(session, cik, ticker, *, ebit, d_and_a, net_income, price):
+def seed(session, cik, ticker, *, ebit, d_and_a, net_income, price, **leases):
     session.add(Company(company_id=cik, id_scheme="CIK", currency="USD", ticker=ticker, name=f"{ticker} Corp", source="illustrative"))
     session.flush()
-    items = dict(ebit=ebit, d_and_a=d_and_a, net_income=net_income, long_term_debt=50, cash=10, diluted_shares=10)
+    items = dict(ebit=ebit, d_and_a=d_and_a, net_income=net_income, long_term_debt=50, cash=10, diluted_shares=10) | leases
     for item, value in items.items():
         session.add(FinancialFact(
             company_id=cik, taxonomy="us-gaap", concept=LINE_ITEMS[item][0], unit="USD",
@@ -86,3 +86,25 @@ def test_net_debt_override(seeded):
     p1 = r.peers[0]
     assert p1.values["enterprise_value"].value == usd(60) and p1.multiples["ev_ebitda"].value == D(6)
     assert p1.claims.provenance.value == "CALCULATED" and "your input" in p1.claims.source
+
+
+def test_us_peers_on_the_ifrs16_basis(session):
+    # Guide 6.3b: each peer adds operating lease liability 20 to EV and lease cost 2 to EBITDA:
+    # EV 100/120/140 -> 120/140/160, EBITDA 10 -> 12, so EV/EBITDA 10/11.67/13.33. The target (US GAAP too): EBITDA 20 + 4,
+    # claims 40 + 40 of leases; at the median 140/12 = 11.667x: EV 280, minus 80, over 10 shares = 20.
+    leases = dict(operating_lease=20, operating_lease_cost=2)
+    seed(session, "0000000090", "TGTX", ebit=16, d_and_a=4, net_income=10, price=1, operating_lease=40, operating_lease_cost=4)
+    for i, price in enumerate((6, 8, 10)):
+        seed(session, f"000000009{i + 1}", f"PRX{i + 1}", ebit=8, d_and_a=2, net_income=5, price=price, **leases)
+    r = compute_comps(session, "TGTX", ["PRX1", "PRX2", "PRX3"], TODAY)
+    p1 = r.peers[0]
+    assert p1.lease_basis == "US GAAP (ASC 842)" and p1.multiples["ev_ebitda_ifrs16"].value == D(10)
+    assert (p1.values["enterprise_value_ifrs16"].value, p1.values["ebitda_ifrs16"].value) == (usd(120), usd(12))
+    assert r.target.claims_ifrs16.value == usd(80)
+    assert r.implied_per_share["ev_ebitda_ifrs16"].value.mid.amount.quantize(D("0.01")) == D("20.00")
+
+
+def test_ifrs16_multiple_is_missing_without_lease_cost(seeded):
+    r = compute_comps(seeded, "TGTX", ["PRX1", "PRX2", "PRX3"], TODAY)
+    assert r.peers[0].multiples["ev_ebitda_ifrs16"].value is None
+    assert "fetch the company again" in r.peers[0].values["ebitda_ifrs16"].missing_reason

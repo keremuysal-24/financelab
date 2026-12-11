@@ -12,7 +12,8 @@ from sqlalchemy.orm import Session
 
 from financelab.core.company import YearFigures, net_debt
 from financelab.core.comps import (
-    ImpliedRange, PeerStats, apply_multiples, claims, ebitda, implied_per_share, market_cap, multiple, peer_stats,
+    ImpliedRange, PeerStats, apply_multiples, claims, ebitda, ifrs16_basis, implied_per_share, market_cap, multiple,
+    peer_stats,
 )
 from financelab.core.values import Money, Provenance, Tagged
 from financelab.ingestion.edgar import normalize_ticker
@@ -25,6 +26,7 @@ MULTIPLES = {
     "ev_ebitda": ("enterprise_value", "ebitda"),
     "ev_ebit": ("enterprise_value", "ebit"),
     "pe": ("market_cap", "net_income"),
+    "ev_ebitda_ifrs16": ("enterprise_value_ifrs16", "ebitda_ifrs16"),  # every peer on one lease basis: Guide 6.3b
 }
 
 
@@ -36,7 +38,9 @@ class CompsRow:
     price: Tagged[Money]
     shares: Tagged[Decimal]  # weighted-average diluted shares of that fiscal year
     claims: Tagged[Money]  # net debt + minorities - associates
-    values: dict[str, Tagged[Money]]  # market_cap, enterprise_value, ebitda, ebit, net_income
+    claims_ifrs16: Tagged[Money]  # the same, plus operating lease liabilities for a US GAAP reporter
+    lease_basis: str  # "IFRS 16" or "US GAAP (ASC 842)": how its reported EV and EBITDA treat leases
+    values: dict[str, Tagged[Money]]  # market_cap, enterprise_value, ebitda, ebit, net_income, *_ifrs16
     multiples: dict[str, Tagged[Decimal]]  # keys of MULTIPLES
     currency: str  # this company's reporting currency, which its amounts are in
 
@@ -95,12 +99,29 @@ def _row(session: Session, ticker: str, today: date, typed: dict[str, Decimal]) 
         "ebit": ebit,
         "net_income": _money(last["net_income"], cur),
     }
+    if company.id_scheme == "LEI":  # IFRS 16: leases already in net debt, lease charge already below EBITDA
+        lease_basis, c16 = "IFRS 16", c
+        values["enterprise_value_ifrs16"], values["ebitda_ifrs16"] = values["enterprise_value"], values["ebitda"]
+    else:
+        lease_basis = "US GAAP (ASC 842)"
+        liability, cost = _money(last["operating_lease"], cur), _money(last["operating_lease_cost"], cur)
+        why = _gap(liability, cost)
+        if why:
+            why = f"operating lease liability or cost not in the stored 10-K figures ({why}); fetch the company again"
+        gap16 = why or _gap(values["enterprise_value"], values["ebitda"], c)
+        if gap16:
+            c16 = values["enterprise_value_ifrs16"] = values["ebitda_ifrs16"] = _missing(gap16)
+        else:
+            ev16, e16 = ifrs16_basis(values["enterprise_value"].value, values["ebitda"].value, liability.value, cost.value)
+            values["enterprise_value_ifrs16"] = Tagged(ev16, Provenance.CALCULATED, source="EV + operating lease liability")
+            values["ebitda_ifrs16"] = Tagged(e16, Provenance.CALCULATED, source="EBITDA + operating lease cost")
+            c16 = Tagged(c.value + liability.value, Provenance.CALCULATED, source=f"{c.source} + operating lease liability")
     multiples = {
         name: _missing(f"{num if values[num].value is None else den}: {r}")
         if (r := _gap(values[num], values[den])) else multiple(values[num].value, values[den].value)
         for name, (num, den) in MULTIPLES.items()
     }
-    return CompsRow(ticker, company.name, last.period_end, price, shares, c, values, multiples, cur)
+    return CompsRow(ticker, company.name, last.period_end, price, shares, c, c16, lease_basis, values, multiples, cur)
 
 
 def compute_comps(session: Session, target: str, peers: list[str], today: date,
@@ -124,8 +145,9 @@ def compute_comps(session: Session, target: str, peers: list[str], today: date,
 
     implied = {}
     for k, (num, den) in MULTIPLES.items():
-        # EV multiples imply EV, so the claims come off; P/E implies equity directly
-        c = t.claims if num == "enterprise_value" else Tagged(Money(Decimal(0), t.currency), Provenance.CALCULATED)
+        # EV multiples imply EV, so the claims come off (lease liabilities too on the IFRS 16 basis); P/E implies equity
+        c = {"enterprise_value": t.claims, "enterprise_value_ifrs16": t.claims_ifrs16}.get(
+            num, Tagged(Money(Decimal(0), t.currency), Provenance.CALCULATED))
         s, metric = stats[k], t.values[den]
         if r := _gap(s, metric, t.shares, c):
             implied[k] = _missing(r)

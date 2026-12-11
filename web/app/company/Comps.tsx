@@ -6,7 +6,7 @@ import { useState, type FormEvent } from "react";
 
 // Every number arrives from the API as a string; this section only displays them.
 type Row = {
-  ticker: string; name: string; period_end: string; price: Tag; shares: Tag; claims: Tag;
+  ticker: string; name: string; period_end: string; price: Tag; shares: Tag; claims: Tag; claims_ifrs16: Tag; lease_basis: string;
   values: Record<string, Tag>; multiples: Record<string, Tag>; currency: string;
 };
 type Shown = { value: string; display: string };
@@ -18,7 +18,7 @@ type Comps = {
   implied_per_share: Record<string, Tag & { value: Implied | null }>;
 };
 
-const MULTIPLES: [string, string][] = [["ev_ebitda", "EV/EBITDA"], ["ev_ebit", "EV/EBIT"], ["pe", "P/E"]];
+const MULTIPLES: [string, string][] = [["ev_ebitda", "EV/EBITDA"], ["ev_ebit", "EV/EBIT"], ["pe", "P/E"], ["ev_ebitda_ifrs16", "EV/EBITDA, IFRS 16 basis"]];
 const AMOUNTS: [string, string][] = [["market_cap", "Mkt cap"], ["enterprise_value", "EV"], ["ebitda", "EBITDA"]];
 const STATS: (keyof Stats)[] = ["low", "q1", "median", "q3", "high"];
 const STAT_LABEL: Record<string, string> = { low: "Low", q1: "Q1", median: "Median", q3: "Q3", high: "High" };
@@ -35,7 +35,7 @@ function Cell({ t, m, bold }: { t: Tag; m?: boolean; bold?: boolean }) {
 function CompanyRow({ r, target }: { r: Row; target?: boolean }) {
   return (
     <tr className={target ? "ledger-total" : undefined}>
-      <th scope="row" title={r.name}>{target ? <b>{r.ticker} (target)</b> : r.ticker}</th>
+      <th scope="row" title={`${r.name} · leases: ${r.lease_basis}`}>{target ? <b>{r.ticker} (target)</b> : r.ticker} <sup>{r.lease_basis === "IFRS 16" ? "IFRS" : "US"}</sup></th>
       <td style={NUM}>{r.period_end}</td>
       <Cell t={r.price} />
       {AMOUNTS.map(([k]) => <Cell key={k} t={r.values[k]} m />)}
@@ -183,7 +183,12 @@ export default function TradingComps({ ticker }: { ticker: string | null }) {
             </table>
             <p className="meta">
               Hover a cell for its source or why it is missing · S sourced, C calculated, A assumption ·
-              peer statistics leave the target out
+              peer statistics leave the target out · IFRS / US: the standard each company reports under
+            </p>
+            <p className="meta">
+              EV/EBITDA, IFRS 16 basis: every company with leases in EV and the lease charge out of EBITDA. IFRS reporters
+              already are; a US GAAP reporter gets EV + operating lease liability over EBITDA + operating lease cost. Use it
+              when the peer set mixes the two standards. A US company stored before this column existed needs one re-fetch.
             </p>
             {excluded.length > 0 && <p className="meta">Left out: {excluded.join("; ")}</p>}
             <div className="form-actions">

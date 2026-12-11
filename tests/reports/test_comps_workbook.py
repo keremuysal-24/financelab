@@ -23,7 +23,7 @@ S = lambda v: Tagged(v, Provenance.SOURCED, "illustrative")  # noqa: E731
 def row(ticker, claims_m, ebitda_m, shares_m=D(10), net_income=S(Money(D(5) * M, "EUR"))):
     money = lambda x: S(Money(x * M, "EUR"))  # noqa: E731
     return CompsRow(ticker, f"{ticker} NV", date(2025, 12, 31), S(Money(D(10), "EUR")), S(shares_m * M), money(claims_m),
-                    {"ebitda": money(ebitda_m), "ebit": money(ebitda_m / 2), "net_income": net_income}, {}, "EUR")
+                    money(claims_m), "IFRS 16", {"ebitda": money(ebitda_m), "ebit": money(ebitda_m / 2), "net_income": net_income}, {}, "EUR")
 
 
 def workbook():

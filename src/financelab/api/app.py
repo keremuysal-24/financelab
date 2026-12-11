@@ -292,7 +292,7 @@ BP_KEYS = {"slope_10y_2y", "actual_minus_rule", "rate_shock"}  # spreads in basi
 PP_KEYS = {"gap": 1, "r_minus_g": 2, "change": 2, "snowball": 2, "stock_flow": 2, "error_first": 1, "error_latest": 1, "naive_error": 1,
            "mean_error": 2, "mean_absolute_error": 2, "rmse": 2, "drift": 1, "band": 1, "funding_change": 2}  # percentage points, to n decimals
 ONE_DP_KEYS = {"nl", "euro_area", "forecast", "outcome_first", "outcome_latest", "naive", "published"}  # Eurostat publishes rates to 0.1 point: 0.03 -> "3.0%"
-MULTIPLE_KEYS = {"net_debt_to_ebitda", "ev_ebitda", "ev_ebit", "pe", "moic",
+MULTIPLE_KEYS = {"net_debt_to_ebitda", "ev_ebitda", "ev_ebit", "pe", "moic", "ev_ebitda_ifrs16",
                  "low", "q1", "median", "q3", "high"}  # the last five: PeerStats fields (ValueRange low/high are Money)
 
 

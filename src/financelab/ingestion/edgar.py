@@ -32,7 +32,7 @@ WANTED_CONCEPTS: dict[str, tuple[str, ...]] = {
         "LongTermDebt", "LongTermDebtNoncurrent", "LongTermDebtCurrent",
         "LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities", "LongTermDebtAndCapitalLeaseObligations",
         "LongTermDebtAndCapitalLeaseObligationsCurrent",
-        "ShortTermBorrowings", "CommercialPaper", "FinanceLeaseLiability", "OperatingLeaseLiability",
+        "ShortTermBorrowings", "CommercialPaper", "FinanceLeaseLiability", "OperatingLeaseLiability", "OperatingLeaseCost",
         "CashAndCashEquivalentsAtCarryingValue", "MarketableSecuritiesCurrent",
         "MinorityInterest", "EquityMethodInvestments",
         "WeightedAverageNumberOfDilutedSharesOutstanding",

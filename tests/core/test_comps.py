@@ -90,3 +90,10 @@ def test_implied_per_share_hand_checkable():
     r = ImpliedRange(eur("400"), eur("500"), eur("600"))  # implied EV from the 8x / 10x / 12x example
     p = implied_per_share(r, claims_on_ev=eur("100"), shares=D("10")).value
     assert (p.low, p.mid, p.high) == (eur("30"), eur("40"), eur("50"))  # (EV - 100) / 10
+
+
+def test_ifrs16_basis_hand_example():
+    # Guide 6.3b, illustrative: EV 1,000, EBITDA 100, lease liability 200, lease cost 25 -> 1,200 / 125 = 9.6x (was 10.0x)
+    from financelab.core.comps import ifrs16_basis, multiple
+    ev, e = ifrs16_basis(*(Money(D(x), "USD") for x in (1000, 100, 200, 25)))
+    assert (ev.amount, e.amount) == (1200, 125) and multiple(ev, e).value == D("9.6")

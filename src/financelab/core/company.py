@@ -43,6 +43,7 @@ LINE_ITEMS: dict[str, tuple[str, ...]] = {
     "commercial_paper": ("CommercialPaper",),
     "finance_lease": ("FinanceLeaseLiability",),
     "operating_lease": ("OperatingLeaseLiability",),  # memo only under US GAAP: see net_debt_lines
+    "operating_lease_cost": ("OperatingLeaseCost",),  # ASC 842 straight-line cost, inside EBITDA: see core/comps.ifrs16_basis
     # IFRS-only detail lines (see IFRS_LINE_ITEMS); US GAAP filers report none of them
     "bonds_noncurrent": (), "notes_noncurrent": (), "other_borrowings_noncurrent": (),
     "bonds_current": (), "other_borrowings_current": (), "lease_noncurrent": (), "lease_current": (),
@@ -92,6 +93,7 @@ IFRS_LINE_ITEMS: dict[str, tuple[str, ...]] = {
     "commercial_paper": (),
     "finance_lease": ("LeaseLiabilities",),  # IFRS 16: every lease is on the balance sheet, so all of it is debt
     "operating_lease": (),  # no such split under IFRS 16
+    "operating_lease_cost": (),  # IFRS 16 has no operating lease cost above EBITDA
     "bonds_noncurrent": ("NoncurrentPortionOfNoncurrentBondsIssued",),
     "notes_noncurrent": ("NoncurrentPortionOfNoncurrentNotesAndDebenturesIssued",),
     "other_borrowings_noncurrent": ("NoncurrentPortionOfOtherNoncurrentBorrowings",),

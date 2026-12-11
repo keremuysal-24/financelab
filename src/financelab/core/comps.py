@@ -90,3 +90,12 @@ def apply_multiples(stats: PeerStats, target_metric: Money) -> Tagged[ImpliedRan
     cur = target_metric.currency
     return Tagged(ImpliedRange(*(Money(m * target_metric.amount, cur) for m in (stats.q1, stats.median, stats.q3))),
                   Provenance.CALCULATED)
+
+
+def ifrs16_basis(enterprise_value: Money, ebitda_: Money, lease_liability: Money, lease_cost: Money) -> tuple[Money, Money]:
+    """A US GAAP (ASC 842) company's EV and EBITDA on the IFRS 16 basis: leases in debt, lease cost out of EBITDA.
+
+    EV_IFRS16 = EV + operating lease liability; EBITDA_IFRS16 = EBITDA + operating lease cost.
+    An IFRS reporter is already on this basis and needs no call.
+    """
+    return enterprise_value + lease_liability, ebitda_ + lease_cost  # raise CurrencyMismatchError if currencies differ
