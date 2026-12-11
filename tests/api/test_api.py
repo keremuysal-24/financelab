@@ -304,9 +304,10 @@ def test_twr_vs_mwr_bad_row_is_422():
 
 
 def test_spending_analyze_as_strings():
-    # the made-up statement in tests/ingestion/test_camt.py: rent 800 out, salary 2,000 in -> savings rate 60%
+    # the made-up statement in tests/ingestion/test_camt.py: rent 800 out ("Huur" -> Housing by the default rules), salary
+    # 2,000 in -> savings rate 60%; Housing budget 700 -> 100 over
     from tests.ingestion.test_camt import STATEMENT
-    r = TestClient(app).post("/api/spending/analyze", json={"statement": STATEMENT.decode(), "budgets": {"Uncategorised": "700"}})
+    r = TestClient(app).post("/api/spending/analyze", json={"statement": STATEMENT.decode(), "budgets": {"Housing": "700"}})
     assert r.status_code == 200
     jan = r.json()["months"][0]
     assert jan["summary"]["savings_rate"]["display"] == "60.00%" and jan["summary"]["spending"]["value"] == "800"
