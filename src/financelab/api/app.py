@@ -22,6 +22,7 @@ from financelab.core.valuation import GROWTH_STEPS, WACC_STEPS
 from financelab.core.values import Money, Tagged
 from financelab.db.session import get_sessionmaker
 from financelab.reports.dcf_workbook import dcf_workbook
+from financelab.reports.scenarios_workbook import scenarios_workbook
 from financelab.services.company_snapshot import company_snapshot
 from financelab.services.comps import compute_comps
 from financelab.services.data_quality import data_inventory, price_quality_report, recent_imports
@@ -438,6 +439,30 @@ def company_valuation_xlsx(ticker: str, body: OverridesIn,
 class ScenariosIn(OverridesIn):
     growth_shift: str = "2"  # percentage points added (bull) and taken off (bear)
     margin_shift: str = "2"
+
+
+@app.post("/api/companies/{ticker}/scenarios.xlsx")
+def company_scenarios_xlsx(ticker: str, body: ScenariosIn,
+                           session: Session = Depends(get_session, scope="function")) -> Response:
+    """Bear / base / bull as an Excel sheet with live formulas."""
+    overrides = _overrides(body)
+    today = body.today or date.today()
+    try:
+        shifts = [number(label, text) / 100 for label, text in (("Growth shift", body.growth_shift), ("Margin shift", body.margin_shift))]
+        if any(x < 0 for x in shifts):
+            raise ValueError("Shifts: type a positive number of points; bull adds it, bear takes it off")
+        v = value_company(session, ticker, overrides, today)
+        if v.forecast.value is None or v.dcf.value is None:
+            raise HTTPException(status_code=409, detail=f"no base-case DCF to export: {v.dcf.missing_reason or v.forecast.missing_reason}")
+        wb = scenarios_workbook(v, dcf_scenarios(session, ticker, overrides, today, *shifts), overrides.mid_year)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    buf = BytesIO()
+    wb.save(buf)
+    name = f"{v.ticker.replace('.', '-')}-scenarios-{v.as_of}.xlsx"
+    return Response(buf.getvalue(), media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.post("/api/companies/{ticker}/scenarios")

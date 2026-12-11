@@ -259,6 +259,28 @@ def test_valuation_xlsx_without_a_dcf_is_409_with_the_reason(monkeypatch):
     assert r.status_code == 409 and r.json()["detail"] == "no DCF value to export: needs input: price"
 
 
+def test_scenarios_xlsx_downloads_the_workbook(monkeypatch):
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from financelab.api import app as api
+    from tests.reports.test_scenarios_workbook import inputs
+    v, cases = inputs()  # the illustrative hand example: bear / base / bull = 194.40 / 220 / 246.40
+    monkeypatch.setattr(api, "value_company", lambda session, ticker, ov, today: v)
+    monkeypatch.setattr(api, "dcf_scenarios", lambda session, ticker, ov, today, g, m: cases)
+    app.dependency_overrides[api.get_session] = lambda: None
+    try:
+        r = client.post("/api/companies/EXA.AS/scenarios.xlsx", json={"growth_shift": "2", "margin_shift": "2"})
+        bad = client.post("/api/companies/EXA.AS/scenarios.xlsx", json={"growth_shift": "-2"})
+    finally:
+        app.dependency_overrides.clear()
+    assert r.status_code == 200 and "EXA-AS-scenarios-2026-12-11.xlsx" in r.headers["content-disposition"]
+    ws = load_workbook(BytesIO(r.content))["Scenarios"]
+    assert [c.value for c in ws[next(c.row for c in ws["A"] if c.value == "Case")]][:4] == ["Case", "Bear", "Base", "Bull"]
+    assert bad.status_code == 422
+
+
 def test_portfolio_min_variance_as_strings(monkeypatch):
     from financelab.api import app as api
     from financelab.core.values import Provenance, Tagged

@@ -109,7 +109,7 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - [x] **4.2 Implied WACC / reverse DCF.** Solve for the WACC (or terminal growth) that makes
   DCF value = current price (bisection in `core`, no new dependency). Show it next to the DCF.
   Job: equity research ("what is the market pricing in?").
-- [ ] **4.3 Scenario Excel export.** `reports/scenarios_workbook.py` with base/bull/bear driver
+- [x] **4.3 Scenario Excel export.** `reports/scenarios_workbook.py` with base/bull/bear driver
   inputs on one sheet and live formulas computing value per share. Endpoint
   `/api/companies/{ticker}/scenarios.xlsx` and a download button.
 - [ ] **4.4 Football field to Excel/PNG.** Add the football field ranges to the valuation
@@ -186,3 +186,4 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - 2026-12-11 · 3.5 · none · BLOCKED · needs a sample export (headers only) per bank; CAMT.053 covers all Dutch banks meanwhile. Also logged: commit 910315a went in with one failing test (pipe hid the exit code), fixed in 18f7a8b; runs now use pipefail
 - 2026-12-11 · 4.1 · (this commit) · pytest with DB (543), web lint+build, Guide §6.3b written first · fourth multiple EV/EBITDA on the IFRS 16 basis: US GAAP rows add OperatingLeaseLiability to EV and OperatingLeaseCost (new EDGAR concept; stored US companies need one re-fetch) to EBITDA; IFRS rows unchanged; target claims get the leases too for the implied value. Each row carries its lease basis. Not added to the comps Excel export (3 multiples there)
 - 2026-12-11 · 4.2 · none · checked · already built: implied revenue growth and implied WACC (core/valuation.implied, bisection) are shown on the DCF tab; Guide §5.6
+- 2026-12-11 · 4.3 · (this commit) · pytest (547) incl. a tiny formula evaluator that computes the sheet; real MSFT and KO workbooks tie to the app to 4 decimals · one 'Scenarios' sheet: shared inputs + growth/margin per case in blue, forecast and DCF per case as formulas, Check row per case; POST (not GET) because it takes the same DCF form body as /scenarios; 409 when the base DCF needs input (e.g. PEP capex)

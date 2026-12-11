@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type RefObject } from "react";
+import { useState, type FormEvent, type MouseEvent, type RefObject } from "react";
 import { NUM, post, type MoneyOut, type Tag } from "./CompanyDcf";
 
 type Scenario = { name: string; start_growth: Tag; ebit_margin: Tag; value_per_share: Tag & { value: MoneyOut | null }; upside: Tag };
@@ -12,6 +12,31 @@ export default function Scenarios({ ticker, form, body }: {
   const [rows, setRows] = useState<Scenario[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  async function onDownload(e: MouseEvent<HTMLButtonElement>) {
+    if (!form.current) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const shifts = Object.fromEntries(new FormData(e.currentTarget.form!));
+      const res = await fetch(`/api/companies/${encodeURIComponent(ticker)}/scenarios.xlsx`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...body(form.current), ...shifts }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(typeof data.detail === "string" ? data.detail : `The API answered ${res.status}.`);
+      }
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(await res.blob());
+      a.download = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "scenarios.xlsx";
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch (err) {
+      setError(err instanceof TypeError ? "Can't reach the finlab API. Is it running on port 8010?" : (err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -40,7 +65,8 @@ export default function Scenarios({ ticker, form, body }: {
       <form className="form" onSubmit={onSubmit} aria-label="Scenario shifts">
         <label className="field">Growth shift (points)<input name="growth_shift" defaultValue="2" inputMode="decimal" autoComplete="off" required /></label>
         <label className="field">Margin shift (points)<input name="margin_shift" defaultValue="2" inputMode="decimal" autoComplete="off" required /></label>
-        <div className="form-actions"><button className="button" disabled={busy}>{busy ? "Running three DCFs…" : "Run scenarios"}</button></div>
+        <div className="form-actions"><button className="button" disabled={busy}>{busy ? "Running three DCFs…" : "Run scenarios"}</button>
+          <button type="button" className="button" style={{ marginLeft: 8 }} disabled={busy} onClick={onDownload}>Download Excel</button></div>
       </form>
       {error && <p className="error" role="alert">{error}</p>}
       {rows && (
