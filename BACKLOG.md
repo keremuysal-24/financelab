@@ -127,7 +127,7 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - [x] **5.2 Brinson-Fama attribution.** Allocation, selection and interaction effects per
   sector for one period, with a check that they sum to the active return. Job: performance
   analysts at asset managers, every monthly report.
-- [ ] **5.3 Efficient frontier chart.** `core/risk` has covariance and minimum-variance weights.
+- [x] **5.3 Efficient frontier chart.** `core/risk` has covariance and minimum-variance weights.
   Add frontier points for a target-return grid (long-only via the closed form where possible;
   if short positions appear, show them and say so) and plot it with the min-variance point.
   Keep the estimation-error caveat on the page.
@@ -192,3 +192,4 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - 2026-12-11 · 4.6 · (this commit) · pytest (557), web lint+build, browser on KO with illustrative segments (bridge hand-added to 122,963) · Guide §6.6 first; core.sotp reuses equity_bridge (its DCF reconcile check now optional, None for SOTP); negative segment EBITDA allowed for central costs, multiple must be > 0; segments typed in millions, ASSUMPTION; up to 4 rows on the DCF tab, shown even when the DCF needs input; _jsonable now treats tuples like lists
 - 2026-12-11 · 5.1 · (this commit) · pytest, web lint+build, browser KO/PEP (latest corr 0.598) and KO/WKL.AS in EUR via the API · Guide §8.4b first; month-end closes taken from the stored weekly adjusted closes (no new fetch); windows need 36 consecutive months; the current month is left out; close loading + EUR/USD conversion lifted out of minimum_variance into a shared helper
 - 2026-12-11 · 5.2 · (this commit) · pytest, web lint+build, browser reproduces the Guide example (0.40 + 0.00 + 0.40 = 0.80%) · Guide §8.9b first; Brinson-Hood-Beebower formulas (Fachler variant explained, same totals); typed sector rows like Rebalance; weights must sum to 100% within 0.01 point; reconcile check shown; one period only (no multi-period linking)
+- 2026-12-11 · 5.3 · (this commit) · pytest, web lint+build, browser KO/PEP/MSFT (min variance 9.79% at 14.42%, top points short PEP) · Guide §8.5b first; Merton closed form with short sales (a long-only frontier needs a QP solver, i.e. a new dependency, so not built); 12 points from the min-variance return to the highest asset mean; short points drawn hollow and named; window/returns block shared with minimum_variance

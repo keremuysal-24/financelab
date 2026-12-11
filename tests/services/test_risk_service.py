@@ -173,3 +173,14 @@ def test_rolling_risk_hand_example(session):
     assert r.volatility["AAA"][0].volatility == pytest.approx(D("0.034641"), abs=D("1e-6"))
     with pytest.raises(LookupError, match="consecutive months"):
         rolling_risk(session, ["AAA", "BBB"], date(2000, 5, 2), window=4)
+
+
+def test_frontier_starts_at_the_minimum_variance_portfolio(session):
+    # the seed_pair hand example: A and B uncorrelated, min-variance weights 0.2 / 0.8 (illustrative prices)
+    from financelab.services.risk import frontier
+    seed_pair(session)
+    f = frontier(session, ["AAA", "BBB"], START + timedelta(weeks=8), points=3)
+    first, last = f.points.value[0], f.points.value[-1]
+    assert [round(w.value, 4) for w in first.weights] == [D("0.2"), D("0.8")]
+    assert last.target_return == max(a.mean_return.value for a in f.assets)
+    assert first.volatility < min(a.volatility.value for a in f.assets)

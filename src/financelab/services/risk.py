@@ -12,7 +12,7 @@ from financelab.core.fx import usd_to_eur
 from financelab.core.returns import STALE_DAYS, years_before
 from financelab.core.risk import (
     Drawdown, TailRisk, historical_tail_risk, max_drawdown, minimum_variance_weights, portfolio_variance, sample_covariance,
-    correlation, month_end_closes, rolling, sharpe, volatility,
+    correlation, efficient_frontier, month_end_closes, rolling, sharpe, volatility,
 )
 from financelab.core.factors import monthly_returns
 from financelab.core.values import Provenance, Tagged
@@ -153,11 +153,10 @@ def _closes(session: Session, symbols: list[str], today: date, fx) -> tuple[dict
     return closes, "EUR" if mixed else next(iter(currencies.values())), conversion
 
 
-def minimum_variance(session: Session, symbols: list[str], today: date, years: int = 5, *, fx=ecb.series_csv) -> MinimumVariance:
-    """Minimum-variance weights (short sales allowed) from weekly total returns on the weeks all symbols share.
+def _shared_weeks(session: Session, symbols: list[str], today: date, years: int, fx):
+    """(symbols, weekly returns per symbol, the shared week dates, last date, currency, conversion note).
 
-    A mix of euro and dollar tickers is measured in euros, the investor's base currency: each dollar close is
-    converted at the ECB reference rate of its own week. Any other mix is refused.
+    Only weeks every asset has a close, so each return covers the same period for all of them.
     """
     symbols = list(dict.fromkeys(s.strip().upper() for s in symbols if s.strip()))
     if not 2 <= len(symbols) <= MAX_ASSETS:
@@ -170,6 +169,16 @@ def minimum_variance(session: Session, symbols: list[str], today: date, years: i
     if len(window) < 2:
         raise LookupError("the tickers share fewer than 2 weekly closes; fetch prices again")
     series = [simple_returns([closes[s][d] for d in window]) for s in symbols]
+    return symbols, series, window, end, currency, conversion
+
+
+def minimum_variance(session: Session, symbols: list[str], today: date, years: int = 5, *, fx=ecb.series_csv) -> MinimumVariance:
+    """Minimum-variance weights (short sales allowed) from weekly total returns on the weeks all symbols share.
+
+    A mix of euro and dollar tickers is measured in euros, the investor's base currency: each dollar close is
+    converted at the ECB reference rate of its own week. Any other mix is refused.
+    """
+    symbols, series, window, end, currency, conversion = _shared_weeks(session, symbols, today, years, fx)
     cov = sample_covariance(series).value
     weights = minimum_variance_weights(cov)
     vol = lambda var: Tagged((var * WEEKS_PER_YEAR).sqrt(), Provenance.CALCULATED)
@@ -229,3 +238,55 @@ def rolling_risk(session: Session, symbols: list[str], today: date, window: int 
     return RollingRisk(symbols, currency, conversion, window,
                        {s: [VolPoint(m, v) for m, v in vols[s]] for s in symbols},
                        [CorrPoint(m, v) for m, v in corr])
+
+
+FRONTIER_POINTS = 12
+
+
+@dataclass(frozen=True)
+class AssetStats:
+    symbol: str
+    mean_return: Tagged[Decimal]  # weekly mean x 52
+    volatility: Tagged[Decimal]
+
+
+@dataclass(frozen=True)
+class Frontier:
+    start_date: date
+    end_date: date
+    observations: int
+    currency: str
+    conversion: str | None
+    symbols: list[str]
+    assets: list[AssetStats]
+    points: Tagged[list["FrontierRow"]]  # first point = the minimum-variance portfolio
+
+
+@dataclass(frozen=True)
+class FrontierRow:
+    target_return: Decimal
+    volatility: Decimal
+    weights: list[Tagged[Decimal]]  # in the order of Frontier.symbols
+    has_short: bool
+
+
+def frontier(session: Session, symbols: list[str], today: date, years: int = 5, points: int = FRONTIER_POINTS,
+             *, fx=ecb.series_csv) -> Frontier:
+    """Efficient frontier (short sales allowed) from the minimum-variance return up to the highest asset mean, annualised."""
+    symbols, series, window, end, currency, conversion = _shared_weeks(session, symbols, today, years, fx)
+    cov = [[x * WEEKS_PER_YEAR for x in row] for row in sample_covariance(series).value]
+    mu = [sum(r) / len(r) * WEEKS_PER_YEAR for r in series]
+    calc = lambda x: Tagged(x, Provenance.CALCULATED)  # noqa: E731
+    assets = [AssetStats(s, calc(mu[i]), calc(cov[i][i].sqrt())) for i, s in enumerate(symbols)]
+    mv = minimum_variance_weights(cov)
+    if mv.value is None:
+        pts = Tagged(None, Provenance.CALCULATED, missing_reason=mv.missing_reason)
+    else:
+        lo = sum(w * m for w, m in zip(mv.value, mu))
+        hi = max(mu)
+        targets = [lo + (hi - lo) * k / (points - 1) for k in range(points)] if hi > lo else [lo]
+        pts = efficient_frontier(mu, cov, targets)
+        if pts.value is not None:
+            pts = Tagged([FrontierRow(p.target_return, p.volatility, [calc(w) for w in p.weights], p.has_short) for p in pts.value],
+                         Provenance.CALCULATED)
+    return Frontier(window[0], end, len(window) - 1, currency, conversion, symbols, assets, pts)

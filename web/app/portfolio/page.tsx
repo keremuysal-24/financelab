@@ -8,6 +8,7 @@ import PensionFunding from "./PensionFunding";
 import Rebalance from "./Rebalance";
 import TrackingError from "./TrackingError";
 import Attribution from "./Attribution";
+import Frontier from "./Frontier";
 import { SECTIONS } from "@/lib/sections";
 import { useState, ViewTransition, type FormEvent } from "react";
 
@@ -136,6 +137,7 @@ export default function PortfolioPage() {
           )}
         </section>
         <MinVariance />
+        <Frontier />
         <RollingRisk />
         <FactorRegression />
         <TrackingError />

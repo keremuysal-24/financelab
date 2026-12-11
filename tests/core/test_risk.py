@@ -130,3 +130,16 @@ def test_rolling_volatility_and_correlation_hand_examples():
     assert correlation(pct(1, 2, 3), pct(1, 3, 2)).value == D("0.5")
     assert correlation(pct(1, 1), pct(1, 2)).value is None
     assert month_end_closes({d_(2001, 1, 5): D(1), d_(2001, 1, 26): D(2), d_(2001, 2, 2): D(3)}) == {d_(2001, 1, 1): D(2), d_(2001, 2, 1): D(3)}
+
+
+def test_efficient_frontier_hand_example():
+    # Guide 8.5b, illustrative: uncorrelated, mu 10% / 5%, variances 0.04 / 0.01 -> min variance at 6%, vol sqrt(0.008);
+    # at 10% all in asset 1 with vol 20%; above 10% asset 2 is shorted.
+    from financelab.core.risk import efficient_frontier
+    D = Decimal
+    cov = [[D("0.04"), D(0)], [D(0), D("0.01")]]
+    pts = efficient_frontier([D("0.10"), D("0.05")], cov, [D("0.06"), D("0.10"), D("0.12")]).value
+    assert round(pts[0].volatility ** 2, 10) == D("0.008") and [round(w, 10) for w in pts[0].weights] == [D("0.2"), D("0.8")]
+    assert round(pts[1].volatility, 10) == D("0.2") and not pts[1].has_short
+    assert pts[2].has_short and round(sum(pts[2].weights), 10) == 1
+    assert efficient_frontier([D("0.05"), D("0.05")], cov, [D("0.05")]).value is None

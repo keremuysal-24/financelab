@@ -146,6 +146,32 @@ def minimum_variance_weights(cov: Matrix) -> Tagged[list[Decimal]]:
     return Tagged([xi / total for xi in x], Provenance.CALCULATED)
 
 
+@dataclass(frozen=True)
+class FrontierPoint:
+    target_return: Decimal  # same period as mu (annual if mu and cov are annual)
+    volatility: Decimal
+    weights: list[Decimal]
+    has_short: bool  # any weight below zero
+
+
+def efficient_frontier(mu: list[Decimal], cov: Matrix, targets: list[Decimal]) -> Tagged[list[FrontierPoint]]:
+    """Merton's closed form, short sales allowed (Guide 8.5b): w(m) = Sigma^-1 (lam 1 + gam mu), sigma^2 = (A m^2 - 2Bm + C) / D."""
+    solved = solve(cov, [[Decimal(1), m] for m in mu])
+    if solved is None:
+        return _missing("covariance matrix is singular (an asset is a mix of the others), so the frontier is not unique")
+    inv1, invmu = [r[0] for r in solved], [r[1] for r in solved]
+    a, b, c = sum(inv1), sum(invmu), sum(m * x for m, x in zip(mu, invmu))
+    d = a * c - b * b
+    if a <= 0 or d <= 0:
+        return _missing("all assets have the same mean return (or the covariance is not positive definite), so there is no frontier to trace")
+    points = []
+    for m in targets:
+        lam, gam = (c - m * b) / d, (m * a - b) / d
+        w = [lam * x + gam * y for x, y in zip(inv1, invmu)]
+        points.append(FrontierPoint(m, ((a * m * m - 2 * b * m + c) / d).sqrt(), w, any(x < 0 for x in w)))
+    return Tagged(points, Provenance.CALCULATED)
+
+
 # --- rolling risk ---
 
 def month_end_closes(closes: dict[date, Decimal]) -> dict[date, Decimal]:
