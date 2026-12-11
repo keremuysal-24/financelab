@@ -301,3 +301,18 @@ def test_twr_vs_mwr_bad_row_is_422():
     rows = [{"date": "2021-13-01", "value": "0", "flow": "100"}, {"date": "2022-01-01", "value": "150"}]
     r = TestClient(app).post("/api/returns/twr-vs-mwr", json={"rows": rows, "currency": "EUR"})
     assert r.status_code == 422 and "Row 1" in r.json()["detail"]
+
+
+def test_spending_analyze_as_strings():
+    # the made-up statement in tests/ingestion/test_camt.py: rent 800 out, salary 2,000 in -> savings rate 60%
+    from tests.ingestion.test_camt import STATEMENT
+    r = TestClient(app).post("/api/spending/analyze", json={"statement": STATEMENT.decode(), "budgets": {"Uncategorised": "700"}})
+    assert r.status_code == 200
+    jan = r.json()["months"][0]
+    assert jan["summary"]["savings_rate"]["display"] == "60.00%" and jan["summary"]["spending"]["value"] == "800"
+    assert jan["budget"][0]["remaining"] == {"value": "-100", "display": "-100.00", "currency": "EUR"}
+
+
+def test_spending_analyze_rejects_non_xml():
+    r = TestClient(app).post("/api/spending/analyze", json={"statement": "date,amount\n2026-01-01,-5"})
+    assert r.status_code == 422 and "not an XML file" in r.json()["detail"]

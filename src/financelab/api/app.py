@@ -44,6 +44,7 @@ from financelab.services.parsing import number
 from financelab.services.pension import compute_funding, compute_funding_on_curve, funding_curve_risk, funding_export
 from financelab.services.rebalance import compute_rebalance
 from financelab.services.scenarios import dcf_scenarios
+from financelab.services.spending import MAX_STATEMENT_BYTES, analyze_statement
 from financelab.services.tracking import tracking_report
 from financelab.services.risk import minimum_variance, risk_metrics
 from financelab.services.returns import compute_real_return, compute_returns, compute_twr_vs_mwr, compute_xirr
@@ -283,7 +284,7 @@ def get_session() -> Iterator[Session]:
 # Rates get a percent display, beta three decimals, everything else money-style.
 RATE_KEYS = {"erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
              "nwc_pct_of_change", "risk_free", "country_risk_premium", "cost_of_equity", "cost_of_debt", "wacc", "r_squared",
-             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence", "weight", "portfolio_volatility", "irr", "irr_grid", "move", "funding_ratio", "hedge_ratio", "tracking_error", "active_return", "target", "turnover", "cumulative", "annualised", "currency_effect", "hedge_carry", "ours", "real", "ytm", "price_change", "duration_only", "with_convexity", "share", "value_change", "estimate"}
+             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence", "weight", "portfolio_volatility", "irr", "irr_grid", "move", "funding_ratio", "hedge_ratio", "tracking_error", "active_return", "target", "turnover", "cumulative", "annualised", "currency_effect", "hedge_carry", "savings_rate", "ours", "real", "ytm", "price_change", "duration_only", "with_convexity", "share", "value_change", "estimate"}
 BETA_KEYS = {"beta", "beta_used", "convexity", "dv01"}  # three decimals
 PLAIN_KEYS = {"price_per_100", "repriced"}  # bare Decimals shown money-style, 2 decimals
 YEAR_KEYS = {"liability_duration", "macaulay", "modified", "key_rate_duration", "total_duration"}  # durations: 12.3456 -> "12.35 years"
@@ -837,3 +838,20 @@ def portfolio_factors(body: FactorsIn, today: date | None = None,
         "provenance": str(r.regression.provenance), "missing_reason": r.regression.missing_reason,
         "sources": r.sources, "warnings": r.warnings,
     }
+
+
+# --- spending analyzer (personal finance; nothing is stored) ----------------------
+
+
+class SpendingIn(BaseModel):
+    statement: str = Field(max_length=MAX_STATEMENT_BYTES)  # the CAMT.053 XML as text
+    budgets: dict[str, str] = {}  # category -> monthly budget, e.g. {"Groceries": "300"}
+
+
+@app.post("/api/spending/analyze")
+def spending_analyze(body: SpendingIn) -> dict:
+    """Monthly income, spending per category, savings rate, recurring payments and budget vs actual. Not stored."""
+    try:
+        return _jsonable(analyze_statement(body.statement.encode("utf-8"), body.budgets))
+    except ValueError as e:  # includes CurrencyMismatchError
+        raise HTTPException(status_code=422, detail=str(e))

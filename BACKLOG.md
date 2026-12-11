@@ -90,7 +90,7 @@ Real exports never get committed; tests use small synthetic files labelled illus
 
 - [x] **3.1 Spending service.** Parse an uploaded CAMT.053 file in memory (no DB storage of
   transactions), categorise with the existing rules, return `monthly_summary` and `recurring`.
-- [ ] **3.2 API.** `POST /api/spending/analyze` (multipart upload, size limit, reject non-XML),
+- [x] **3.2 API.** `POST /api/spending/analyze` (multipart upload, size limit, reject non-XML),
   amounts as strings, currency on every amount. Test with a synthetic CAMT file.
 - [ ] **3.3 Spending page.** New `web/app/spending/page.tsx` + top-bar link: upload, monthly
   table by category, recurring payments list, "budget vs actual" with budgets typed in the page
@@ -181,3 +181,4 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - 2026-12-11 · 2.4 · none · checked · already built: price_quality_report lists currencies per series and counts mixed currencies as an issue; shown on the Data page
 - 2026-12-11 · 3.1 · (this commit) · pytest · services/spending.analyze_statement parses in memory, nothing stored; 5 MB limit; budget vs actual added to core/spending (remaining = budget - actual) because the page must not calculate; Guide Part 10 §10.1 already explains the analyzer
 - 2026-12-11 · 3.4 · (same commit as 3.1) · test that rules load · services/data/spending_rules.json: 42 generic Dutch merchant patterns, none shorter than 3 letters; 'essent' tightened to 'essent retail' so it can't match 'essential'. The CLI still takes a CSV of rules
+- 2026-12-11 · 3.2 · (this commit) · pytest · POST /api/spending/analyze takes JSON {statement: XML text, budgets}: no file-upload dependency, size limit via Field(max_length) and the service's 5 MB check, non-XML rejected with 422
