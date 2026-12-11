@@ -17,7 +17,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from financelab.db.models import MacroObservation, Rate
-from financelab.ingestion.market import _attempt
+from financelab.ingestion.audit import attempt
 from financelab.providers import ecb
 
 HISTORY_YEARS = 2
@@ -155,9 +155,10 @@ def main(argv: list[str]) -> int:
     today = date.today()
     with get_sessionmaker().begin() as session:
         results = {
-            "euro AAA yield curve": _attempt(session, lambda: ingest_curve(session, today=today)),
-            "ECB deposit facility rate": _attempt(session, lambda: ingest_policy_rate(session)),
-            "SPF inflation expectations": _attempt(session, lambda: ingest_spf(session, today=today)),
+            "euro AAA yield curve": attempt(session, "ECB euro AAA yield curve", lambda: ingest_curve(session, today=today)),
+            "ECB deposit facility rate": attempt(session, "ECB deposit facility rate", lambda: ingest_policy_rate(session)),
+            "SPF inflation expectations": attempt(session, "ECB SPF inflation expectations",
+                                                  lambda: ingest_spf(session, today=today)),
         }
     for name, status in results.items():
         print(f"{name}: {status}")

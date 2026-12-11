@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 from financelab.db.models import Company, Price, Rate
 from financelab.ingestion.edgar import normalize_ticker
 from financelab.providers import damodaran, ecb, treasury, yahoo
+from financelab.ingestion.audit import attempt
 
 REAL_SOURCE = "yahoo-finance (unofficial, personal use)"
 ADJUSTED_SOURCE = "yahoo-finance adjusted (unofficial, personal use)"
@@ -147,15 +148,6 @@ def _load_erp(session: Session, erp_xlsx: Callable) -> None:
     session.execute(insert(Rate).values(rows).on_conflict_do_nothing(constraint="uq_rates_series_date_source"))
 
 
-def _attempt(session: Session, load: Callable[[], None]) -> str:
-    try:
-        with session.begin_nested():  # a failed part rolls back alone
-            load()
-        return "ok"
-    except Exception as e:  # any provider failure becomes a reason the user sees, never a crash
-        return f"missing ({e})"
-
-
 def _load_eur_rate(session: Session, ecb_csv: Callable, today: date) -> None:
     from financelab.ingestion import ecb as ecb_ingestion  # here, not at the top: ecb.py imports this module
     ecb_ingestion.ingest_curve(session, fetch=ecb_csv, today=today)  # the 10-year point is the euro risk-free rate
@@ -169,10 +161,11 @@ def ingest_market(session: Session, ticker: str, *, currency: str = "USD", close
     rate = (lambda: _load_eur_rate(session, ecb_csv, today)) if currency == "EUR" else (
         lambda: _load_rate(session, treasury_csv, today))
     return MarketResult(
-        price=_attempt(session, lambda: _load_close(session, ticker, close, currency)),
-        adjusted=_attempt(session, lambda: _load_adjusted(session, ticker, weekly, currency)),
-        rate=_attempt(session, rate),
-        erp=_attempt(session, lambda: _load_erp(session, erp_xlsx)),
+        price=attempt(session, f"Yahoo daily closes {ticker}", lambda: _load_close(session, ticker, close, currency)),
+        adjusted=attempt(session, f"Yahoo weekly adjusted closes {ticker}",
+                         lambda: _load_adjusted(session, ticker, weekly, currency)),
+        rate=attempt(session, "ECB euro AAA yield curve" if currency == "EUR" else "US Treasury 10-year yield", rate),
+        erp=attempt(session, "Damodaran equity risk premium", lambda: _load_erp(session, erp_xlsx)),
     )
 
 

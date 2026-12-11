@@ -18,7 +18,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from financelab.db.models import MacroObservation
-from financelab.ingestion.market import _attempt
+from financelab.ingestion.audit import attempt
 from financelab.providers import eurostat
 
 GEOS = ("NL", "EA21")  # EA21: today's 21 members over the whole history, so the series doesn't jump when one joins
@@ -143,8 +143,10 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 2
     with get_sessionmaker().begin() as session:
-        results = {i.label: _attempt(session, lambda i=i: ingest_indicator(session, i)) for i in INDICATORS}
-        results |= {f"government {dataset}": _attempt(session, lambda f=(dataset, key, items): ingest_fiscal(session, *f))
+        results = {i.label: attempt(session, f"Eurostat {i.label}", lambda i=i: ingest_indicator(session, i))
+                   for i in INDICATORS}
+        results |= {f"government {dataset}": attempt(session, f"Eurostat government {dataset}",
+                                                     lambda f=(dataset, key, items): ingest_fiscal(session, *f))
                     for dataset, key, items in FISCAL}
     for name, status in results.items():
         print(f"{name}: {status}")

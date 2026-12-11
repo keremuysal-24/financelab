@@ -11,7 +11,7 @@ One filing holds the reported year and the comparative year before it.
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy import func, select
@@ -21,6 +21,7 @@ from financelab.db.models import Company, FinancialFact
 
 from financelab.ingestion.edgar import store_company
 from financelab.providers.xbrl_filings import BASE_URL, ENTITY_FILINGS_URL, ENTITY_URL, entity_search_url, fetch_json
+from financelab.ingestion.audit import record_import
 
 IFRS = "ifrs-full"
 # Company extension tags read the way an analyst maps a company's own accounts: one by one, after checking
@@ -129,6 +130,7 @@ def reporting_currency(rows: list[dict]) -> str:
 def ingest_company(session: Session, ticker: str, lei: str, fetch: Callable[[str], dict] = fetch_json,
                    reread: bool = False) -> IngestResult:
     """Look up, validate and load one company. Raises ValueError (with a readable reason) before touching the DB."""
+    started = datetime.now(timezone.utc)
     ticker, lei = ticker.strip().upper(), lei.strip().upper()
     if len(lei) != 20 or not lei.isalnum():
         raise ValueError(f"{lei} is not an LEI (20 letters and digits)")
@@ -140,6 +142,7 @@ def ingest_company(session: Session, ticker: str, lei: str, fetch: Callable[[str
     rows = company_rows(lei, fetch, skip=frozenset() if reread else frozenset(stored))
     known = session.get(Company, lei)
     if not rows:  # nothing new since the last load
+        record_import(session, f"ESEF {ticker} ({lei})", started, rows=0, added=0)
         return IngestResult(ticker, lei, known.name, known.currency, 0, sum(stored.values()))
     currency = reporting_currency(rows)
     if known is not None and known.currency != currency:
@@ -149,6 +152,7 @@ def ingest_company(session: Session, ticker: str, lei: str, fetch: Callable[[str
                    name=entity["attributes"]["name"], sic=None, fiscal_year_end=last_end.strftime("%m%d"),
                    source=ENTITY_URL.format(lei=lei))
     inserted = store_company(session, company, rows)
+    record_import(session, f"ESEF {ticker} ({lei})", started, rows=len(rows), added=inserted)
     not_reread = 0 if reread else sum(stored.values())
     return IngestResult(ticker, lei, company["name"], currency, inserted, len(rows) - inserted + not_reread)
 

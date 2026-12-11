@@ -12,7 +12,7 @@ from financelab.core.factors import Regression, monthly_returns, regress
 from financelab.core.values import Provenance, Tagged
 from financelab.db.models import Price, Rate
 from financelab.ingestion import factors as data
-from financelab.ingestion.market import _attempt
+from financelab.ingestion.audit import attempt
 from financelab.providers import ecb, french, yahoo
 
 WINDOW_MONTHS = 60
@@ -47,7 +47,7 @@ def factor_regression(session: Session, symbol: str, today: date, *, prices: Cal
     warnings = []
 
     def refresh(what: str, load: Callable[[], None]) -> str:
-        status = _attempt(session, load)
+        status = attempt(session, f"{what} ({symbol})" if what == "Prices" else what, load)
         if status != "ok":
             warnings.append(f"{what} not refreshed, using stored data: {status}")
         return status

@@ -6,7 +6,7 @@ CSV columns: symbol,date,close,currency   (date as YYYY-MM-DD)
 
 import sys
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from financelab.core.values import parse_decimal
 from financelab.db.models import Price
 from financelab.providers.csv_file import read_csv_rows
+from financelab.ingestion.audit import record_import
 
 REQUIRED_COLUMNS = ("symbol", "date", "close", "currency")
 MAX_DECIMALS = 6  # matches Numeric(20, 6); more would be silently rounded by Postgres
@@ -75,6 +76,7 @@ def load_prices(session: Session, rows: list[dict]) -> int:
 
 def import_csv(session: Session, path: Path) -> tuple[int, int, list[RowError]]:
     """All or nothing: returns (inserted, skipped, errors); nothing is loaded if there are errors."""
+    started = datetime.now(timezone.utc)
     columns, raw_rows = read_csv_rows(path)
     missing = [c for c in REQUIRED_COLUMNS if c not in columns]
     if missing:
@@ -83,6 +85,7 @@ def import_csv(session: Session, path: Path) -> tuple[int, int, list[RowError]]:
     if errors:
         return 0, 0, errors
     inserted = load_prices(session, rows)
+    record_import(session, f"price CSV {path.name}", started, rows=len(rows), added=inserted)
     return inserted, len(rows) - inserted, []
 
 

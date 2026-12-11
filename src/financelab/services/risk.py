@@ -17,7 +17,8 @@ from financelab.core.risk import (
 from financelab.core.values import Provenance, Tagged
 from financelab.db.models import Price, Rate
 from financelab.ingestion import ecb as ecb_data
-from financelab.ingestion.market import ADJUSTED_SOURCE, _attempt
+from financelab.ingestion.audit import attempt
+from financelab.ingestion.market import ADJUSTED_SOURCE
 from financelab.providers import ecb
 from financelab.services.company_valuation import _adjusted, _risk_free
 
@@ -115,7 +116,7 @@ def conversion_note(status: str) -> str:
 
 
 def _usd_per_eur(session: Session, today: date, fx) -> tuple[dict[date, Decimal], str]:
-    status = _attempt(session, lambda: ecb_data.ingest_eurusd_daily(session, today, fetch=fx))
+    status = attempt(session, "ECB EUR/USD reference rate", lambda: ecb_data.ingest_eurusd_daily(session, today, fetch=fx))
     rates = dict(session.execute(select(Rate.rate_date, Rate.value).where(
         Rate.series == ecb_data.FX_DAILY_SERIES, Rate.source == ecb_data.FX_DAILY_SOURCE)).all())
     if not rates:

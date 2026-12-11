@@ -6,7 +6,7 @@ CBS index, CBS inflation, our inflation from the index, and whether they agree.
 """
 
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy.dialects.postgresql import insert
@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from financelab.db.models import MacroObservation
 from financelab.providers import cbs
+from financelab.ingestion.audit import record_import
 
 CPI_TABLE = "86141NED"  # Consumentenprijzen; CPI 2025=100 (replaced 83131NED, 2015=100, stopped Dec 2025)
 ALL_SPENDING = "T001112  "  # "Alle bestedingen": the headline CPI. CBS pads this key with two spaces.
@@ -49,6 +50,7 @@ def fetch_cpi() -> list[dict]:
 
 def load_cpi(session: Session, fetch: Callable[[], list[dict]] = fetch_cpi) -> tuple[dict, dict]:
     """Store the CPI index and CBS's inflation rate; returns both as {month: value} (inflation as a fraction)."""
+    started = datetime.now(timezone.utc)
     rows = fetch()
     index = parse_monthly(rows, "CPI_1")
     inflation = {m: v / 100 for m, v in parse_monthly(rows, "JaarmutatieCPI_5").items()}
@@ -58,6 +60,7 @@ def load_cpi(session: Session, fetch: Callable[[], list[dict]] = fetch_cpi) -> t
               for s, u, data in ((CPI_SERIES, CPI_UNIT, index), (INFLATION_SERIES, "fraction", inflation))
               for m, v in data.items()]
     _upsert(session, values)
+    record_import(session, f"CBS {CPI_TABLE} CPI", started, rows=len(values))
     return index, inflation
 
 
@@ -76,6 +79,7 @@ def fetch_house_prices() -> list[dict]:
 
 def load_house_prices(session: Session, fetch: Callable[[], list[dict]] = fetch_house_prices) -> dict[date, Decimal]:
     """Store CBS's house price index, its year-on-year change, monthly sales and the average price; returns the index."""
+    started = datetime.now(timezone.utc)
     rows = fetch()
     index = parse_monthly(rows, "PrijsindexVerkoopprijzen_1")
     if not index:
@@ -86,8 +90,10 @@ def load_house_prices(session: Session, fetch: Callable[[], list[dict]] = fetch_
         (HOUSE_SALES, "count", parse_monthly(rows, "VerkochteWoningen_4")),
         (HOUSE_AVG_PRICE, "EUR", parse_monthly(rows, "GemiddeldeVerkoopprijs_7")),
     )
-    _upsert(session, [dict(series=s, period=m, value=v, unit=u, provenance="SOURCED", source=HOUSE_SOURCE)
-                      for s, u, data in series for m, v in data.items()])
+    values = [dict(series=s, period=m, value=v, unit=u, provenance="SOURCED", source=HOUSE_SOURCE)
+              for s, u, data in series for m, v in data.items()]
+    _upsert(session, values)
+    record_import(session, f"CBS {HOUSE_TABLE} house prices", started, rows=len(values))
     return index
 
 

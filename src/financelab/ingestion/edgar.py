@@ -7,7 +7,7 @@ Needs SEC_USER_AGENT in the environment (your name and email; the SEC requires i
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy.dialects.postgresql import insert
@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from financelab.db.models import Company, FinancialFact
 from financelab.providers.sec_edgar import FACTS_URL, SUBMISSIONS_URL, TICKERS_URL, fetch_json
+from financelab.ingestion.audit import record_import
 
 # Every concept the valuation may use (see the design's "Picking figures" section).
 WANTED_CONCEPTS: dict[str, tuple[str, ...]] = {
@@ -111,6 +112,7 @@ def store_company(session: Session, company: dict, rows: list[dict]) -> int:
 
 def ingest_company(session: Session, ticker: str, fetch: Callable[[str], dict] = fetch_json) -> IngestResult:
     """Look up, validate and load one company. Raises ValueError (with a readable reason) before touching the DB."""
+    started = datetime.now(timezone.utc)
     ticker = normalize_ticker(ticker)
     cik = find_cik(fetch(TICKERS_URL), ticker)
     if cik is None:
@@ -129,6 +131,7 @@ def ingest_company(session: Session, ticker: str, fetch: Callable[[str], dict] =
                    sic=sic, fiscal_year_end=sub.get("fiscalYearEnd") or None,
                    source=SUBMISSIONS_URL.format(cik=cik))
     inserted = store_company(session, company, rows)
+    record_import(session, f"SEC EDGAR {ticker}", started, rows=len(rows), added=inserted)
     return IngestResult(ticker, cik, company["name"], inserted, len(rows) - inserted)
 
 

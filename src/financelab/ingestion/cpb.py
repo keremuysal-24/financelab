@@ -13,7 +13,7 @@ import sys
 import zipfile
 import xml.etree.ElementTree as ET  # safe here: never fetches external entities; expat >= 2.4 caps entity expansion
 from collections.abc import Callable
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import delete
@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session
 
 from financelab.db.models import MacroObservation
 from financelab.providers import cpb
+from financelab.ingestion.audit import record_import
 
 VARIABLES = {  # name -> how CPB labels the row in Bijlage 1 (wording shifts a little between rounds)
     "GDP": r"^Bruto binnenlands product \(bbp\s*[,;]\s*economische groei\)",
@@ -113,6 +114,7 @@ def _upsert(session: Session, values: list[dict]) -> None:
 def ingest_cpb(session: Session, *, fetch: Callable[[str], bytes] = cpb.workbook,
                rounds: tuple = cpb.MEV_ROUNDS) -> tuple[int, int]:
     """Store every round's h = 0 and h = 1 forecasts and both outcome vintages; returns (forecasts, outcomes)."""
+    started = datetime.now(timezone.utc)
     forecasts, first, seen = [], [], set()
     rounds = sorted(rounds, key=lambda r: r[1])
     for name, published, path in rounds:
@@ -142,6 +144,7 @@ def ingest_cpb(session: Session, *, fetch: Callable[[str], bytes] = cpb.workbook
     session.execute(delete(MacroObservation).where(MacroObservation.series.in_(
         [outcome_series(v, k) for v in VARIABLES for k in ("latest", "first")])))
     _upsert(session, latest + first)
+    record_import(session, "CPB MEV forecasts and outcomes", started, rows=len(forecasts) + len(latest) + len(first))
     return len(forecasts), len(latest) + len(first)
 
 

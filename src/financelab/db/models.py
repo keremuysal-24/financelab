@@ -126,3 +126,22 @@ class MacroObservation(Base):
     provenance: Mapped[str] = mapped_column(String(10))
     source: Mapped[str | None] = mapped_column(String(200))
     loaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ImportRun(Base):
+    """One load from an external source: what was loaded, when, how many rows, and whether it worked.
+
+    `rows` and `added` are None when the loader doesn't count them (never 0, which would claim nothing came in).
+    """
+
+    __tablename__ = "import_runs"
+    __table_args__ = (CheckConstraint("status IN ('ok', 'failed')", name="ck_import_runs_status"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    dataset: Mapped[str] = mapped_column(String(200))  # e.g. "ECB euro AAA yield curve", "SEC EDGAR AAPL"
+    status: Mapped[str] = mapped_column(String(10))
+    rows: Mapped[int | None]  # rows received from the source (new or already stored)
+    added: Mapped[int | None]  # rows that were new, when the loader can tell
+    error: Mapped[str | None] = mapped_column(String(500))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

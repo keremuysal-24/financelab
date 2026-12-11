@@ -14,7 +14,7 @@ from financelab.core.values import Tagged
 from financelab.db.models import Price, Rate
 from financelab.ingestion import ecb as ecb_data
 from financelab.ingestion import factors as data
-from financelab.ingestion.market import _attempt
+from financelab.ingestion.audit import attempt
 from financelab.providers import ecb, french, yahoo
 
 WINDOW_MONTHS = 60
@@ -51,7 +51,7 @@ def hedge_report(session: Session, symbol: str, today: date, *, prices: Callable
     warnings = []
 
     def refresh(what: str, load: Callable[[], object]) -> str:
-        status = _attempt(session, load)
+        status = attempt(session, f"{what} ({symbol})" if what == "Prices" else what, load)
         if status != "ok":
             warnings.append(f"{what} not refreshed, using stored data: {status}")
         return status
