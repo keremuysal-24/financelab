@@ -25,6 +25,8 @@ from financelab.reports.dcf_workbook import dcf_workbook
 from financelab.reports.scenarios_workbook import scenarios_workbook
 from financelab.reports.football_field_workbook import football_field_workbook
 from financelab.reports.risk_workbook import risk_workbook
+from financelab.reports.cpb_forecasts_workbook import cpb_forecasts_workbook
+from financelab.ingestion.cpb import LICENCE as CPB_LICENCE
 from financelab.services.company_snapshot import company_snapshot
 from financelab.services.comps import compute_comps
 from financelab.services.data_quality import data_inventory, price_quality_report, recent_imports
@@ -690,6 +692,19 @@ def macro_cpb_forecasts(session: Session = Depends(get_session, scope="function"
         return _jsonable(cpb_forecast_accuracy(session))
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+@app.get("/api/macro/cpb-forecasts.xlsx")
+def macro_cpb_forecasts_xlsx(session: Session = Depends(get_session, scope="function")) -> Response:
+    """The CPB forecast track record as an Excel workbook: errors, ME, MAE, RMSE and Theil's U as formulas."""
+    try:
+        tracks = cpb_forecast_accuracy(session)
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    buf = BytesIO()
+    cpb_forecasts_workbook(tracks, f"Forecasts: CPB September rounds; outcomes: CBS via CPB ({CPB_LICENCE}).").save(buf)
+    return Response(buf.getvalue(), media_type=XLSX,
+                    headers={"Content-Disposition": 'attachment; filename="cpb-forecast-accuracy.xlsx"'})
+
 
 # --- data --------------------------------------------------------------------
 

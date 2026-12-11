@@ -143,7 +143,7 @@ Real exports never get committed; tests use small synthetic files labelled illus
   HICP) and r* (ASSUMPTION), show the band of rule rates vs the actual ECB deposit rate.
 - [x] **6.2 Real rate chart for NL.** Nominal 10y Dutch yield minus expected inflation (state
   which proxy and label it), next to the euro area one already built.
-- [ ] **6.3 CPB forecast error table export.** Excel sheet with forecast, outcome, error,
+- [x] **6.3 CPB forecast error table export.** Excel sheet with forecast, outcome, error,
   mean error, RMSE and Theil's U (already in core) as formulas.
 
 ## Phase 7: Reports and polish
@@ -197,3 +197,4 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - 2026-12-11 · 5.5 · (this commit) · pytest; a real KO workbook from the local API, each formula recomputed in Python from its Prices sheet (all 7 match; no LibreOffice here to recalculate the file itself) · Prices sheet (closes in blue, return/peak/drawdown formulas) + Risk sheet (rf and confidence as inputs, every figure a formula with FinanceLab's value and a Check); k uses ROUND before CEILING so 260 x 5% stays 13 in float; risk window logic shared with risk_metrics; input checks shared by /risk and /risk.xlsx
 - 2026-12-11 · 6.1 · (this commit) · pytest (571), web lint+build, browser (core Nov 2026 2.40% -> band 2.60%-3.60% vs deposit rate 2.50%) · Guide §7.6 variants first; core HICP = Eurostat prc_hicp_minr TOT_X_NRG_FOOD (same dataset and CC BY 4.0 licence as headline; loaded into the local DB, EA21 + NL from 2015); r* range gives a shaded band (blank high end = no band); 'actual - rule' still measured against the low r*
 - 2026-12-11 · 6.2 · (this commit) · pytest (572), web lint+build, browser (Nov 2026: NL 3.39% nominal -> 1.35% real, euro area 3.96% -> 1.90%) · Guide §7.6c first; nominal = ECB IRS long-term convergence yield (NL and U2, same definition, monthly since 2015; ECB reuse terms already recorded in providers/ecb.py); proxy = SPF longer-term euro area HICP expectation, latest round before each month, labelled on the page; history starts at the first stored SPF round (2024-01); ECB _period now reads YYYY-MM
+- 2026-12-11 · 6.3 · (this commit) · pytest (573), web lint+build, real workbook from the local API recomputed in Python (6 sheets, all figures match), browser link returns the xlsx · concept already in Guide §7.8, no new text; one sheet per variable x horizon; forecast/outcome/naive in blue, missing values blank (not 0); errors, MAE, RMSE via SUMSQ/COUNT and Theil's U as formulas, no array formulas; plain download link shown only after the data loaded

@@ -882,6 +882,8 @@ function CpbForecasts() {
       {!tracks && !error && <p className="tool-hint">Loading…</p>}
       {tracks && t && (
         <>
+          {/* shown only once the same data has loaded, so the download won't hit an empty database */}
+          <p><a className="tool-button" href="/api/macro/cpb-forecasts.xlsx" download>Download Excel (formulas)</a></p>
           <table className="tool-table">
             <thead>
               <tr><th scope="col">Forecast</th><th scope="col">n</th><th scope="col">Bias (ME)</th><th scope="col">MAE</th><th scope="col">RMSE</th><th scope="col">Naive RMSE</th><th scope="col">Theil&apos;s U</th><th scope="col">RMSE vs latest</th></tr>
