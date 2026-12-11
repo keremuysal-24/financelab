@@ -5,15 +5,18 @@ Run: .venv/bin/uvicorn financelab.api.app:app --port 8010
 """
 
 import dataclasses
+import os
 from collections.abc import Iterator
 from datetime import date
 from decimal import Decimal
 from functools import cache
 from io import BytesIO
 
-from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
+from sqlalchemy.exc import UnboundExecutionError
+from sqlalchemy.orm import Session, sessionmaker
 
 from financelab.core.valuation import GROWTH_STEPS, WACC_STEPS
 from financelab.core.values import Money, Tagged
@@ -47,6 +50,11 @@ from financelab.services.returns import compute_real_return, compute_returns, co
 from financelab.services.valuation import compute_dcf
 
 app = FastAPI(title="FinanceLab API")
+
+
+@app.exception_handler(UnboundExecutionError)
+def _no_database(request: Request, exc: UnboundExecutionError) -> JSONResponse:
+    return JSONResponse(status_code=503, content={"detail": "No database configured: set DATABASE_URL (see .env.example)"})
 
 
 class TaggedOut(BaseModel):
@@ -226,6 +234,10 @@ def valuation_lbo_xlsx(body: LboIn) -> Response:
 
 @cache
 def _sessions():
+    # No DATABASE_URL: an unbound session, so endpoints that never query (a typed yield) still work;
+    # the first query raises UnboundExecutionError, answered as a 503 below.
+    if not os.environ.get("DATABASE_URL"):
+        return sessionmaker()
     return get_sessionmaker()  # one engine per process, not per request
 
 

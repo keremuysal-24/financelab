@@ -1,5 +1,8 @@
+import os
 from datetime import date
 from decimal import Decimal
+
+import pytest
 
 from fastapi.testclient import TestClient
 
@@ -275,3 +278,9 @@ def test_portfolio_min_variance_as_strings(monkeypatch):
     assert seen["s"] == ["A", " b"]  # the service trims and upper-cases
     assert body["assets"][0]["weight"] == {**body["assets"][0]["weight"], "value": "0.8", "display": "80.00%"}
     assert body["portfolio_volatility"]["display"] == "8.94%"
+
+
+@pytest.mark.skipif(bool(os.environ.get("DATABASE_URL")), reason="checks the no-database path")
+def test_endpoint_needing_the_database_is_503_without_one():
+    r = TestClient(app).get("/api/data/inventory")
+    assert r.status_code == 503 and "DATABASE_URL" in r.json()["detail"]
