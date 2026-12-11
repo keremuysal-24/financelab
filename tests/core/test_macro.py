@@ -125,3 +125,15 @@ def test_theil_u_hand_checkable():
     # guide 7.8: CPB errors +2, +2, -2, +2 points (RMSE 2); naive errors +4, +4, -4, +4 (RMSE 4) -> U = 2 / 4 = 0.5
     assert theil_u(Decimal("0.02"), Decimal("0.04")).value == Decimal("0.5")
     assert theil_u(Decimal("0.02"), Decimal("0")).missing_reason
+
+
+def test_breakeven_and_interpolation_guide_example():
+    # guide 7.6c breakeven, illustrative: nominal 3.0%, real 1.0% -> 1.03/1.01 - 1 = 1.98%;
+    # 6.25 years between 3.00% at 6y and 3.08% at 7y -> 3.02%
+    import pytest
+    from financelab.core.macro import breakeven_inflation, interpolate_yield
+    be = breakeven_inflation(Decimal("0.03"), Decimal("0.01"))
+    assert round(be.value, 6) == Decimal("0.019802") and be.provenance == Provenance.CALCULATED
+    assert interpolate_yield(Decimal("6.25"), (Decimal(6), Decimal("0.03")), (Decimal(7), Decimal("0.0308"))) == Decimal("0.0302")
+    with pytest.raises(ValueError, match="not between"):
+        interpolate_yield(Decimal("7.5"), (Decimal(6), Decimal("0.03")), (Decimal(7), Decimal("0.0308")))

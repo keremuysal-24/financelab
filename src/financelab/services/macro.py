@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from financelab.services.parsing import number
 
 from financelab.core.macro import (
-    ForecastErrors, PeriodInflation, debt_path, debt_stabilising_balance, debt_year, forecast_errors, gap, theil_u, period_inflation, taylor_rule, term_spread,
+    ForecastErrors, PeriodInflation, breakeven_inflation, interpolate_yield, debt_path, debt_stabilising_balance, debt_year, forecast_errors, gap, theil_u, period_inflation, taylor_rule, term_spread,
     year_on_year,
 )
 from financelab.core.returns import real_return, years_before
@@ -21,6 +21,9 @@ from financelab.ingestion.cbs import CPI_SERIES, CPI_UNIT, INFLATION_SERIES, SOU
 from financelab.ingestion.cpb import LABELS as CPB_LABELS, VARIABLES as CPB_VARIABLES, forecast_series, outcome_series
 from financelab.ingestion.ecb import (
     DFR_SERIES, DFR_SOURCE, SPF_SERIES, SPF_SOURCE, curve_series, curve_source, long_rate_series, long_rate_source,
+)
+from financelab.ingestion.bundesbank import (
+    CURVE_YEARS, LINKER_MATURITY, LINKER_SERIES, LINKER_SOURCE, curve_series as bund_series, curve_source as bund_source,
 )
 from financelab.ingestion.eurostat import (
     CORE_HICP,
@@ -135,56 +138,107 @@ def euro_real_policy_rate(session: Session, today: date) -> RealPolicyRate:
 @dataclass(frozen=True)
 class RealLongPoint:
     month: date
-    expected_inflation: Decimal  # SPF longer-term, latest round on or before the month
+    expected_inflation: Decimal  # survey: latest SPF round on or before the month; market: breakeven at the month's end
     nl_real: Decimal | None  # real 10y yield, CALCULATED; None if the nominal yield is missing that month
     euro_area_real: Decimal | None
 
 
 @dataclass(frozen=True)
+class Breakeven:
+    day: date
+    maturity: Decimal  # years left on the linker
+    nominal: Tagged[Decimal]  # CALCULATED: Bund curve interpolated at that maturity
+    real: Tagged[Decimal]  # SOURCED: the linker's yield
+    breakeven: Tagged[Decimal]  # CALCULATED, Fisher
+
+
+@dataclass(frozen=True)
 class RealLongRates:
-    month: date  # latest month with both yields and an SPF round
+    month: date  # latest month with both yields and an expected-inflation figure
+    deflator: str  # "survey" or "market"
     nl_nominal: Tagged[Decimal]  # SOURCED
     euro_area_nominal: Tagged[Decimal]  # SOURCED
-    expected_inflation: Tagged[Decimal]  # SOURCED, used as a proxy (see Guide 7.6c)
+    expected_inflation: Tagged[Decimal]  # survey: SOURCED proxy; market: CALCULATED breakeven (see Guide 7.6c)
     nl_real: Tagged[Decimal]  # CALCULATED, Fisher
     euro_area_real: Tagged[Decimal]  # CALCULATED, Fisher
-    history: list[RealLongPoint]  # oldest first, from the first stored SPF round
+    breakeven: Breakeven | None  # the inputs behind the market figure; None for the survey
+    history: list[RealLongPoint]  # oldest first, from the first month with an expected-inflation figure
 
 
-def real_long_rates(session: Session, today: date) -> RealLongRates:
-    """Nominal 10y yields for NL and the euro area deflated by SPF longer-term expected inflation (a proxy).
-    Raises LookupError if the yields or the survey aren't stored."""
+def breakeven_history(session: Session, today: date) -> list[Breakeven]:
+    """Daily breakeven inflation from the inflation-linked Bund and the Bund curve, oldest first (Guide 7.6c)."""
+    real = dict(session.execute(select(Rate.rate_date, Rate.value).where(
+        Rate.series == LINKER_SERIES, Rate.rate_date <= today)).all())
+    curve: dict[int, dict[date, Decimal]] = {y: dict(session.execute(select(Rate.rate_date, Rate.value).where(
+        Rate.series == bund_series(y), Rate.rate_date <= today)).all()) for y in CURVE_YEARS}
+    out = []
+    for d in sorted(real):
+        t = Decimal((LINKER_MATURITY - d).days) / Decimal("365.25")
+        lo, hi = int(t), int(t) + 1
+        if lo not in curve or hi not in curve or d not in curve[lo] or d not in curve[hi]:
+            continue  # no curve point either side that day: skip, never guess
+        nominal = interpolate_yield(t, (Decimal(lo), curve[lo][d]), (Decimal(hi), curve[hi][d]))
+        out.append(Breakeven(
+            d, t.quantize(Decimal("0.01")), Tagged(nominal, Provenance.CALCULATED, f"Bund curve interpolated at {t:.2f} years ({bund_source(lo)})"),
+            Tagged(real[d], Provenance.SOURCED, LINKER_SOURCE),
+            replace(breakeven_inflation(nominal, real[d]), source="Fisher: (1 + nominal) / (1 + real) - 1")))
+    return out
+
+
+def real_long_rates(session: Session, today: date, deflator: str = "survey") -> RealLongRates:
+    """Nominal 10y yields for NL and the euro area deflated by expected inflation: the SPF longer-term survey (a proxy)
+    or the market's breakeven from inflation-linked Bunds. Raises ValueError on a bad deflator, LookupError if data
+    is missing."""
+    if deflator not in ("survey", "market"):
+        raise ValueError("Expected inflation: survey or market")
     nominal = {g: dict(session.execute(select(Rate.rate_date, Rate.value).where(
         Rate.series == long_rate_series(g), Rate.rate_date <= today)).all()) for g in ("NL", "U2")}
-    surveys = sorted(session.execute(select(MacroObservation.period, MacroObservation.value).where(
-        MacroObservation.series == SPF_SERIES + "LT", MacroObservation.period <= today)).all())
     if not nominal["NL"] or not nominal["U2"]:
         raise LookupError("no 10-year yields loaded yet: run python -m financelab.ingestion.ecb")
-    if not surveys:
-        raise LookupError("no SPF longer-term expectation loaded yet: run python -m financelab.ingestion.ecb")
 
-    def expected(m: date) -> tuple[date, Decimal] | None:
-        known = [(p, v) for p, v in surveys if p <= m]
-        return known[-1] if known else None
+    if deflator == "survey":
+        surveys = sorted(session.execute(select(MacroObservation.period, MacroObservation.value).where(
+            MacroObservation.series == SPF_SERIES + "LT", MacroObservation.period <= today)).all())
+        if not surveys:
+            raise LookupError("no SPF longer-term expectation loaded yet: run python -m financelab.ingestion.ecb")
+
+        def expected(m: date) -> Decimal | None:
+            known = [v for p, v in surveys if p <= m]
+            return known[-1] if known else None
+    else:
+        days = breakeven_history(session, today)
+        if not days:
+            raise LookupError("no breakeven inputs loaded yet: run python -m financelab.ingestion.bundesbank")
+        month_end = {date(b.day.year, b.day.month, 1): b for b in days}  # later days overwrite: the month's last one
+
+        def expected(m: date) -> Decimal | None:
+            return month_end[m].breakeven.value if m in month_end else None
 
     def real(n: Decimal | None, e: Decimal) -> Decimal | None:
         return None if n is None else real_return(n, e).value
 
-    history = [RealLongPoint(m, e[1], real(nominal["NL"].get(m), e[1]), real(nominal["U2"].get(m), e[1]))
-               for m in sorted(set(nominal["NL"]) | set(nominal["U2"])) if (e := expected(m))]
+    history = [RealLongPoint(m, e, real(nominal["NL"].get(m), e), real(nominal["U2"].get(m), e))
+               for m in sorted(set(nominal["NL"]) | set(nominal["U2"])) if (e := expected(m)) is not None]
     both = [p for p in history if p.nl_real is not None and p.euro_area_real is not None]
     if not both:
-        raise LookupError("no month has both 10-year yields and an SPF round")
+        raise LookupError("no month has both 10-year yields and an expected-inflation figure")
     m = both[-1].month
-    survey, pi = expected(m)
+    pi = expected(m)
+    if deflator == "survey":
+        survey = max(p for p, _ in surveys if p <= m)
+        expected_tag = Tagged(pi, Provenance.SOURCED, f"{SPF_SOURCE}, longer term, {survey.year} "
+                                                      f"Q{(survey.month + 2) // 3} round; euro area proxy for Dutch 10y expectations")
+        detail = None
+    else:
+        detail = month_end[m]
+        expected_tag = replace(detail.breakeven, source=(f"breakeven from inflation-linked Bund 2033 on {detail.day}, "
+                                                         f"{detail.maturity:.1f} years left; inflation compensation, not pure expectations"))
     fisher = "Fisher: (1 + nominal 10y) / (1 + expected inflation) - 1"
     return RealLongRates(
-        m, Tagged(nominal["NL"][m], Provenance.SOURCED, f"{long_rate_source('NL')}, {m:%b %Y}"),
-        Tagged(nominal["U2"][m], Provenance.SOURCED, f"{long_rate_source('U2')}, {m:%b %Y}"),
-        Tagged(pi, Provenance.SOURCED, f"{SPF_SOURCE}, longer term, {survey.year} Q{(survey.month + 2) // 3} round; "
-                                       "euro area proxy for Dutch 10y expectations"),
+        m, deflator, Tagged(nominal["NL"][m], Provenance.SOURCED, f"{long_rate_source('NL')}, {m:%b %Y}"),
+        Tagged(nominal["U2"][m], Provenance.SOURCED, f"{long_rate_source('U2')}, {m:%b %Y}"), expected_tag,
         replace(real_return(nominal["NL"][m], pi), source=fisher), replace(real_return(nominal["U2"][m], pi), source=fisher),
-        history)
+        detail, history)
 
 
 @dataclass(frozen=True)

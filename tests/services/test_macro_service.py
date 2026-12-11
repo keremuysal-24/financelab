@@ -258,3 +258,27 @@ def test_real_long_rates_nl_and_euro_area(session):
     assert round(r.nl_real.value, 6) == Decimal("0.009804") and round(r.euro_area_real.value, 6) == Decimal("0.019608")
     assert r.nl_real.provenance.value == "CALCULATED" and "proxy" in r.expected_inflation.source
     assert r.history[-1].nl_real == r.nl_real.value
+
+
+@needs_db
+def test_real_long_rates_with_market_breakeven(session, monkeypatch):
+    # guide 7.6c, illustrative, in 2999 so real data never collides: the linker is set to mature 2282 days
+    # (6.2478 years) after 15 Jan 2999. Curve 3.00% at 6y and 3.08% at 7y -> nominal 3.0198%; real 1.0% ->
+    # breakeven 1.030198/1.01 - 1 = 2.000%. NL 10y 4.0% in Jan 2999 -> real 1.04/1.02 - 1 = 1.961%.
+    from datetime import timedelta
+    from financelab.ingestion.bundesbank import LINKER_SERIES, curve_series
+    from financelab.ingestion.ecb import long_rate_series
+    from financelab.services import macro
+    day = date(2999, 1, 15)
+    monkeypatch.setattr(macro, "LINKER_MATURITY", day + timedelta(days=2282))
+    for series, v, on in ((LINKER_SERIES, "0.01", day), (curve_series(6), "0.03", day), (curve_series(7), "0.0308", day),
+                          (long_rate_series("NL"), "0.04", date(2999, 1, 1)), (long_rate_series("U2"), "0.05", date(2999, 1, 1))):
+        session.add(Rate(series=series, rate_date=on, value=Decimal(v), provenance="SOURCED", source="test"))
+    session.flush()
+    r = macro.real_long_rates(session, date(2999, 1, 31), deflator="market")
+    assert r.month == date(2999, 1, 1) and r.breakeven.day == day
+    assert round(r.breakeven.nominal.value, 6) == Decimal("0.030198")
+    assert round(r.expected_inflation.value, 5) == Decimal("0.02000")
+    assert r.expected_inflation.provenance.value == "CALCULATED" and round(r.nl_real.value, 5) == Decimal("0.01961")
+    with pytest.raises(ValueError, match="survey or market"):
+        macro.real_long_rates(session, date(2999, 1, 31), deflator="swaps")

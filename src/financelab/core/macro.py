@@ -142,3 +142,18 @@ def theil_u(model_rmse: Decimal, naive_rmse: Decimal) -> Tagged[Decimal]:
     if naive_rmse == 0:
         return Tagged(None, Provenance.CALCULATED, missing_reason="the naive forecast made no error, so the ratio is undefined")
     return Tagged(model_rmse / naive_rmse, Provenance.CALCULATED)
+
+
+def interpolate_yield(maturity: Decimal, lower: tuple[Decimal, Decimal], upper: tuple[Decimal, Decimal]) -> Decimal:
+    """Straight-line yield at `maturity` (years) between two curve points (years, yield), lower[0] <= maturity <= upper[0]."""
+    (t0, y0), (t1, y1) = lower, upper
+    if not t0 <= maturity <= t1 or t0 == t1:
+        raise ValueError(f"maturity {maturity} is not between {t0} and {t1} years")
+    return y0 + (maturity - t0) / (t1 - t0) * (y1 - y0)
+
+
+def breakeven_inflation(nominal: Decimal, real: Decimal) -> Tagged[Decimal]:
+    """Fisher breakeven: (1 + nominal yield) / (1 + real yield) - 1, both over the same maturity, as fractions."""
+    if real <= -1:
+        return Tagged(None, Provenance.CALCULATED, missing_reason="real yield must be above -100%")
+    return Tagged((1 + nominal) / (1 + real) - 1, Provenance.CALCULATED)

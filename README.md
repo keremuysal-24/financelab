@@ -57,7 +57,7 @@ Open http://localhost:3001. Set `FINANCELAB_API_URL` if the API runs elsewhere.
 | `/returns` | Simple and annualised returns, XIRR, TWR vs MWR, real returns | no |
 | `/company` | Overview, DCF with sensitivity and Excel export, scenarios, trading comps, football field, SOTP, LBO | yes (LBO and manual DCF: no) |
 | `/company/tear-sheet?ticker=KO` | One-page tear sheet, prints to one A4 page | yes |
-| `/macro` | Dutch CPI, real ECB policy rate, real 10y yields NL vs euro area, euro yield curve, NL vs euro area, Taylor rule, debt dynamics, house prices, CPB forecast errors | yes |
+| `/macro` | Dutch CPI, real ECB policy rate, real 10y yields NL vs euro area (market breakeven or survey), euro yield curve, NL vs euro area, Taylor rule, debt dynamics, house prices, CPB forecast errors | yes |
 | `/portfolio` | Risk metrics and Excel export, rolling risk, frontier, factor regression, tracking error, rebalancing, attribution, currency hedge, bonds, pension funding and stress tests | mostly (rebalance, attribution, stress, funding on typed inputs: no) |
 | `/spending` | Dutch bank export analysis: categories, savings rate, budget vs actual (local only) | no |
 | `/data` | Data quality per price series, import log, inventory of stored series | yes |
@@ -134,6 +134,7 @@ Each loader records its run in the import log (`/data`). Check a source's licenc
 | `python -m financelab.ingestion.prices file.csv` | Prices from a CSV (see below) |
 | `python -m financelab.ingestion.cbs` | Dutch CPI and house prices (CBS StatLine) |
 | `python -m financelab.ingestion.ecb` | ECB deposit rate, euro AAA curve, 10y yields NL and euro area, SPF expectations |
+| `python -m financelab.ingestion.bundesbank` | Inflation-linked Bund real yield and the Bund curve, for breakeven inflation (Deutsche Bundesbank) |
 | `python -m financelab.ingestion.eurostat` | NL vs euro area indicators (incl. core HICP) and government debt data |
 | `python -m financelab.ingestion.cpb` | CPB September forecasts and outcomes |
 

@@ -16,8 +16,9 @@ type Spreads = { source: string; months: { day: string; slope_10y_2y: Tagged }[]
 type Comparison = { indicator: string; frequency: string; source: string; period: string | null; nl: Tagged; euro_area: Tagged; gap: Tagged;
   history: { period: string; nl: string; euro_area: string }[] };
 type Rate = { value: string; display: string };
-type RealLong = { month: string; nl_nominal: Tagged; euro_area_nominal: Tagged; expected_inflation: Tagged; nl_real: Tagged;
-  euro_area_real: Tagged; history: { month: string; expected_inflation: Rate; nl_real: Rate | null; euro_area_real: Rate | null }[] };
+type RealLong = { month: string; deflator: string; nl_nominal: Tagged; euro_area_nominal: Tagged; expected_inflation: Tagged; nl_real: Tagged;
+  euro_area_real: Tagged; breakeven: { day: string; maturity: string; nominal: Tagged; real: Tagged; breakeven: Tagged } | null;
+  history: { month: string; expected_inflation: Rate; nl_real: Rate | null; euro_area_real: Rate | null }[] };
 type Taylor = { month: string; measure: string; inflation: Tagged; inflation_target: Tagged; neutral_rate: Tagged; neutral_rate_high: Tagged;
   output_gap: Tagged; rule_rate: Tagged; rule_rate_high: Tagged;
   actual_rate: Tagged; actual_minus_rule: Tagged; sensitivity: { neutral_rate: Rate; cells: { output_gap: Rate; rule: Rate }[] }[];
@@ -200,16 +201,17 @@ function RealPolicyRate() {
 function RealLongRates() {
   const [r, setR] = useState<RealLong | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [deflator, setDeflator] = useState("market");
 
   useEffect(() => {
-    fetch("/api/macro/real-long-rates")
+    fetch(`/api/macro/real-long-rates?deflator=${deflator}`)
       .then(async (res) => {
         const body = await res.json();
-        if (res.ok) setR(body);
+        if (res.ok) { setR(body); setError(null); }
         else setError(typeof body.detail === "string" ? body.detail : "Could not load the 10-year yields.");
       })
       .catch(() => setError("Can't reach the finlab API. Is it running on port 8010?"));
-  }, []);
+  }, [deflator]);
 
   const h = r?.history ?? [];
   const vals = h.flatMap((p) => [p.nl_real, p.euro_area_real].flatMap((v) => (v ? [Number(v.value) * 100] : [])));
@@ -225,9 +227,19 @@ function RealLongRates() {
       <p className="tool-label" id="real-long-title">Real 10-year yield, Netherlands vs euro area:</p>
       <p className="tool-hint">
         The 10-year government bond yield minus the inflation expected over its life: the real cost of long-term
-        borrowing and the real return on safe long-term saving. Expected inflation is a proxy: the ECB forecasters&apos;
-        longer-term euro area expectation (about five years ahead), the same for both lines.
+        borrowing and the real return on safe long-term saving. Expected inflation comes from the market (breakeven
+        inflation priced in German inflation-linked bonds) or from a survey (the ECB forecasters&apos; longer-term
+        expectation). Both are euro area measures and the same for both lines.
       </p>
+      <form className="tool-form" onSubmit={(e) => e.preventDefault()}>
+        <label className="tool-field">
+          Expected inflation from
+          <select value={deflator} onChange={(e) => setDeflator(e.target.value)}>
+            <option value="market">Market: breakeven from inflation-linked Bunds</option>
+            <option value="survey">Survey: ECB SPF, longer term</option>
+          </select>
+        </label>
+      </form>
       {error && <p className="tool-error" role="alert">{error}</p>}
       {!r && !error && <p className="tool-hint">Loading…</p>}
       {r && (
@@ -235,11 +247,14 @@ function RealLongRates() {
           <div className="tool-results" aria-live="polite">
             <Figure label="NL 10y, real" formula={`nominal ${r.nl_nominal.display}`} t={r.nl_real} />
             <Figure label="Euro area 10y, real" formula={`nominal ${r.euro_area_nominal.display}`} t={r.euro_area_real} />
-            <Figure label="Expected inflation (proxy)" formula="SPF longer term, euro area" t={r.expected_inflation} />
+            <Figure label={r.deflator === "market" ? "Breakeven inflation" : "Expected inflation (survey)"}
+                    formula={r.breakeven ? `(1 + ${r.breakeven.nominal.display}) / (1 + ${r.breakeven.real.display}) − 1` : "SPF longer term, euro area"}
+                    t={r.expected_inflation} />
           </div>
           <p className="tool-meta">
             {monthName(r.month.slice(0, 7))} · real = (1 + i) / (1 + πᵉ) − 1 · {r.nl_nominal.source} · {r.euro_area_nominal.source}
             · {r.expected_inflation.source}
+            {r.breakeven && <> · nominal: {r.breakeven.nominal.source} · real: {r.breakeven.real.source}</>}
           </p>
           {h.length > 1 && (
             <svg viewBox={`0 0 ${TW} ${TH}`} width="100%" style={{ display: "block", overflow: "visible", maxWidth: TW, marginTop: "1rem" }} role="img"
@@ -265,7 +280,7 @@ function RealLongRates() {
             </svg>
           )}
           <p className="tool-meta">
-            Monthly, from the first stored SPF round · solid = Netherlands, dashed = euro area · both use the same
+            Monthly, from the first month with {deflator === "market" ? "a breakeven (month-end)" : "an SPF round"} · solid = Netherlands, dashed = euro area · both use the same
             deflator, so the gap is the nominal spread · hover for values
           </p>
         </>
