@@ -112,7 +112,7 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - [x] **4.3 Scenario Excel export.** `reports/scenarios_workbook.py` with base/bull/bear driver
   inputs on one sheet and live formulas computing value per share. Endpoint
   `/api/companies/{ticker}/scenarios.xlsx` and a download button.
-- [ ] **4.4 Football field to Excel/PNG.** Add the football field ranges to the valuation
+- [x] **4.4 Football field to Excel/PNG.** Add the football field ranges to the valuation
   workbook as a sheet, and a "download PNG" on the chart (Plotly's built-in `toImage`).
 - [ ] **4.5 Peer-set presets for AEX names.** A small JSON of peer groups the user can pick from
   (tickers only, no data). Fetch uses the existing ESEF/EDGAR paths.
@@ -187,3 +187,4 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - 2026-12-11 · 4.1 · (this commit) · pytest with DB (543), web lint+build, Guide §6.3b written first · fourth multiple EV/EBITDA on the IFRS 16 basis: US GAAP rows add OperatingLeaseLiability to EV and OperatingLeaseCost (new EDGAR concept; stored US companies need one re-fetch) to EBITDA; IFRS rows unchanged; target claims get the leases too for the implied value. Each row carries its lease basis. Not added to the comps Excel export (3 multiples there)
 - 2026-12-11 · 4.2 · none · checked · already built: implied revenue growth and implied WACC (core/valuation.implied, bisection) are shown on the DCF tab; Guide §5.6
 - 2026-12-11 · 4.3 · (this commit) · pytest (547) incl. a tiny formula evaluator that computes the sheet; real MSFT and KO workbooks tie to the app to 4 decimals · one 'Scenarios' sheet: shared inputs + growth/margin per case in blue, forecast and DCF per case as formulas, Check row per case; POST (not GET) because it takes the same DCF form body as /scenarios; 409 when the base DCF needs input (e.g. PEP capex)
+- 2026-12-11 · 4.4 · (this commit) · pytest, web lint+build, real KO workbook from the local API, PNG technique checked in the browser (bar keeps the page colour) · own football-field.xlsx (table + native stacked-bar chart, bar length as formula) instead of a sheet in the DCF workbook, whose request carries no peer set; the chart is hand-drawn SVG, not Plotly, so PNG = SVG -> canvas at 2x on white, no new dependency

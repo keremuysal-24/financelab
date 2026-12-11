@@ -339,3 +339,24 @@ def test_spending_analyze_as_strings():
 def test_spending_analyze_rejects_non_xml():
     r = TestClient(app).post("/api/spending/analyze", json={"statement": "date,amount\n2026-01-01,-5"})
     assert r.status_code == 422 and "not an XML file" in r.json()["detail"]
+
+
+def test_football_field_xlsx_downloads(monkeypatch):
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from financelab.api import app as api
+    from financelab.core.values import Money, Provenance, Tagged
+    from financelab.services.football_field import Band, Bar, FootballField
+    eur = lambda x: Money(Decimal(x), "EUR")  # noqa: E731
+    f = FootballField("EXA.AS", "Example NV (illustrative)", date(2026, 12, 11), Tagged(eur(95), Provenance.SOURCED, source="close (illustrative)"),
+                      "EUR", [Bar("DCF", "WACC ±1", Tagged(Band(eur(80), eur(100), eur(120)), Provenance.CALCULATED))])
+    monkeypatch.setattr(api, "football_field", lambda *a: f)
+    app.dependency_overrides[api.get_session] = lambda: None
+    try:
+        r = client.post("/api/companies/EXA.AS/football-field.xlsx", json={"peers": []})
+    finally:
+        app.dependency_overrides.clear()
+    assert r.status_code == 200 and "EXA-AS-football-field-2026-12-11.xlsx" in r.headers["content-disposition"]
+    assert load_workbook(BytesIO(r.content))["Football field"]["D3"].value == 120

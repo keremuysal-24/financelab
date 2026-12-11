@@ -23,6 +23,7 @@ from financelab.core.values import Money, Tagged
 from financelab.db.session import get_sessionmaker
 from financelab.reports.dcf_workbook import dcf_workbook
 from financelab.reports.scenarios_workbook import scenarios_workbook
+from financelab.reports.football_field_workbook import football_field_workbook
 from financelab.services.company_snapshot import company_snapshot
 from financelab.services.comps import compute_comps
 from financelab.services.data_quality import data_inventory, price_quality_report, recent_imports
@@ -880,3 +881,19 @@ def spending_analyze(body: SpendingIn) -> dict:
         return _jsonable(analyze_statement(body.statement.encode("utf-8"), body.budgets))
     except ValueError as e:  # includes CurrencyMismatchError
         raise HTTPException(status_code=422, detail=str(e))
+
+
+@app.post("/api/companies/{ticker}/football-field.xlsx")
+def company_football_field_xlsx(ticker: str, body: FootballFieldIn,
+                                session: Session = Depends(get_session, scope="function")) -> Response:
+    """The football field's ranges as an Excel table with a native bar chart."""
+    overrides = _overrides(body)
+    typed = _typed_net_debt(body.peer_net_debt)
+    try:
+        f = football_field(session, ticker, overrides, body.peers, typed, body.today or date.today())
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    buf = BytesIO()
+    football_field_workbook(f).save(buf)
+    name = f"{f.ticker.replace('.', '-')}-football-field-{f.as_of}.xlsx"
+    return Response(buf.getvalue(), media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{name}"'})

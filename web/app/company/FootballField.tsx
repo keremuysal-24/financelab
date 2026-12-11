@@ -1,13 +1,45 @@
 "use client";
 
 import { post, type MoneyOut, type Tag } from "./CompanyDcf";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 // Every figure arrives as a string. Number() below only places shapes on the chart; the labels
 // always show the API's own display strings, so nothing shown is a browser-rounded float.
 type Band = { low: MoneyOut; mid: MoneyOut | null; high: MoneyOut };
 type Bar = { label: string; basis: string; band: Tag & { value: Band | null } };
 type Field = { ticker: string; name: string; as_of: string; price: Tag & { value: MoneyOut | null }; currency: string; bars: Bar[] };
+
+// Save a file the browser built or fetched.
+function save(blob: Blob, name: string) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// The chart as a PNG at twice its size, on white: page colours (currentColor, --figure) are written into a copy first,
+// because a standalone SVG image can't see the page's CSS.
+function savePng(svg: SVGSVGElement, name: string) {
+  const css = getComputedStyle(svg);
+  const copy = svg.cloneNode(true) as SVGSVGElement;
+  copy.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+  copy.setAttribute("color", "#111111");
+  copy.querySelectorAll("[fill='var(--figure)']").forEach((el) => el.setAttribute("fill", css.getPropertyValue("--figure").trim() || "#1f4e79"));
+  const { width, height } = svg.viewBox.baseVal;
+  const img = new Image();
+  img.onload = () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = width * 2;
+    canvas.height = height * 2;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    canvas.toBlob((b) => b && save(b, name), "image/png");
+  };
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(copy))}`;
+}
 
 const W = 720, LABEL_W = 170, ROW = 44, TOP = 28, BOTTOM = 34, RIGHT = 24;
 
@@ -18,6 +50,21 @@ export default function FootballField({ ticker, peers, netDebt }: { ticker: stri
   // The answer remembers which request it belongs to; a new request shows "Drawing…" until its own answer
   // arrives, so neither an old chart nor an old error is shown for new inputs.
   const [result, setResult] = useState<{ key: string; f?: Field; error?: string } | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+
+  async function onExcel() {
+    setSaveError(null);
+    try {
+      const res = await fetch(`/api/companies/${encodeURIComponent(ticker)}/football-field.xlsx`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: request,
+      });
+      if (!res.ok) throw new Error(`The API answered ${res.status}.`);
+      save(await res.blob(), /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "football-field.xlsx");
+    } catch (e) {
+      setSaveError(e instanceof TypeError ? "Can't reach the finlab API. Is it running on port 8010?" : (e as Error).message);
+    }
+  }
 
   useEffect(() => {
     let live = true;
@@ -49,7 +96,7 @@ export default function FootballField({ ticker, peers, netDebt }: { ticker: stri
   return (
     <div className="panel" style={{ overflowX: "auto" }}>
       <p className="eyebrow">Football field: {f.ticker} value per share ({f.currency})</p>
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ minWidth: 560, display: "block", overflow: "visible" }} role="img"
+      <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} width="100%" style={{ minWidth: 560, display: "block", overflow: "visible" }} role="img"
            aria-label={`Valuation ranges for ${f.ticker} against the share price${price ? ` of ${price.display}` : ""}`}>
         {ticks.map((t) => (
           <g key={t}>
@@ -94,6 +141,14 @@ export default function FootballField({ ticker, peers, netDebt }: { ticker: stri
         Thick tick = central estimate. Dashed line = share price ({f.price.source ?? f.price.missing_reason}).
         The DCF bar uses the default DCF assumptions. Illustrative model output, not investment advice.
       </p>
+      <div className="form-actions">
+        <button type="button" className="button" onClick={onExcel}>Download Excel</button>
+        <button type="button" className="button" style={{ marginLeft: 8 }}
+                onClick={() => svgRef.current && savePng(svgRef.current, `${f.ticker.replace(".", "-")}-football-field-${f.as_of}.png`)}>
+          Download PNG
+        </button>
+      </div>
+      {saveError && <p className="error" role="alert">{saveError}</p>}
     </div>
   );
 }
