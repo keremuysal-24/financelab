@@ -135,6 +135,7 @@ export default function PortfolioPage() {
           )}
         </section>
         <MinVariance />
+        <RollingRisk />
         <FactorRegression />
         <TrackingError />
         <CurrencyHedge />
@@ -145,6 +146,108 @@ export default function PortfolioPage() {
       </main>
     </div>
     </ViewTransition>
+  );
+}
+
+type Shown = { value: string; display: string };
+type Rolling = {
+  symbols: string[]; currency: string; conversion: string | null; window_months: number;
+  volatility: Record<string, { month: string; volatility: Shown }[]>;
+  correlation: { month: string; correlation: Shown }[];
+};
+
+const RW = 640, RH = 180, RL = 44, RB = 22, RT = 10;
+
+// One small line chart: months along x, each series a line; y ticks are chart furniture, the shown values come from the API.
+function Lines({ series, lo, hi, ticks, tick, label }: {
+  series: { name: string; points: { month: string; value: string }[]; dash?: string }[];
+  lo: number; hi: number; ticks: number[]; tick: (v: number) => string; label: string;
+}) {
+  const months = [...new Set(series.flatMap((s) => s.points.map((p) => p.month)))].sort();
+  if (months.length < 2) return <p className="tool-meta">Not enough months to draw.</p>;
+  const x = (m: string) => RL + (months.indexOf(m) / (months.length - 1)) * (RW - RL - 8);
+  const y = (v: number) => RT + (1 - (v - lo) / (hi - lo)) * (RH - RT - RB);
+  return (
+    <svg viewBox={`0 0 ${RW} ${RH}`} width="100%" role="img" aria-label={label} style={{ display: "block", maxWidth: RW }}>
+      {ticks.map((t) => (
+        <g key={t}>
+          <line x1={RL} x2={RW - 8} y1={y(t)} y2={y(t)} stroke="currentColor" strokeOpacity={t === 0 ? 0.4 : 0.12} />
+          <text x={RL - 6} y={y(t) + 4} textAnchor="end" fontSize="11" fill="currentColor" fillOpacity={0.65}>{tick(t)}</text>
+        </g>
+      ))}
+      {[months[0], months[months.length - 1]].map((m, i) => (
+        <text key={m} x={x(m)} y={RH - 6} textAnchor={i ? "end" : "start"} fontSize="11" fill="currentColor" fillOpacity={0.65}>{m.slice(0, 7)}</text>
+      ))}
+      {series.map((s) => (
+        <polyline key={s.name} fill="none" stroke="currentColor" strokeWidth={1.6} strokeDasharray={s.dash}
+                  points={s.points.map((p) => `${x(p.month)},${y(Number(p.value))}`).join(" ")} />
+      ))}
+    </svg>
+  );
+}
+
+function RollingRisk() {
+  const [r, setR] = useState<Rolling | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams(Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>);
+      const res = await fetch(`/api/portfolio/rolling?${params}`);
+      const data = await res.json();
+      setR(res.ok ? data : null);
+      if (!res.ok) setError(typeof data.detail === "string" ? data.detail : "Please check the inputs.");
+    } catch {
+      setError("Can't reach the finlab API. Is it running on port 8010?");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const vols = r ? r.symbols.map((s, i) => ({ name: s, dash: i ? "5 4" : undefined, points: r.volatility[s].map((p) => ({ month: p.month, value: p.volatility.value })) })) : [];
+  const vmax = Math.max(0.05, ...vols.flatMap((s) => s.points.map((p) => Number(p.value))));
+  const top = Math.ceil(vmax * 10) / 10;
+  const last = <T,>(xs: T[]) => xs[xs.length - 1];
+  return (
+    <section className="tool-calc" aria-labelledby="rolling-title">
+      <p className="tool-label" id="rolling-title">Rolling risk (36 months):</p>
+      <p className="tool-hint">
+        Volatility and correlation recomputed at every month-end over the 36 months before it, from month-end total-return
+        closes. Watch whether correlation rises when volatility does: that is when diversification fails. A euro and a
+        dollar ticker are compared in euros.
+      </p>
+      <form className="tool-form" onSubmit={onSubmit}>
+        <label className="tool-field">
+          Two tickers (comma-separated)
+          <input name="symbols" placeholder="e.g. KO, PEP" autoComplete="off" required />
+        </label>
+        <button className="tool-button" disabled={busy}>{busy ? "Calculating…" : "Calculate"}</button>
+      </form>
+      {error && <p className="tool-error" role="alert">{error}</p>}
+      {r && (
+        <div aria-live="polite">
+          <p className="tool-meta">
+            Volatility per year: {r.symbols.map((s, i) => `${s} ${i ? "dashed" : "solid"}, latest ${last(r.volatility[s])?.volatility.display ?? "n/a"}`).join(" · ")}
+          </p>
+          <Lines series={vols} lo={0} hi={top} ticks={Array.from({ length: Math.round(top / 0.1) + 1 }, (_, i) => i / 10)}
+                 tick={(v) => `${Math.round(v * 100)}%`} label={`Rolling ${r.window_months}-month volatility of ${r.symbols.join(" and ")}`} />
+          <p className="tool-meta">
+            Correlation {r.symbols.join(" / ")}: latest {last(r.correlation)?.correlation.display ?? "n/a"}
+          </p>
+          <Lines series={[{ name: "corr", points: r.correlation.map((p) => ({ month: p.month, value: p.correlation.value })) }]}
+                 lo={-1} hi={1} ticks={[-1, -0.5, 0, 0.5, 1]} tick={(v) => v.toFixed(1)}
+                 label={`Rolling ${r.window_months}-month correlation of ${r.symbols.join(" and ")}`} />
+          <p className="tool-meta">
+            {r.currency} returns · window {r.window_months} months · each point overlaps its neighbours, so the lines look smoother and surer than they are · past data, not a forecast
+          </p>
+          {r.conversion && <p className="tool-meta">{r.conversion}</p>}
+        </div>
+      )}
+    </section>
   );
 }
 

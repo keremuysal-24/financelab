@@ -144,3 +144,41 @@ def minimum_variance_weights(cov: Matrix) -> Tagged[list[Decimal]]:
     if total <= 0:  # 1' Sigma^-1 1 > 0 for any valid covariance matrix; otherwise the input is not one
         return _missing("covariance matrix is not positive definite")
     return Tagged([xi / total for xi in x], Provenance.CALCULATED)
+
+
+# --- rolling risk ---
+
+def month_end_closes(closes: dict[date, Decimal]) -> dict[date, Decimal]:
+    """The last close of each month, keyed by the month's first day (the form core.factors.monthly_returns takes)."""
+    out: dict[date, tuple[date, Decimal]] = {}
+    for d, c in closes.items():
+        m = d.replace(day=1)
+        if m not in out or d > out[m][0]:
+            out[m] = (d, c)
+    return {m: c for m, (_, c) in out.items()}
+
+
+def correlation(a: list[Decimal], b: list[Decimal]) -> Tagged[Decimal]:
+    """Pearson correlation of two equally long return series, -1 to +1."""
+    if len(a) != len(b) or len(a) < 2:
+        return _missing("needs two series of the same length, at least 2 returns each")
+    ma, mb = sum(a) / len(a), sum(b) / len(b)
+    sxy = sum((x - ma) * (y - mb) for x, y in zip(a, b))
+    sxx, syy = sum((x - ma) ** 2 for x in a), sum((y - mb) ** 2 for y in b)
+    if sxx == 0 or syy == 0:
+        return _missing("one series doesn't move, so correlation is undefined")
+    return Tagged(sxy / (sxx * syy).sqrt(), Provenance.CALCULATED)
+
+
+def rolling(returns: dict[date, Decimal], window: int, measure) -> list[tuple[date, Decimal]]:
+    """measure(last `window` returns) at each month that has a full window of consecutive months behind it."""
+    months = sorted(returns)
+    out = []
+    for i in range(window - 1, len(months)):
+        span = months[i - window + 1:i + 1]
+        if (span[-1].year - span[0].year) * 12 + span[-1].month - span[0].month != window - 1:
+            continue  # a gap inside the window: its returns wouldn't be consecutive months
+        t = measure([returns[m] for m in span])
+        if t.value is not None:
+            out.append((months[i], t.value))
+    return out

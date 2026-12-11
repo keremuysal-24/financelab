@@ -12,8 +12,9 @@ from financelab.core.fx import usd_to_eur
 from financelab.core.returns import STALE_DAYS, years_before
 from financelab.core.risk import (
     Drawdown, TailRisk, historical_tail_risk, max_drawdown, minimum_variance_weights, portfolio_variance, sample_covariance,
-    sharpe, volatility,
+    correlation, month_end_closes, rolling, sharpe, volatility,
 )
+from financelab.core.factors import monthly_returns
 from financelab.core.values import Provenance, Tagged
 from financelab.db.models import Price, Rate
 from financelab.ingestion import ecb as ecb_data
@@ -124,15 +125,11 @@ def _usd_per_eur(session: Session, today: date, fx) -> tuple[dict[date, Decimal]
     return rates, status
 
 
-def minimum_variance(session: Session, symbols: list[str], today: date, years: int = 5, *, fx=ecb.series_csv) -> MinimumVariance:
-    """Minimum-variance weights (short sales allowed) from weekly total returns on the weeks all symbols share.
+def _closes(session: Session, symbols: list[str], today: date, fx) -> tuple[dict[str, dict[date, Decimal]], str, str | None]:
+    """Weekly adjusted closes per symbol, all in one currency: a EUR and USD mix is put in euros at the ECB rate.
 
-    A mix of euro and dollar tickers is measured in euros, the investor's base currency: each dollar close is
-    converted at the ECB reference rate of its own week. Any other mix is refused.
+    Returns (closes, their currency, a note on the conversion or None). Raises ValueError or LookupError.
     """
-    symbols = list(dict.fromkeys(s.strip().upper() for s in symbols if s.strip()))
-    if not 2 <= len(symbols) <= MAX_ASSETS:
-        raise ValueError(f"Tickers: enter between 2 and {MAX_ASSETS} different tickers")
     currencies = _currencies(session, symbols)
     mixed = len(set(currencies.values())) > 1
     if mixed and set(currencies.values()) != {"USD", "EUR"}:  # only the EUR/USD rate is stored
@@ -153,6 +150,19 @@ def minimum_variance(session: Session, symbols: list[str], today: date, years: i
             if currencies[s] == "USD":
                 closes[s] = usd_to_eur(closes[s], usd_per_eur, WEEK_DAYS)
         conversion = conversion_note(status)
+    return closes, "EUR" if mixed else next(iter(currencies.values())), conversion
+
+
+def minimum_variance(session: Session, symbols: list[str], today: date, years: int = 5, *, fx=ecb.series_csv) -> MinimumVariance:
+    """Minimum-variance weights (short sales allowed) from weekly total returns on the weeks all symbols share.
+
+    A mix of euro and dollar tickers is measured in euros, the investor's base currency: each dollar close is
+    converted at the ECB reference rate of its own week. Any other mix is refused.
+    """
+    symbols = list(dict.fromkeys(s.strip().upper() for s in symbols if s.strip()))
+    if not 2 <= len(symbols) <= MAX_ASSETS:
+        raise ValueError(f"Tickers: enter between 2 and {MAX_ASSETS} different tickers")
+    closes, currency, conversion = _closes(session, symbols, today, fx)
     # only weeks every asset has a close, so each return covers the same period for all of them
     common = set.intersection(*(set(c) for c in closes.values()))
     end = max((d for d in common if d <= today), default=None)
@@ -170,6 +180,52 @@ def minimum_variance(session: Session, symbols: list[str], today: date, years: i
                 for i, s in enumerate(symbols)],
         portfolio_volatility=vol(portfolio_variance(weights.value, cov)) if weights.value
         else Tagged(None, Provenance.CALCULATED, missing_reason=weights.missing_reason),
-        currency="EUR" if mixed else next(iter(currencies.values())),
+        currency=currency,
         conversion=conversion,
     )
+
+
+ROLLING_MONTHS = 36
+
+
+@dataclass(frozen=True)
+class VolPoint:
+    month: date  # the window's last month (first day of that month)
+    volatility: Decimal  # annualised
+
+
+@dataclass(frozen=True)
+class CorrPoint:
+    month: date
+    correlation: Decimal
+
+
+@dataclass(frozen=True)
+class RollingRisk:
+    symbols: list[str]
+    currency: str
+    conversion: str | None
+    window_months: int
+    volatility: dict[str, list[VolPoint]]  # per symbol
+    correlation: list[CorrPoint]  # between the two symbols, on the months both have
+
+
+def rolling_risk(session: Session, symbols: list[str], today: date, window: int = ROLLING_MONTHS, *, fx=ecb.series_csv) -> RollingRisk:
+    """Rolling `window`-month volatility of each asset and their rolling correlation, from month-end adjusted closes."""
+    symbols = list(dict.fromkeys(s.strip().upper() for s in symbols if s.strip()))
+    if len(symbols) != 2:
+        raise ValueError("Tickers: enter exactly two different tickers")
+    closes, currency, conversion = _closes(session, symbols, today, fx)
+    this_month = today.replace(day=1)  # still running: no full month's return yet
+    returns = {s: {m: r for m, r in monthly_returns(month_end_closes(closes[s])).items() if m < this_month} for s in symbols}
+    a, b = symbols
+    both = set(returns[a]) & set(returns[b])
+    # roll over the months both have; each window's returns are looked up per asset
+    months = {m: m for m in both}
+    corr = rolling(months, window, lambda ms: correlation([returns[a][m] for m in ms], [returns[b][m] for m in ms]))
+    vols = {s: rolling(returns[s], window, lambda w: volatility(w, 12)) for s in symbols}
+    if not corr and not any(vols.values()):
+        raise LookupError(f"fewer than {window} consecutive months of prices stored; fetch prices again")
+    return RollingRisk(symbols, currency, conversion, window,
+                       {s: [VolPoint(m, v) for m, v in vols[s]] for s in symbols},
+                       [CorrPoint(m, v) for m, v in corr])

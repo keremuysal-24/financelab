@@ -154,3 +154,22 @@ def test_in_euros_converts_dollar_closes_and_uses_the_euro_risk_free_rate(sessio
     assert "ECB euro reference rate" in eur.conversion
     assert eur.volatility.value == pytest.approx(usd.volatility.value, abs=D("1e-6"))
     assert eur.risk_free.value == pytest.approx(D("0.020201"), abs=D("1e-6"))
+
+
+def test_rolling_risk_hand_example(session):
+    # Guide 8.4b with a 3-month window, illustrative: monthly returns A 1%, 2%, 3% and B 1%, 3%, 2% ->
+    # corr 0.5; vol A = sd(1, 2, 3)% x sqrt(12) = 1% x 3.4641 = 3.4641%. Two closes in January: the later one counts.
+    from financelab.services.risk import rolling_risk
+    days = [date(2000, 1, 7), date(2000, 1, 28), date(2000, 2, 25), date(2000, 3, 31), date(2000, 4, 28)]
+    for symbol, rs in {"AAA": [D("0.01"), D("0.02"), D("0.03")], "BBB": [D("0.01"), D("0.03"), D("0.02")]}.items():
+        closes = [D(90), D(100)]
+        for r in rs:
+            closes.append(closes[-1] * (1 + r))
+        for day, close in zip(days, closes):
+            session.add(Price(symbol=symbol, price_date=day, close=close, currency="USD", provenance="SOURCED", source=ADJUSTED_SOURCE))
+    session.flush()
+    r = rolling_risk(session, ["AAA", "bbb"], date(2000, 5, 2), window=3)
+    assert [(p.month, p.correlation) for p in r.correlation] == [(date(2000, 4, 1), D("0.5"))]
+    assert r.volatility["AAA"][0].volatility == pytest.approx(D("0.034641"), abs=D("1e-6"))
+    with pytest.raises(LookupError, match="consecutive months"):
+        rolling_risk(session, ["AAA", "BBB"], date(2000, 5, 2), window=4)

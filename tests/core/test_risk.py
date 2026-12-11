@@ -115,3 +115,18 @@ def test_min_variance_singular_matrix_is_missing():
 
 def test_covariance_needs_aligned_series():
     assert "same number" in sample_covariance([[Decimal(1), Decimal(2)], [Decimal(1)]]).missing_reason
+
+
+def test_rolling_volatility_and_correlation_hand_examples():
+    D = Decimal
+    # Guide 8.4b, illustrative: 1%, -1%, 1% -> sd 1.1547% x sqrt(12) = 4.00%; corr((1,2,3), (1,3,2)) = 0.5
+    from datetime import date as d_
+
+    from financelab.core.risk import correlation, month_end_closes, rolling, volatility
+    pct = lambda *xs: [D(x) / 100 for x in xs]  # noqa: E731
+    months = {d_(2001, m, 1): r for m, r in zip((1, 2, 3, 5), pct(1, -1, 1, 1))}  # April missing
+    out = rolling(months, 3, lambda w: volatility(w, 12))
+    assert len(out) == 1 and out[0][0] == d_(2001, 3, 1) and round(out[0][1], 6) == D("0.04")
+    assert correlation(pct(1, 2, 3), pct(1, 3, 2)).value == D("0.5")
+    assert correlation(pct(1, 1), pct(1, 2)).value is None
+    assert month_end_closes({d_(2001, 1, 5): D(1), d_(2001, 1, 26): D(2), d_(2001, 2, 2): D(3)}) == {d_(2001, 1, 1): D(2), d_(2001, 2, 1): D(3)}

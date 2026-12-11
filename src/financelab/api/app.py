@@ -50,7 +50,7 @@ from financelab.services.rebalance import compute_rebalance
 from financelab.services.scenarios import dcf_scenarios
 from financelab.services.spending import MAX_STATEMENT_BYTES, analyze_statement
 from financelab.services.tracking import tracking_report
-from financelab.services.risk import minimum_variance, risk_metrics
+from financelab.services.risk import minimum_variance, risk_metrics, rolling_risk
 from financelab.services.returns import compute_real_return, compute_returns, compute_twr_vs_mwr, compute_xirr
 from financelab.services.valuation import compute_dcf
 
@@ -289,7 +289,7 @@ def get_session() -> Iterator[Session]:
 RATE_KEYS = {"erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
              "nwc_pct_of_change", "risk_free", "country_risk_premium", "cost_of_equity", "cost_of_debt", "wacc", "r_squared",
              "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence", "weight", "portfolio_volatility", "irr", "irr_grid", "move", "funding_ratio", "hedge_ratio", "tracking_error", "active_return", "target", "turnover", "cumulative", "annualised", "currency_effect", "hedge_carry", "savings_rate", "ours", "real", "ytm", "price_change", "duration_only", "with_convexity", "share", "value_change", "estimate"}
-BETA_KEYS = {"beta", "beta_used", "convexity", "dv01"}  # three decimals
+BETA_KEYS = {"beta", "beta_used", "convexity", "dv01", "correlation"}  # three decimals
 PLAIN_KEYS = {"price_per_100", "repriced"}  # bare Decimals shown money-style, 2 decimals
 YEAR_KEYS = {"liability_duration", "macaulay", "modified", "key_rate_duration", "total_duration"}  # durations: 12.3456 -> "12.35 years"
 BP_KEYS = {"slope_10y_2y", "actual_minus_rule", "rate_shock"}  # spreads in basis points: 0.0052 -> "+52 bp"
@@ -825,6 +825,17 @@ def portfolio_min_variance(symbols: str, years: int = 5, today: date | None = No
         raise HTTPException(status_code=422, detail="Years: must be between 1 and 20")
     try:
         return _jsonable(minimum_variance(session, symbols.split(","), today or date.today(), years))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/portfolio/rolling")
+def portfolio_rolling(symbols: str, today: date | None = None, session: Session = Depends(get_session, scope="function")) -> dict:
+    """Rolling 36-month volatility of two tickers and their rolling correlation, from stored weekly closes."""
+    try:
+        return _jsonable(rolling_risk(session, symbols.split(","), today or date.today()))
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except LookupError as e:
