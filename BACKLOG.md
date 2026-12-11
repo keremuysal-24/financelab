@@ -152,7 +152,7 @@ Real exports never get committed; tests use small synthetic files labelled illus
   A4 page (browser print to PDF; no PDF library).
 - [x] **7.2 Slide-ready chart style.** One shared Plotly layout (font, colours, source footnote)
   used by every chart, so a screenshot drops into a deck. Replace per-chart styling.
-- [ ] **7.3 README refresh.** List every page and endpoint in one table, how to run tests,
+- [x] **7.3 README refresh.** List every page and endpoint in one table, how to run tests,
   what needs the database.
 - [ ] **7.4 Empty and error states.** Walk every page with the API stopped; every panel must
   show a readable message, not a blank or a crash. Fix those that don't.
@@ -200,3 +200,4 @@ Real exports never get committed; tests use small synthetic files labelled illus
 - 2026-12-11 · 6.3 · (this commit) · pytest (573), web lint+build, real workbook from the local API recomputed in Python (6 sheets, all figures match), browser link returns the xlsx · concept already in Guide §7.8, no new text; one sheet per variable x horizon; forecast/outcome/naive in blue, missing values blank (not 0); errors, MAE, RMSE via SUMSQ/COUNT and Theil's U as formulas, no array formulas; plain download link shown only after the data loaded
 - 2026-12-11 · 7.1 · none · checked · already built in 02f484f (@page A4, @media print hides buttons and top bar, break-inside: avoid); measured with the print rules applied at 210 mm width: KO and MSFT tear sheets are 205 mm tall, inside A4's 297 mm
 - 2026-12-11 · 7.2 · (this commit) · web lint+build, npm test, browser (macro page: 9 charts render, no errors) · adapted: the web app has no Plotly (every chart is hand-drawn SVG), so the shared style is web/lib/chart.ts (AXIS and LABEL text styles, colours stay currentColor so charts follow light/dark and print black on white), applied to all 31 repeated style sets in 4 files; dense 10 px labels left as they are; the source footnote stays as the tool-meta line under each chart rather than inside the SVG
+- 2026-12-11 · 7.3 · (this commit) · every loader's usage checked against its code; endpoint table generated from app.py with ast (51 endpoints, 12 docstring-less ones described by hand) · README: pages table, endpoint table with 'needs DB', tests with and without the DB, loaders table; factors has no CLI (services load it on demand), noted instead of listed
