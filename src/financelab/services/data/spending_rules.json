@@ -1,49 +1,665 @@
 {
-  "_note": "Generic Dutch merchant patterns, matched case-insensitively as substrings of the counterparty and description; the first match wins. Edit freely; never put personal names or account numbers here. Patterns are long enough not to match inside other words.",
+  "_note": "Generic Dutch merchant and bank-text patterns, matched as whole words, case-insensitively, in the counterparty and description; the first match wins, so order matters (Investments first, Eating out before Transport for 'uber eats'). Never put personal names or account numbers here: your own rules live in your browser (Spending page). 'Investments' and 'Own transfers' are left out of spending.",
   "rules": [
-    ["Housing", "huur"],
-    ["Housing", "hypotheek"],
-    ["Groceries", "albert heijn"],
-    ["Groceries", "jumbo supermarkt"],
-    ["Groceries", "lidl"],
-    ["Groceries", "aldi"],
-    ["Groceries", "dirk van den broek"],
-    ["Groceries", "ekoplaza"],
-    ["Groceries", "vomar"],
-    ["Groceries", "hoogvliet"],
-    ["Eating out", "thuisbezorgd"],
-    ["Eating out", "uber eats"],
-    ["Eating out", "deliveroo"],
-    ["Transport", "ns groep"],
-    ["Transport", "ov-chipkaart"],
-    ["Transport", "translink"],
-    ["Transport", "ret rotterdam"],
-    ["Transport", "gvb"],
-    ["Transport", "swapfiets"],
-    ["Utilities", "vattenfall"],
-    ["Utilities", "eneco"],
-    ["Utilities", "essent retail"],
-    ["Utilities", "vitens"],
-    ["Utilities", "waternet"],
-    ["Phone and internet", "ziggo"],
-    ["Phone and internet", "kpn"],
-    ["Phone and internet", "odido"],
-    ["Phone and internet", "vodafone"],
-    ["Health insurance", "zilveren kruis"],
-    ["Health insurance", "menzis"],
-    ["Health insurance", "vgz"],
-    ["Health insurance", "cz zorgverzekeringen"],
-    ["Subscriptions", "spotify"],
-    ["Subscriptions", "netflix"],
-    ["Subscriptions", "disney"],
-    ["Subscriptions", "videoland"],
-    ["Shopping", "bol.com"],
-    ["Shopping", "coolblue"],
-    ["Shopping", "zalando"],
-    ["Shopping", "ikea"],
-    ["Shopping", "hema"],
-    ["Taxes and government", "belastingdienst"],
-    ["Taxes and government", "gemeente"],
-    ["Education", "duo"]
+    [
+      "Investments",
+      "trading 212"
+    ],
+    [
+      "Investments",
+      "degiro"
+    ],
+    [
+      "Investments",
+      "flatex"
+    ],
+    [
+      "Investments",
+      "fxflat"
+    ],
+    [
+      "Investments",
+      "bux"
+    ],
+    [
+      "Investments",
+      "saxo bank"
+    ],
+    [
+      "Investments",
+      "meesman"
+    ],
+    [
+      "Investments",
+      "brand new day"
+    ],
+    [
+      "Investments",
+      "peaks"
+    ],
+    [
+      "Investments",
+      "lynx"
+    ],
+    [
+      "Investments",
+      "interactive brokers"
+    ],
+    [
+      "Investments",
+      "bitvavo"
+    ],
+    [
+      "Investments",
+      "coinbase"
+    ],
+    [
+      "Investments",
+      "kraken"
+    ],
+    [
+      "Own transfers",
+      "top-up via bunq"
+    ],
+    [
+      "Housing",
+      "huur"
+    ],
+    [
+      "Housing",
+      "hypotheek"
+    ],
+    [
+      "Groceries",
+      "albert heijn"
+    ],
+    [
+      "Groceries",
+      "ah to go"
+    ],
+    [
+      "Groceries",
+      "jumbo"
+    ],
+    [
+      "Groceries",
+      "lidl"
+    ],
+    [
+      "Groceries",
+      "aldi"
+    ],
+    [
+      "Groceries",
+      "dirk van den broek"
+    ],
+    [
+      "Groceries",
+      "ekoplaza"
+    ],
+    [
+      "Groceries",
+      "vomar"
+    ],
+    [
+      "Groceries",
+      "hoogvliet"
+    ],
+    [
+      "Groceries",
+      "spar"
+    ],
+    [
+      "Groceries",
+      "coop"
+    ],
+    [
+      "Groceries",
+      "dekamarkt"
+    ],
+    [
+      "Groceries",
+      "poiesz"
+    ],
+    [
+      "Groceries",
+      "picnic"
+    ],
+    [
+      "Groceries",
+      "supermarkt"
+    ],
+    [
+      "Groceries",
+      "toko"
+    ],
+    [
+      "Groceries",
+      "gall & gall"
+    ],
+    [
+      "Drugstore and health",
+      "kruidvat"
+    ],
+    [
+      "Drugstore and health",
+      "etos"
+    ],
+    [
+      "Drugstore and health",
+      "trekpleister"
+    ],
+    [
+      "Drugstore and health",
+      "holland & barrett"
+    ],
+    [
+      "Drugstore and health",
+      "da drogist"
+    ],
+    [
+      "Drugstore and health",
+      "apotheek"
+    ],
+    [
+      "Drugstore and health",
+      "huisarts"
+    ],
+    [
+      "Drugstore and health",
+      "tandarts"
+    ],
+    [
+      "Eating out",
+      "thuisbezorgd"
+    ],
+    [
+      "Eating out",
+      "uber eats"
+    ],
+    [
+      "Eating out",
+      "deliveroo"
+    ],
+    [
+      "Eating out",
+      "mcdonalds"
+    ],
+    [
+      "Eating out",
+      "mcdonald's"
+    ],
+    [
+      "Eating out",
+      "burger king"
+    ],
+    [
+      "Eating out",
+      "kfc"
+    ],
+    [
+      "Eating out",
+      "subway"
+    ],
+    [
+      "Eating out",
+      "starbucks"
+    ],
+    [
+      "Eating out",
+      "dominos"
+    ],
+    [
+      "Eating out",
+      "new york pizza"
+    ],
+    [
+      "Eating out",
+      "febo"
+    ],
+    [
+      "Eating out",
+      "backwerk"
+    ],
+    [
+      "Eating out",
+      "wok"
+    ],
+    [
+      "Eating out",
+      "kebab"
+    ],
+    [
+      "Eating out",
+      "kebap"
+    ],
+    [
+      "Eating out",
+      "doner"
+    ],
+    [
+      "Eating out",
+      "döner"
+    ],
+    [
+      "Eating out",
+      "pizza"
+    ],
+    [
+      "Eating out",
+      "sushi"
+    ],
+    [
+      "Eating out",
+      "cafe"
+    ],
+    [
+      "Eating out",
+      "café"
+    ],
+    [
+      "Eating out",
+      "restaurant"
+    ],
+    [
+      "Eating out",
+      "coffee"
+    ],
+    [
+      "Eating out",
+      "snackbar"
+    ],
+    [
+      "Eating out",
+      "lunchroom"
+    ],
+    [
+      "Eating out",
+      "bakkerij"
+    ],
+    [
+      "Transport",
+      "ns groep"
+    ],
+    [
+      "Transport",
+      "ns reizigers"
+    ],
+    [
+      "Transport",
+      "ov-chipkaart"
+    ],
+    [
+      "Transport",
+      "translink"
+    ],
+    [
+      "Transport",
+      "ret rotterdam"
+    ],
+    [
+      "Transport",
+      "gvb"
+    ],
+    [
+      "Transport",
+      "htm"
+    ],
+    [
+      "Transport",
+      "swapfiets"
+    ],
+    [
+      "Transport",
+      "lime"
+    ],
+    [
+      "Transport",
+      "felyx"
+    ],
+    [
+      "Transport",
+      "uber"
+    ],
+    [
+      "Transport",
+      "bolt"
+    ],
+    [
+      "Transport",
+      "q-park"
+    ],
+    [
+      "Transport",
+      "parkeren"
+    ],
+    [
+      "Transport",
+      "shell"
+    ],
+    [
+      "Transport",
+      "esso"
+    ],
+    [
+      "Transport",
+      "tinq"
+    ],
+    [
+      "Travel",
+      "booking.com"
+    ],
+    [
+      "Travel",
+      "airbnb"
+    ],
+    [
+      "Travel",
+      "hotel"
+    ],
+    [
+      "Travel",
+      "hostel"
+    ],
+    [
+      "Travel",
+      "camping"
+    ],
+    [
+      "Travel",
+      "transavia"
+    ],
+    [
+      "Travel",
+      "klm"
+    ],
+    [
+      "Travel",
+      "ryanair"
+    ],
+    [
+      "Travel",
+      "easyjet"
+    ],
+    [
+      "Travel",
+      "flixbus"
+    ],
+    [
+      "Travel",
+      "vueling"
+    ],
+    [
+      "Travel",
+      "eurostar"
+    ],
+    [
+      "Utilities",
+      "vattenfall"
+    ],
+    [
+      "Utilities",
+      "eneco"
+    ],
+    [
+      "Utilities",
+      "essent retail"
+    ],
+    [
+      "Utilities",
+      "vitens"
+    ],
+    [
+      "Utilities",
+      "waternet"
+    ],
+    [
+      "Phone and internet",
+      "ziggo"
+    ],
+    [
+      "Phone and internet",
+      "kpn"
+    ],
+    [
+      "Phone and internet",
+      "odido"
+    ],
+    [
+      "Phone and internet",
+      "vodafone"
+    ],
+    [
+      "Health insurance",
+      "zilveren kruis"
+    ],
+    [
+      "Health insurance",
+      "menzis"
+    ],
+    [
+      "Health insurance",
+      "vgz"
+    ],
+    [
+      "Health insurance",
+      "cz zorgverzekeringen"
+    ],
+    [
+      "Insurance",
+      "centraal beheer"
+    ],
+    [
+      "Insurance",
+      "interpolis"
+    ],
+    [
+      "Insurance",
+      "fbto"
+    ],
+    [
+      "Insurance",
+      "ohra"
+    ],
+    [
+      "Insurance",
+      "unive"
+    ],
+    [
+      "Subscriptions",
+      "spotify"
+    ],
+    [
+      "Subscriptions",
+      "netflix"
+    ],
+    [
+      "Subscriptions",
+      "disney"
+    ],
+    [
+      "Subscriptions",
+      "videoland"
+    ],
+    [
+      "Subscriptions",
+      "apple.com"
+    ],
+    [
+      "Subscriptions",
+      "icloud"
+    ],
+    [
+      "Subscriptions",
+      "youtube"
+    ],
+    [
+      "Subscriptions",
+      "google play"
+    ],
+    [
+      "Subscriptions",
+      "google one"
+    ],
+    [
+      "Subscriptions",
+      "amazon prime"
+    ],
+    [
+      "Shopping",
+      "bol.com"
+    ],
+    [
+      "Shopping",
+      "coolblue"
+    ],
+    [
+      "Shopping",
+      "zalando"
+    ],
+    [
+      "Shopping",
+      "ikea"
+    ],
+    [
+      "Shopping",
+      "hema"
+    ],
+    [
+      "Shopping",
+      "action"
+    ],
+    [
+      "Shopping",
+      "wibra"
+    ],
+    [
+      "Shopping",
+      "amazon"
+    ],
+    [
+      "Shopping",
+      "primark"
+    ],
+    [
+      "Shopping",
+      "zara"
+    ],
+    [
+      "Shopping",
+      "h&m"
+    ],
+    [
+      "Shopping",
+      "pull & bear"
+    ],
+    [
+      "Shopping",
+      "bershka"
+    ],
+    [
+      "Shopping",
+      "uniqlo"
+    ],
+    [
+      "Shopping",
+      "mediamarkt"
+    ],
+    [
+      "Shopping",
+      "blokker"
+    ],
+    [
+      "Shopping",
+      "xenos"
+    ],
+    [
+      "Shopping",
+      "decathlon"
+    ],
+    [
+      "Sport",
+      "basic-fit"
+    ],
+    [
+      "Sport",
+      "fitness"
+    ],
+    [
+      "Sport",
+      "sportcity"
+    ],
+    [
+      "Sport",
+      "sportschool"
+    ],
+    [
+      "Going out",
+      "paylogic"
+    ],
+    [
+      "Going out",
+      "ticketmaster"
+    ],
+    [
+      "Going out",
+      "eventbrite"
+    ],
+    [
+      "Going out",
+      "pathe"
+    ],
+    [
+      "Going out",
+      "pathé"
+    ],
+    [
+      "Going out",
+      "kinepolis"
+    ],
+    [
+      "Going out",
+      "ticketingpayments"
+    ],
+    [
+      "Education",
+      "duo"
+    ],
+    [
+      "Taxes and government",
+      "belastingdienst"
+    ],
+    [
+      "Taxes and government",
+      "gemeente"
+    ],
+    [
+      "Taxes and government",
+      "cjib"
+    ],
+    [
+      "Taxes and government",
+      "rdw"
+    ],
+    [
+      "Taxes and government",
+      "belastingen"
+    ],
+    [
+      "Bank costs",
+      "abn amro bank"
+    ],
+    [
+      "Cash",
+      "gea"
+    ],
+    [
+      "Cash",
+      "geldautomaat"
+    ],
+    [
+      "Tikkie",
+      "via tikkie"
+    ]
   ]
 }

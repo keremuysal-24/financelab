@@ -347,6 +347,14 @@ def test_spending_analyze_takes_an_xls_as_base64():
     assert bad.status_code == 422
 
 
+def test_spending_analyze_takes_user_rules_and_reports_coverage():
+    from tests.ingestion.test_camt import STATEMENT
+    r = TestClient(app).post("/api/spending/analyze", json={"statement": STATEMENT.decode(), "rules": [["Rent", "verhuurder"]]})
+    body = r.json()
+    assert r.status_code == 200 and body["categorised_share"]["display"] == "100.00%" and body["categories"][0] == "Rent"
+    assert body["uncategorised_payees"] == []
+
+
 def test_spending_analyze_rejects_non_xml():
     r = TestClient(app).post("/api/spending/analyze", json={"statement": "date,amount\n2026-01-01,-5"})
     assert r.status_code == 422 and "not an XML or .xls file" in r.json()["detail"]

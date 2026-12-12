@@ -58,6 +58,7 @@ from financelab.services.parsing import number
 from financelab.services.pension import compute_funding, compute_funding_on_curve, funding_curve_risk, funding_export
 from financelab.services.rebalance import compute_rebalance
 from financelab.services.scenarios import dcf_scenarios
+from financelab.core.spending import Rule
 from financelab.services.spending import MAX_STATEMENT_BYTES, analyze_statement
 from financelab.services.tracking import tracking_report
 from financelab.services.risk import frontier, minimum_variance, risk_export, risk_metrics, rolling_risk
@@ -298,7 +299,7 @@ def get_session() -> Iterator[Session]:
 # Rates get a percent display, beta three decimals, everything else money-style.
 RATE_KEYS = {"figure", "breakeven", "nominal", "nl_nominal", "euro_area_nominal", "nl_real", "euro_area_real", "rule_high", "rule_rate_high", "neutral_rate_high", "target_return", "weights", "mean_return", "allocation", "selection", "interaction", "effect", "portfolio_return", "benchmark_return", "erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
              "nwc_pct_of_change", "risk_free", "country_risk_premium", "cost_of_equity", "cost_of_debt", "wacc", "r_squared",
-             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence", "weight", "portfolio_volatility", "irr", "irr_grid", "move", "funding_ratio", "hedge_ratio", "tracking_error", "active_return", "target", "turnover", "cumulative", "annualised", "currency_effect", "hedge_carry", "savings_rate", "ours", "real", "ytm", "price_change", "duration_only", "with_convexity", "share", "value_change", "estimate"}
+             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence", "weight", "portfolio_volatility", "irr", "irr_grid", "move", "funding_ratio", "hedge_ratio", "tracking_error", "active_return", "target", "turnover", "cumulative", "annualised", "currency_effect", "hedge_carry", "savings_rate", "categorised_share", "ours", "real", "ytm", "price_change", "duration_only", "with_convexity", "share", "value_change", "estimate"}
 BETA_KEYS = {"beta", "beta_used", "convexity", "dv01", "correlation"}  # three decimals
 PLAIN_KEYS = {"price_per_100", "repriced"}  # bare Decimals shown money-style, 2 decimals
 YEAR_KEYS = {"liability_duration", "macaulay", "modified", "key_rate_duration", "total_duration"}  # durations: 12.3456 -> "12.35 years"
@@ -1059,6 +1060,7 @@ class SpendingIn(BaseModel):
     file_base64: str = Field(default="", max_length=MAX_STATEMENT_BYTES * 4 // 3 + 4)  # a binary file (.xls), base64
     budgets: dict[str, str] = {}  # category -> monthly budget, e.g. {"Groceries": "300"}
     own_accounts: list[str] = Field(default=[], max_length=10)  # names on your own other accounts
+    rules: list[tuple[str, str]] = Field(default=[], max_length=1000)  # your own [category, pattern] rules, first
 
 
 @app.post("/api/spending/analyze")
@@ -1066,7 +1068,8 @@ def spending_analyze(body: SpendingIn) -> dict:
     """Monthly income, spending per category, savings rate, recurring payments and budget vs actual. Not stored."""
     try:
         data = base64.b64decode(body.file_base64, validate=True) if body.file_base64 else body.statement.encode("utf-8")
-        return _jsonable(analyze_statement(data, body.budgets, own_accounts=body.own_accounts))
+        return _jsonable(analyze_statement(data, body.budgets, own_accounts=body.own_accounts,
+                                           user_rules=[Rule(c[:60], p[:100]) for c, p in body.rules]))
     except ValueError as e:  # includes CurrencyMismatchError
         raise HTTPException(status_code=422, detail=str(e))
 

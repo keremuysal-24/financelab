@@ -12,6 +12,7 @@ Two kinds of money are not income or spending:
   that category's spending. A refund for a purchase outside the file can't be recognised and counts as income.
 """
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
@@ -21,6 +22,8 @@ from financelab.core.values import CurrencyMismatchError, Money, Provenance, Tag
 
 UNCATEGORISED = "Uncategorised"
 OWN_TRANSFERS = "Own transfers"
+INVESTMENTS = "Investments"  # buying investments is saving, not spending: left out like own transfers
+NOT_SPENDING = (OWN_TRANSFERS, INVESTMENTS)
 RECURRING_MONTHS = 3  # the same payee and amount in at least 3 different months looks like a subscription
 
 
@@ -35,7 +38,7 @@ class Transaction:
 @dataclass(frozen=True)
 class Rule:
     category: str
-    pattern: str  # matched case-insensitively against the counterparty and the description
+    pattern: str  # a whole word or phrase, matched case-insensitively in the counterparty and the description
 
 
 @dataclass(frozen=True)
@@ -44,7 +47,7 @@ class MonthSummary:
     income: Money
     spending: Money  # a positive number: the money that went out, less refunds
     net: Money
-    own_transfers: Money  # net moved to your own accounts (negative: net moved in); in neither total
+    own_transfers: Money  # net moved to your own accounts or investments (negative: net moved in); in neither total
     savings_rate: Tagged[Decimal]
     by_category: dict[str, Money]  # spending per category net of refunds, largest first (negative: net refund)
 
@@ -58,9 +61,16 @@ class Recurring:
 
 
 def categorise(t: Transaction, rules: list[Rule]) -> str:
-    """The first rule whose pattern appears in the counterparty or description wins; order matters."""
+    """The first rule whose pattern appears as whole words in the counterparty or description wins; order matters.
+
+    Whole words: "duo" matches "DUO Aflossing" but not "Duopoly"; "ah to go" matches "BCK*AH to go 5869".
+    """
     text = f"{t.counterparty} {t.description}".casefold()
-    return next((r.category for r in rules if r.pattern.casefold() in text), UNCATEGORISED)
+    return next((r.category for r in rules if _word(r.pattern).search(text)), UNCATEGORISED)
+
+
+def _word(pattern: str) -> re.Pattern:
+    return re.compile(rf"(?<!\w){re.escape(pattern.strip().casefold())}(?!\w)")  # re caches compiled patterns
 
 
 def _party(t: Transaction) -> str:
@@ -92,7 +102,7 @@ def monthly_summary(transactions: list[Transaction], rules: list[Rule]) -> list[
         for t in months[month]:
             category = categorise(t, rules)
             out_ = Money(-t.amount.amount, ccy)  # positive for money out, negative for money in
-            if category == OWN_TRANSFERS:
+            if category in NOT_SPENDING:
                 own += out_
             elif t.amount.amount < 0 or _party(t) in paid:  # spending, or a refund that reduces it
                 spending += out_
@@ -148,3 +158,38 @@ def budget_vs_actual(month: MonthSummary, budgets: dict[str, Money]) -> list[Bud
         actual = month.by_category.get(category, Money(Decimal(0), budget.currency))
         out.append(BudgetLine(category, budget, actual, budget - actual))  # raises CurrencyMismatchError
     return out
+
+
+@dataclass(frozen=True)
+class Payee:
+    name: str  # as it first appeared, e.g. "Kruidvat 2623"
+    pattern: str  # the key all its branches share, e.g. "kruidvat": a ready-made rule pattern
+    payments: int
+    total: Money  # positive: what went out
+
+
+def payee_key(name: str) -> str:
+    """One key for every branch of a shop: drop a card processor's prefix ("BCK*"), the store number and what follows it
+    (4+ digits), and a city after a backslash."""
+    name = re.sub(r"^[\w&.]{1,6}\*\s*", "", name.split("\\")[0])
+    words = []
+    for w in name.split():
+        if sum(c.isdigit() for c in w) >= 4:
+            break
+        words.append(w)
+    return " ".join(words).casefold()
+
+
+def uncategorised_payees(transactions: list[Transaction], rules: list[Rule]) -> list[Payee]:
+    """Outgoing payments no rule matched, grouped by payee_key, the largest total first: the rules worth adding next."""
+    groups: dict[str, list[Transaction]] = defaultdict(list)
+    for t in transactions:
+        if t.amount.amount < 0 and categorise(t, rules) == UNCATEGORISED:
+            groups[payee_key(t.counterparty) or _first_words(t.description)].append(t)
+    out = [Payee(ts[0].counterparty or _first_words(ts[0].description), key, len(ts),
+                 Money(-sum(t.amount.amount for t in ts), ts[0].amount.currency)) for key, ts in groups.items()]
+    return sorted(out, key=lambda p: p.total.amount, reverse=True)
+
+
+def _first_words(description: str) -> str:
+    return " ".join(description.split()[:4]).casefold()  # whole words, so a rule made from it can match

@@ -59,3 +59,14 @@ def test_an_abn_amro_xls_export_is_recognised_and_its_own_accounts_used():
     assert (r.transactions, r.currency) == (7, "EUR")
     assert (jan.summary.spending.amount, jan.summary.own_transfers.amount) == (50, 0)
     assert jan.summary.savings_rate.value == Decimal("0.975")
+
+
+def test_user_rules_come_before_defaults_and_coverage_is_reported():
+    # The made-up statement: rent 800 out. Without a matching rule 0% of spending is categorised; a user rule
+    # "verhuurder" -> Housing categorises all of it (100%) and leaves no uncategorised payee.
+    before = analyze_statement(STATEMENT, rules=[])
+    assert before.categorised_share.value == 0 and [p.pattern for p in before.uncategorised_payees] == ["verhuurder"]
+    after = analyze_statement(STATEMENT, rules=[], user_rules=[Rule("Housing", "verhuurder")])
+    assert after.categorised_share.value == 1 and after.uncategorised_payees == [] and after.categories == ["Housing"]
+    with pytest.raises(ValueError, match="at least 3 characters"):
+        analyze_statement(STATEMENT, user_rules=[Rule("Housing", "vh")])

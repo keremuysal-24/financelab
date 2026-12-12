@@ -5,15 +5,16 @@ Nothing is stored: a bank statement is personal data, so it lives only for the l
 
 import json
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
 from xlrd import XLRDError
 
 from financelab.core.spending import (
-    BudgetLine, MonthSummary, OWN_TRANSFERS, Recurring, Rule, UNCATEGORISED, budget_vs_actual, categorise, monthly_summary, recurring,
+    NOT_SPENDING, BudgetLine, MonthSummary, OWN_TRANSFERS, Payee, Recurring, uncategorised_payees, Rule, UNCATEGORISED, budget_vs_actual, categorise, monthly_summary, recurring,
 )
-from financelab.core.values import Money
+from financelab.core.values import Money, Provenance, Tagged
 from financelab.ingestion.abn_xls import parse_abn_xls
 from financelab.ingestion.camt import parse_camt053
 from financelab.services.parsing import number
@@ -39,13 +40,17 @@ class SpendingReport:
     months: list[MonthReport]  # oldest first
     recurring: list[Recurring]
     uncategorised: int  # outgoing transactions no rule matched: candidates for a new rule
+    uncategorised_payees: list[Payee]  # the same, grouped by payee, the largest total first
+    categorised_share: Tagged[Decimal]  # share of money spent that some rule categorised
+    categories: list[str]  # every category the rules in use know, in rule order
 
 
 XLS_MAGIC = b"\xd0\xcf\x11\xe0"  # the first bytes of every old-format (.xls) Office file
 
 
 def analyze_statement(data: bytes, budgets_text: dict[str, str] | None = None,
-                      rules: list[Rule] | None = None, own_accounts: list[str] | None = None) -> SpendingReport:
+                      rules: list[Rule] | None = None, own_accounts: list[str] | None = None,
+                      user_rules: list[Rule] | None = None) -> SpendingReport:
     """data: a CAMT.053 statement (XML) or an ABN AMRO export (.xls), told apart by the file's first bytes.
 
     Raises ValueError with a readable reason on a file that is too big, unreadable, or in another layout.
@@ -70,7 +75,11 @@ def analyze_statement(data: bytes, budgets_text: dict[str, str] | None = None,
             raise ValueError("not an XML or .xls file: download CAMT.053 (XML) or, at ABN AMRO, XLS") from None
     if not transactions:
         raise ValueError("no booked entries found: is this a statement with transactions?")
-    rules = [Rule(OWN_TRANSFERS, a) for a in own] + (default_rules() if rules is None else rules)  # own first: first match wins
+    for r in user_rules or []:
+        if len(r.pattern.strip()) < 3 or not r.category.strip():
+            raise ValueError(f"rule {r.category!r} / {r.pattern!r}: needs a category and a pattern of at least 3 characters")
+    # first match wins: own accounts, then your rules, then the defaults
+    rules = [Rule(OWN_TRANSFERS, a) for a in own] + list(user_rules or []) + (default_rules() if rules is None else rules)
     months = monthly_summary(transactions, rules)  # raises CurrencyMismatchError on mixed currencies
     currency = transactions[0].amount.currency
     budgets = {c.strip(): Money(number(f"Budget for {c}", v), currency)
@@ -78,8 +87,13 @@ def analyze_statement(data: bytes, budgets_text: dict[str, str] | None = None,
     for b in budgets.values():
         if b.amount < 0:
             raise ValueError("a budget can't be negative")
-    uncategorised = sum(1 for t in transactions if t.amount.amount < 0 and categorise(t, rules) == UNCATEGORISED)
+    payees = uncategorised_payees(transactions, rules)
+    spent = sum((-t.amount.amount for t in transactions
+                 if t.amount.amount < 0 and categorise(t, rules) not in NOT_SPENDING), Decimal(0))
+    share = (Tagged(1 - sum((p.total.amount for p in payees), Decimal(0)) / spent, Provenance.CALCULATED) if spent
+             else Tagged(None, Provenance.CALCULATED, missing_reason="no money spent"))
     return SpendingReport(len(transactions), currency, [MonthReport(m, budget_vs_actual(m, budgets) if budgets else [])
-                                                        for m in months], recurring(transactions), uncategorised)
+                                                        for m in months], recurring(transactions),
+                          sum(p.payments for p in payees), payees, share, list(dict.fromkeys(r.category for r in rules)))
 
 

@@ -101,3 +101,46 @@ def test_a_credit_from_someone_never_paid_is_income_even_if_a_rule_matches():
     # DUO pays a student but is never paid back in this statement: +300 is income, not a refund of "Education".
     (jan,) = monthly_summary([tx(date(2026, 1, 1), "300", "DUO", "Studiefinanciering")], [Rule("Education", "duo")])
     assert jan.income.amount == 300 and jan.spending.amount == 0 and jan.by_category == {}
+
+
+from financelab.core.spending import INVESTMENTS, payee_key, uncategorised_payees  # noqa: E402
+
+
+def test_patterns_match_whole_words_only():
+    rules = [Rule("Education", "duo")]
+    assert categorise(tx(date(2026, 1, 1), "-5", "DUO", "Aflossing"), rules) == "Education"
+    assert categorise(tx(date(2026, 1, 1), "-5", "Duopoly Games", ""), rules) == UNCATEGORISED  # not inside a word
+    assert categorise(tx(date(2026, 1, 1), "-5", "BCK*AH to go 5869", ""), [Rule("Groceries", "ah to go")]) == "Groceries"
+
+
+def test_investments_are_saving_not_spending():
+    # Illustrative: salary +2,000; groceries -300; -500 to a broker. Spending 300 (not 800); savings rate 1,700 / 2,000 = 85%.
+    month = [tx(date(2026, 1, 25), "2000", "Werkgever BV"), tx(date(2026, 1, 5), "-300", "Supermarkt Noord"),
+             tx(date(2026, 1, 6), "-500", "Broker BV")]
+    (jan,) = monthly_summary(month, [Rule(INVESTMENTS, "broker")] + RULES)
+    assert (jan.spending.amount, jan.own_transfers.amount, jan.savings_rate.value) == (300, 500, Decimal("0.85"))
+
+
+@pytest.mark.parametrize("name, key", [
+    ("BCK*AH to go 5869 DenH", "ah to go"),   # processor prefix and store number dropped
+    ("KRUIDVAT 7503", "kruidvat"),
+    ("Trading 212 EU GmbH", "trading 212 eu gmbh"),  # a short number is part of the name
+    ("LIME RIDE NVUM\\Kingsfo", "lime ride nvum"),   # the city after a backslash dropped
+])
+def test_payee_key_groups_branches_of_one_shop(name, key):
+    assert payee_key(name) == key
+
+
+def test_uncategorised_payees_grouped_and_largest_first():
+    # Two Kruidvat branches -10 and -15 -> one payee, 2 payments, 25; a snack bar -30; the matched supermarket is left out.
+    month = [tx(date(2026, 1, 1), "-10", "Kruidvat 2623"), tx(date(2026, 1, 2), "-15", "KRUIDVAT 7503"),
+             tx(date(2026, 1, 3), "-30", "Snackbar Zuid"), tx(date(2026, 1, 4), "-50", "Supermarkt Noord")]
+    payees = uncategorised_payees(month, RULES)
+    assert [(p.pattern, p.payments, p.total.amount) for p in payees] == [("snackbar zuid", 1, 30), ("kruidvat", 2, 25)]
+
+
+def test_a_payee_without_a_name_gets_a_whole_word_pattern_that_matches_it():
+    t = tx(date(2026, 1, 1), "-5", "", "Kosten basispakket januari 2026 betaalrekening")
+    (p,) = uncategorised_payees([t], [])
+    assert p.pattern == "kosten basispakket januari 2026"
+    assert categorise(t, [Rule("Bank costs", p.pattern)]) == "Bank costs"
