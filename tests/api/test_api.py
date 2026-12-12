@@ -355,6 +355,15 @@ def test_spending_analyze_takes_user_rules_and_reports_coverage():
     assert body["uncategorised_payees"] == []
 
 
+def test_spending_analyze_returns_groups():
+    # the made-up statement: rent 800 is the only spending -> Housing & utilities, 100%, all fixed; one month, no average
+    from tests.ingestion.test_camt import STATEMENT
+    jan = TestClient(app).post("/api/spending/analyze", json={"statement": STATEMENT.decode()}).json()["months"][0]["groups"]
+    (g,) = jan["groups"]
+    assert (g["group"], g["kind"], g["amount"]["value"], g["share"]["display"]) == ("Housing & utilities", "fixed", "800", "100.00%")
+    assert g["average_3m"]["value"] is None and jan["fixed_share"]["display"] == "100.00%"
+
+
 def test_spending_analyze_rejects_non_xml():
     r = TestClient(app).post("/api/spending/analyze", json={"statement": "date,amount\n2026-01-01,-5"})
     assert r.status_code == 422 and "not an XML or .xls file" in r.json()["detail"]

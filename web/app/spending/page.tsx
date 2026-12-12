@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Groups, type MonthGroups } from "./Groups";
 import { useEffect, useState, type ChangeEvent } from "react";
 
 // Every number is calculated by the API and arrives as a string; the browser only shows it.
@@ -11,7 +12,7 @@ type BudgetLine = { category: string; budget: MoneyOut; actual: MoneyOut; remain
 type Report = {
   transactions: number; currency: string; uncategorised: number; categorised_share: Tag; categories: string[];
   uncategorised_payees: { name: string; pattern: string; payments: number; total: MoneyOut }[];
-  months: { summary: Summary; budget: BudgetLine[] }[];
+  months: { summary: Summary; budget: BudgetLine[]; groups: MonthGroups }[];
   recurring: { counterparty: string; amount: MoneyOut; months: number; last: string }[];
 };
 
@@ -170,6 +171,8 @@ export default function SpendingPage() {
               own accounts or investments) are in neither. Click a month for its categories.
             </p>
           </div>
+
+          <Groups months={report.months} index={month} onMonth={setMonth} />
 
           <div className="panel" style={{ overflowX: "auto" }}>
             <p className="eyebrow">{monthName(m.summary.month)}: spending by category vs your budget</p>

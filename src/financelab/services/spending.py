@@ -12,7 +12,7 @@ from xml.etree.ElementTree import ParseError
 from xlrd import XLRDError
 
 from financelab.core.spending import (
-    NOT_SPENDING, BudgetLine, MonthSummary, OWN_TRANSFERS, Payee, Recurring, uncategorised_payees, Rule, UNCATEGORISED, budget_vs_actual, categorise, monthly_summary, recurring,
+    NOT_SPENDING, BudgetLine, Group, MonthGroups, group_month, MonthSummary, OWN_TRANSFERS, Payee, Recurring, uncategorised_payees, Rule, UNCATEGORISED, budget_vs_actual, categorise, monthly_summary, recurring,
 )
 from financelab.core.values import Money, Provenance, Tagged
 from financelab.ingestion.abn_xls import parse_abn_xls
@@ -23,6 +23,10 @@ RULES_FILE = Path(__file__).parent / "data" / "spending_rules.json"
 MAX_STATEMENT_BYTES = 5_000_000  # a year of a busy current account is well under 1 MB
 
 
+def default_groups() -> list[Group]:
+    return [Group(name, kind, tuple(cats)) for name, kind, cats in json.loads(RULES_FILE.read_text("utf-8"))["groups"]]
+
+
 def default_rules() -> list[Rule]:
     return [Rule(category, pattern) for category, pattern in json.loads(RULES_FILE.read_text("utf-8"))["rules"]]
 
@@ -31,6 +35,7 @@ def default_rules() -> list[Rule]:
 class MonthReport:
     summary: MonthSummary
     budget: list[BudgetLine]  # empty when no budgets were given
+    groups: MonthGroups  # the categories rolled up into about 8 groups, fixed vs variable
 
 
 @dataclass(frozen=True)
@@ -92,8 +97,10 @@ def analyze_statement(data: bytes, budgets_text: dict[str, str] | None = None,
                  if t.amount.amount < 0 and categorise(t, rules) not in NOT_SPENDING), Decimal(0))
     share = (Tagged(1 - sum((p.total.amount for p in payees), Decimal(0)) / spent, Provenance.CALCULATED) if spent
              else Tagged(None, Provenance.CALCULATED, missing_reason="no money spent"))
-    return SpendingReport(len(transactions), currency, [MonthReport(m, budget_vs_actual(m, budgets) if budgets else [])
-                                                        for m in months], recurring(transactions),
+    groups = default_groups()
+    reports = [MonthReport(m, budget_vs_actual(m, budgets) if budgets else [], group_month(months, i, groups))
+               for i, m in enumerate(months)]
+    return SpendingReport(len(transactions), currency, reports, recurring(transactions),
                           sum(p.payments for p in payees), payees, share, list(dict.fromkeys(r.category for r in rules)))
 
 

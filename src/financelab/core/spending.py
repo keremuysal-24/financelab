@@ -193,3 +193,83 @@ def uncategorised_payees(transactions: list[Transaction], rules: list[Rule]) -> 
 
 def _first_words(description: str) -> str:
     return " ".join(description.split()[:4]).casefold()  # whole words, so a rule made from it can match
+
+
+OTHER = "Other"  # the group for Uncategorised, Cash and any category no group lists
+
+
+@dataclass(frozen=True)
+class Group:
+    name: str
+    kind: str  # "fixed" (rent, insurance: hard to change this month) or "variable" (groceries, going out)
+    categories: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class GroupLine:
+    group: str
+    kind: str
+    amount: Money  # this month's spending in the group, net of refunds
+    share: Tagged[Decimal]  # of the month's spending
+    average_3m: Tagged[Money]  # the 3 months before this one
+    change: Tagged[Money]  # amount - average_3m
+    categories: dict[str, Money]  # the detail underneath, largest first
+
+
+@dataclass(frozen=True)
+class MonthGroups:
+    groups: list[GroupLine]  # largest first; their amounts add up to the month's spending
+    fixed: Money
+    variable: Money
+    fixed_share: Tagged[Decimal]
+
+
+def _group_totals(month: MonthSummary, groups: list[Group]) -> dict[str, tuple[str, dict[str, Money]]]:
+    """group -> (kind, {category: amount}); a category no group lists goes to Other."""
+    owner = {c: g for g in groups for c in g.categories}
+    out: dict[str, tuple[str, dict[str, Money]]] = {}
+    for category, amount in month.by_category.items():
+        g = owner.get(category)
+        name, kind = (g.name, g.kind) if g else (OTHER, "variable")
+        out.setdefault(name, (kind, {}))[1][category] = amount
+    return out
+
+
+def _previous(month: date, n: int) -> date:
+    y, m = divmod(month.year * 12 + month.month - 1 - n, 12)
+    return date(y, m + 1, 1)
+
+
+def group_month(months: list[MonthSummary], i: int, groups: list[Group]) -> MonthGroups:
+    """Roll months[i]'s categories up into groups, each with its share and its change against the 3 months before.
+
+    The average needs the 3 calendar months right before to be in the file; otherwise it is missing, not 0.
+    """
+    month = months[i]
+    ccy = month.spending.currency
+    zero = Money(Decimal(0), ccy)
+    totals = _group_totals(month, groups)
+    earlier = months[max(0, i - 3):i]
+    has_history = [m.month for m in earlier] == [_previous(month.month, n) for n in (3, 2, 1)]
+    history = [_group_totals(m, groups) for m in earlier] if has_history else []
+    names = set(totals) | {name for h in history for name in h}
+    kinds = {g.name: g.kind for g in groups} | {OTHER: "variable"}
+
+    lines = []
+    for name in names:
+        cats = totals.get(name, (kinds[name], {}))[1]
+        amount = sum(cats.values(), zero)
+        share = (Tagged(amount.amount / month.spending.amount, Provenance.CALCULATED) if month.spending.amount
+                 else Tagged(None, Provenance.CALCULATED, missing_reason="no spending this month"))
+        if has_history:
+            avg = Money(sum((sum(h.get(name, ("", {}))[1].values(), zero).amount for h in history), Decimal(0)) / 3, ccy)
+            average, change = Tagged(avg, Provenance.CALCULATED), Tagged(amount - avg, Provenance.CALCULATED)
+        else:
+            average = change = Tagged(None, Provenance.CALCULATED, missing_reason="fewer than 3 earlier months in the file")
+        ranked = dict(sorted(cats.items(), key=lambda kv: kv[1].amount, reverse=True))
+        lines.append(GroupLine(name, kinds[name], amount, share, average, change, ranked))
+    lines.sort(key=lambda g: g.amount.amount, reverse=True)
+    fixed = sum((g.amount for g in lines if g.kind == "fixed"), zero)
+    fixed_share = (Tagged(fixed.amount / month.spending.amount, Provenance.CALCULATED) if month.spending.amount
+                   else Tagged(None, Provenance.CALCULATED, missing_reason="no spending this month"))
+    return MonthGroups(lines, fixed, month.spending - fixed, fixed_share)

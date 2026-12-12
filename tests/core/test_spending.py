@@ -144,3 +144,40 @@ def test_a_payee_without_a_name_gets_a_whole_word_pattern_that_matches_it():
     (p,) = uncategorised_payees([t], [])
     assert p.pattern == "kosten basispakket januari 2026"
     assert categorise(t, [Rule("Bank costs", p.pattern)]) == "Bank costs"
+
+
+from financelab.core.spending import Group, group_month  # noqa: E402
+
+GROUPS = [Group("Housing & utilities", "fixed", ("Housing",)), Group("Groceries", "variable", ("Groceries",)),
+          Group("Eating & going out", "variable", ("Eating out",))]
+GROUP_RULES = [Rule("Housing", "huur"), Rule("Groceries", "supermarkt"), Rule("Eating out", "snackbar")]
+
+
+def _spend(month, housing, groceries, eating, other=0):
+    d = date(2026, month, 1)
+    out = [tx(d, f"-{housing}", "Verhuurder", "Huur"), tx(d, f"-{groceries}", "Supermarkt Noord")]
+    out += [tx(d, f"-{eating}", "Snackbar Zuid")] if eating else []
+    return out + ([tx(d, f"-{other}", "Hobbywinkel")] if other else [])
+
+
+def test_groups_sum_to_spending_with_shares_and_3_month_average():
+    # Illustrative. Jan-Mar: housing 600 each; groceries 200, 220, 240 (average 220); eating out 0, 50, 100 (average 50).
+    # April: housing 600, groceries 250, eating out 100, an unmatched hobby shop 50 -> "Other". Spending 1,000.
+    # Shares 60% / 25% / 10% / 5%; fixed 600 = 60%. Groceries vs its 3-month average: 250 - 220 = +30.
+    months = monthly_summary(_spend(1, 600, 200, 0) + _spend(2, 600, 220, 50) + _spend(3, 600, 240, 100)
+                             + _spend(4, 600, 250, 100, other=50), GROUP_RULES)
+    view = group_month(months, 3, GROUPS)
+    assert [(g.group, g.amount.amount, g.share.value) for g in view.groups] == [
+        ("Housing & utilities", 600, Decimal("0.6")), ("Groceries", 250, Decimal("0.25")),
+        ("Eating & going out", 100, Decimal("0.1")), ("Other", 50, Decimal("0.05"))]
+    assert sum(g.amount.amount for g in view.groups) == months[3].spending.amount  # the check: groups add up
+    assert (view.fixed.amount, view.variable.amount, view.fixed_share.value) == (600, 400, Decimal("0.6"))
+    groceries = view.groups[1]
+    assert (groceries.average_3m.value.amount, groceries.change.value.amount) == (220, 30)
+    assert groceries.categories == {"Groceries": Money(Decimal(250), "EUR")}
+
+
+def test_no_average_without_three_earlier_months():
+    months = monthly_summary(_spend(1, 600, 200, 0) + _spend(2, 600, 220, 50), GROUP_RULES)
+    g = group_month(months, 1, GROUPS).groups[0]
+    assert g.average_3m.value is None and g.average_3m.missing_reason == "fewer than 3 earlier months in the file"

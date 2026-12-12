@@ -70,3 +70,9 @@ def test_user_rules_come_before_defaults_and_coverage_is_reported():
     assert after.categorised_share.value == 1 and after.uncategorised_payees == [] and after.categories == ["Housing"]
     with pytest.raises(ValueError, match="at least 3 characters"):
         analyze_statement(STATEMENT, user_rules=[Rule("Housing", "vh")])
+
+
+def test_every_default_rule_category_has_a_group_except_the_non_spending_ones():
+    from financelab.services.spending import default_groups
+    grouped = {c for g in default_groups() for c in g.categories}
+    assert {r.category for r in default_rules()} - grouped == {"Investments", "Own transfers", "Cash"}  # Cash -> Other

@@ -661,5 +661,74 @@
       "Tikkie",
       "via tikkie"
     ]
+  ],
+  "_groups_note": "Report groups: each rule category rolls up into one group, fixed (hard to change this month) or variable. A category no group lists (Cash, Uncategorised, one you type) goes to Other. Investments and Own transfers are not spending, so no group lists them.",
+  "groups": [
+    [
+      "Housing & utilities",
+      "fixed",
+      [
+        "Housing",
+        "Utilities"
+      ]
+    ],
+    [
+      "Insurance & health",
+      "fixed",
+      [
+        "Health insurance",
+        "Insurance",
+        "Drugstore and health"
+      ]
+    ],
+    [
+      "Phone & subscriptions",
+      "fixed",
+      [
+        "Phone and internet",
+        "Subscriptions"
+      ]
+    ],
+    [
+      "Education & taxes",
+      "fixed",
+      [
+        "Education",
+        "Taxes and government",
+        "Bank costs"
+      ]
+    ],
+    [
+      "Groceries",
+      "variable",
+      [
+        "Groceries"
+      ]
+    ],
+    [
+      "Eating & going out",
+      "variable",
+      [
+        "Eating out",
+        "Going out",
+        "Tikkie"
+      ]
+    ],
+    [
+      "Transport & travel",
+      "variable",
+      [
+        "Transport",
+        "Travel"
+      ]
+    ],
+    [
+      "Shopping & sport",
+      "variable",
+      [
+        "Shopping",
+        "Sport"
+      ]
+    ]
   ]
 }
