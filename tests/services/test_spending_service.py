@@ -24,7 +24,7 @@ def test_without_rules_rent_is_uncategorised():
 
 
 @pytest.mark.parametrize("xml, message", [
-    (b"not xml at all", "not an XML file"),
+    (b"not xml at all", "not an XML or .xls file"),
     (b"<Document/>", "no booked entries"),
     (b"<a>" + b" " * 5_000_001 + b"</a>", "the limit is"),
 ])
@@ -49,3 +49,13 @@ def test_own_accounts_become_own_transfer_rules_and_too_short_names_are_refused(
     assert (jan.summary.spending.amount, jan.summary.own_transfers.amount) == (0, 800)
     with pytest.raises(ValueError, match="at least 3 characters"):
         analyze_statement(STATEMENT, own_accounts=["ab"])
+
+
+def test_an_abn_amro_xls_export_is_recognised_and_its_own_accounts_used():
+    # tests/ingestion/abn_sample.xls (illustrative): income 2,000, spending 50, own transfers cancel -> 97.5%
+    from tests.ingestion.test_abn_xls import SAMPLE
+    r = analyze_statement(SAMPLE, rules=[])
+    (jan,) = r.months
+    assert (r.transactions, r.currency) == (7, "EUR")
+    assert (jan.summary.spending.amount, jan.summary.own_transfers.amount) == (50, 0)
+    assert jan.summary.savings_rate.value == Decimal("0.975")

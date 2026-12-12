@@ -17,6 +17,7 @@ dependencies = [
     "psycopg[binary]",
     "yfinance",  # unofficial Yahoo prices, personal use only
     "openpyxl",  # reads Damodaran's ERP spreadsheet
+    "xlrd",  # reads old-format .xls bank exports (openpyxl only reads .xlsx)
 ]
 
 [project.optional-dependencies]

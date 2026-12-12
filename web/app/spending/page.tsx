@@ -21,7 +21,8 @@ const monthName = (iso: string) =>
   new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
 
 export default function SpendingPage() {
-  const [statement, setStatement] = useState<string | null>(null);
+  // the upload as the API takes it: XML as text, a binary .xls as base64
+  const [statement, setStatement] = useState<{ statement: string } | { file_base64: string } | null>(null);
   const [budgets, setBudgets] = useState<Record<string, string>>({});
   const [own, setOwn] = useState(""); // comma-separated names on your own other accounts
   const [report, setReport] = useState<Report | null>(null);
@@ -37,14 +38,14 @@ export default function SpendingPage() {
     } catch { /* unreadable storage: start without budgets */ }
   }, []);
 
-  async function analyze(xml: string, b: Record<string, string>, o = own) {
+  async function analyze(upload: NonNullable<typeof statement>, b: Record<string, string>, o = own) {
     setBusy(true);
     setError(null);
     try {
       const res = await fetch("/api/spending/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ statement: xml, budgets: b, own_accounts: o.split(",") }),
+        body: JSON.stringify({ ...upload, budgets: b, own_accounts: o.split(",") }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -64,10 +65,18 @@ export default function SpendingPage() {
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
-    const xml = await file.text();
-    setStatement(xml);
+    let upload: NonNullable<typeof statement>;
+    if (/\.xls$/i.test(file.name)) {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let binary = "";
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      upload = { file_base64: btoa(binary) };
+    } else {
+      upload = { statement: await file.text() };
+    }
+    setStatement(upload);
     setMonth(Number.MAX_SAFE_INTEGER); // open on the latest month
-    analyze(xml, budgets);
+    analyze(upload, budgets);
   }
 
   function onBudget(category: string, value: string) {
@@ -94,8 +103,8 @@ export default function SpendingPage() {
       <div className="panel">
         <p className="eyebrow">Statement</p>
         <label className="field">
-          CAMT.053 file (XML) from your bank&apos;s download page
-          <input type="file" accept=".xml,application/xml,text/xml" onChange={onFile} />
+          CAMT.053 file (XML) from your bank&apos;s download page, or an ABN AMRO XLS export
+          <input type="file" accept=".xml,.xls,application/xml,text/xml,application/vnd.ms-excel" onChange={onFile} />
         </label>
         <label className="field">
           Your own accounts (names, comma-separated)

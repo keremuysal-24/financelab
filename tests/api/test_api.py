@@ -1,7 +1,9 @@
+import base64
 import os
 from datetime import date
 from decimal import Decimal
 
+import base64
 import pytest
 
 from fastapi.testclient import TestClient
@@ -336,9 +338,18 @@ def test_spending_analyze_as_strings():
     assert jan["budget"][0]["remaining"] == {"value": "-100", "display": "-100.00", "currency": "EUR"}
 
 
+def test_spending_analyze_takes_an_xls_as_base64():
+    # tests/ingestion/abn_sample.xls (illustrative): savings rate 1,950 / 2,000 = 97.5%
+    from tests.ingestion.test_abn_xls import SAMPLE
+    r = TestClient(app).post("/api/spending/analyze", json={"file_base64": base64.b64encode(SAMPLE).decode()})
+    assert r.status_code == 200 and r.json()["months"][0]["summary"]["savings_rate"]["display"] == "97.50%"
+    bad = TestClient(app).post("/api/spending/analyze", json={"file_base64": "not base64!"})
+    assert bad.status_code == 422
+
+
 def test_spending_analyze_rejects_non_xml():
     r = TestClient(app).post("/api/spending/analyze", json={"statement": "date,amount\n2026-01-01,-5"})
-    assert r.status_code == 422 and "not an XML file" in r.json()["detail"]
+    assert r.status_code == 422 and "not an XML or .xls file" in r.json()["detail"]
 
 
 def test_football_field_xlsx_downloads(monkeypatch):

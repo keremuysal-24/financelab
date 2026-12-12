@@ -4,6 +4,7 @@ Numbers travel as strings ("0.21"), never JSON numbers, which browsers read as f
 Run: .venv/bin/uvicorn financelab.api.app:app --port 8010
 """
 
+import base64
 import dataclasses
 import os
 from collections.abc import Iterator
@@ -1054,7 +1055,8 @@ def portfolio_factors(body: FactorsIn, today: date | None = None,
 
 
 class SpendingIn(BaseModel):
-    statement: str = Field(max_length=MAX_STATEMENT_BYTES)  # the CAMT.053 XML as text
+    statement: str = Field(default="", max_length=MAX_STATEMENT_BYTES)  # the CAMT.053 XML as text
+    file_base64: str = Field(default="", max_length=MAX_STATEMENT_BYTES * 4 // 3 + 4)  # a binary file (.xls), base64
     budgets: dict[str, str] = {}  # category -> monthly budget, e.g. {"Groceries": "300"}
     own_accounts: list[str] = Field(default=[], max_length=10)  # names on your own other accounts
 
@@ -1063,7 +1065,8 @@ class SpendingIn(BaseModel):
 def spending_analyze(body: SpendingIn) -> dict:
     """Monthly income, spending per category, savings rate, recurring payments and budget vs actual. Not stored."""
     try:
-        return _jsonable(analyze_statement(body.statement.encode("utf-8"), body.budgets, own_accounts=body.own_accounts))
+        data = base64.b64decode(body.file_base64, validate=True) if body.file_base64 else body.statement.encode("utf-8")
+        return _jsonable(analyze_statement(data, body.budgets, own_accounts=body.own_accounts))
     except ValueError as e:  # includes CurrencyMismatchError
         raise HTTPException(status_code=422, detail=str(e))
 
