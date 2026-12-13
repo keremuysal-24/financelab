@@ -12,7 +12,11 @@ type GroupLine = {
   average_3m: Tag<MoneyOut>; change: Tag<MoneyOut>; categories: Record<string, MoneyOut>;
 };
 export type MonthGroups = { groups: GroupLine[]; fixed: MoneyOut; variable: MoneyOut; fixed_share: Tag<string> };
-type Month = { summary: { month: string; spending: MoneyOut }; groups: MonthGroups };
+type BudgetLine = { category: string; budget: MoneyOut; actual: MoneyOut; remaining: MoneyOut };
+type Month = {
+  summary: { month: string; spending: MoneyOut; savings_rate: Tag<string> }; groups: MonthGroups; budget: BudgetLine[];
+};
+type BudgetProps = { budgets: Record<string, string>; onBudget: (name: string, value: string) => void; onBudgetDone: () => void };
 
 const FIXED = "var(--figure)";
 const VARIABLE = "#9a958c"; // neutral grey: variable spend is the "rest", fixed is the accent
@@ -46,7 +50,7 @@ const Legend = ({ total }: { total?: boolean }) => (
   </p>
 );
 
-export function Groups({ months, index, onMonth }: { months: Month[]; index: number; onMonth: (i: number) => void }) {
+export function Groups({ months, index, onMonth, ...budget }: { months: Month[]; index: number; onMonth: (i: number) => void } & BudgetProps) {
   const m = months[index];
   const g = m.groups;
   const cur = m.summary.spending.currency;
@@ -74,13 +78,18 @@ export function Groups({ months, index, onMonth }: { months: Month[]; index: num
             title={!hasAverage ? "Not enough history yet for a 3-month comparison"
               : rising ? <>{rising.group} is furthest above its 3-month average ({signed(rising.change.value!)})</>
               : "Every group is at or below its 3-month average"}>
-            <Variance g={g} total={m.summary.spending} />
+            <Variance g={g} total={m.summary.spending} lines={m.budget} {...budget} />
           </Exhibit>
 
           <Exhibit n={3} unit={`Spending per month, ${cur}; fixed share under each month. Click a column to open that month.`}
             title={<>Monthly spending, {label(months[0].summary.month, "long")} – {label(months[months.length - 1].summary.month, "long")}</>}>
             <Monthly months={months} index={index} onMonth={onMonth} />
             <Legend />
+          </Exhibit>
+
+          <Exhibit n={4} unit="Savings rate per month = (income − spending) ÷ income; a gap where a month had no income"
+            title={<>Savings rate was {m.summary.savings_rate.display ?? "not measurable"} in {name}</>}>
+            <Savings months={months} index={index} onMonth={onMonth} />
           </Exhibit>
         </>
       )}
@@ -133,7 +142,7 @@ function Waterfall({ m }: { m: Month }) {
 }
 
 // Exhibit 2: an FP&A-style variance table with a diverging bar for the change vs the 3-month average.
-function Variance({ g, total }: { g: MonthGroups; total: MoneyOut }) {
+function Variance({ g, total, lines, budgets, onBudget, onBudgetDone }: { g: MonthGroups; total: MoneyOut; lines: BudgetLine[] } & BudgetProps) {
   const [open, setOpen] = useState<string | null>(null);
   const BAR_W = 140;
   const maxAbs = Math.max(...g.groups.map((l) => Math.abs(Number(l.change.value?.value ?? 0))), 1);
@@ -145,6 +154,7 @@ function Variance({ g, total }: { g: MonthGroups; total: MoneyOut }) {
             <th scope="col" style={{ whiteSpace: "nowrap" }}>Group (click to expand)</th><td style={NUM}><b>This month</b></td>
             <td style={NUM}><b>Share</b></td><td style={NUM}><b>3-month avg</b></td><td style={NUM}><b>Δ vs avg</b></td>
             <td style={{ paddingLeft: 16, textAlign: "center", width: BAR_W + 16 }}><b>▼ less · more ▲</b></td>
+            <td style={NUM}><b>Budget / month</b></td><td style={NUM}><b>Left</b></td>
           </tr>
         </thead>
         <tbody>
@@ -174,22 +184,31 @@ function Variance({ g, total }: { g: MonthGroups; total: MoneyOut }) {
                     )}
                   </svg>
                 </td>
+                <td style={NUM}>
+                  <input aria-label={`Monthly budget for ${l.group}`} value={budgets[l.group] ?? ""} inputMode="decimal" placeholder="—"
+                    onChange={(e) => onBudget(l.group, e.target.value)} onBlur={onBudgetDone} style={{ width: 80, textAlign: "right" }} />
+                </td>
+                <td style={NUM}>{(() => {
+                  const b = lines.find((x) => x.category === l.group);
+                  return b ? (b.remaining.value.startsWith("-") ? <b style={{ color: ADVERSE }}>▲ {b.remaining.display}</b> : b.remaining.display) : "—";
+                })()}</td>
               </tr>,
               ...(open === l.group
                 ? Object.entries(l.categories).map(([c, v]) => (
                     <tr key={`${l.group}/${c}`} className="meta">
-                      <td style={{ paddingLeft: 24 }}>{c}</td><td style={NUM}>{v.display}</td><td /><td /><td /><td />
+                      <td style={{ paddingLeft: 24 }}>{c}</td><td style={NUM}>{v.display}</td><td /><td /><td /><td /><td /><td />
                     </tr>
                   ))
                 : []),
             ];
           })}
           <tr style={{ borderTop: "2px solid currentColor" }}>
-            <th scope="row">Total</th><td style={NUM}><b>{total.display}</b></td><td style={NUM}>100%</td><td /><td /><td />
+            <th scope="row">Total</th><td style={NUM}><b>{total.display}</b></td><td style={NUM}>100%</td><td /><td /><td /><td /><td />
           </tr>
         </tbody>
       </table>
-      <p className="meta">Δ = this month − the average of the 3 months before (blank until the file has them). Red ▲ = more spent than usual.</p>
+      <p className="meta">Δ = this month − the average of the 3 months before (blank until the file has them). Red ▲ = more spent than usual.
+        Budgets per group are your assumptions; Left = budget − this month (red when over).</p>
     </>
   );
 }
@@ -218,6 +237,37 @@ function Monthly({ months, index, onMonth }: { months: Month[]; index: number; o
             </text>
             <text x={c} y={TOP + H + 29} textAnchor="middle" {...AXIS} fontSize={9}>{m.groups.fixed_share.display ?? "—"}</text>
             {on && <path d={`M${c - 4} ${TOP + H + 42} h8 l-4 -5 z`} fill="currentColor" />}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+// Exhibit 4: savings rate per month, columns from a zero line (negative: spent more than came in).
+function Savings({ months, index, onMonth }: { months: Month[]; index: number; onMonth: (i: number) => void }) {
+  const H = 150, SLOT = 46, BAR = 30, TOP = 18, BOTTOM = 22;
+  const rates = months.map((m) => (m.summary.savings_rate.value === null ? null : Number(m.summary.savings_rate.value)));
+  const hi = Math.max(0, ...rates.map((r) => r ?? 0)), lo = Math.min(0, ...rates.map((r) => r ?? 0));
+  const span = Math.max(hi - lo, 0.01);
+  const y = (r: number) => TOP + ((hi - r) / span) * H;
+  const W = Math.max(months.length * SLOT, 640);
+  return (
+    <svg viewBox={`0 0 ${W} ${TOP + H + BOTTOM + 12}`} width="100%" style={{ maxWidth: W }} role="img" aria-label="Savings rate per month">
+      <line x1={0} x2={W} y1={y(0)} y2={y(0)} {...HAIR} strokeOpacity={0.5} />
+      {months.map((m, i) => {
+        const r = rates[i], x = i * SLOT + (SLOT - BAR) / 2, c = x + BAR / 2, on = i === index;
+        return (
+          <g key={m.summary.month} onClick={() => onMonth(i)} style={{ cursor: "pointer" }}>
+            <title>{`${label(m.summary.month, "long")}: ${m.summary.savings_rate.display ?? m.summary.savings_rate.missing_reason}`}</title>
+            <rect x={i * SLOT} y={0} width={SLOT} height={TOP + H + BOTTOM + 12} fill="transparent" />
+            {r !== null && <rect x={x} y={Math.min(y(r), y(0))} width={BAR} height={Math.max(1, Math.abs(y(r) - y(0)))} fill={r < 0 ? ADVERSE : "currentColor"} fillOpacity={r < 0 ? 1 : 0.75} />}
+            <text x={c} y={r === null ? y(0) - 5 : r < 0 ? y(r) + 12 : y(r) - 5} textAnchor="middle" {...LABEL} fontSize={10} fontWeight={on ? 700 : 400}>
+              {r === null ? "n/a" : `${Math.round(r * 100)}%`}
+            </text>
+            <text x={c} y={TOP + H + BOTTOM + 6} textAnchor="middle" {...AXIS} fontSize={10} fontWeight={on ? 700 : 400} fillOpacity={on ? 1 : 0.65}>
+              {label(m.summary.month, "short")}
+            </text>
           </g>
         );
       })}

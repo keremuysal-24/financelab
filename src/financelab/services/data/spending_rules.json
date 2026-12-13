@@ -1,5 +1,5 @@
 {
-  "_note": "Generic Dutch merchant and bank-text patterns, matched as whole words, case-insensitively, in the counterparty and description; the first match wins, so order matters (Investments first, Eating out before Transport for 'uber eats'). Never put personal names or account numbers here: your own rules live in your browser (Spending page). 'Investments' and 'Own transfers' are left out of spending.",
+  "_note": "Generic Dutch merchant and bank-text patterns, matched as whole words, case-insensitively, in the counterparty and description; the first match wins, so order matters (Investments first, Eating out before Transport for 'uber eats'). Never put personal names or account numbers here: your own rules live in your browser (Spending page). 'Investments' and 'Own transfers' are left out of spending. The words just before the Tikkie rules (pizza, boodschappen, tickets...) catch what people type as the note on a Tikkie or a transfer to a friend.",
   "rules": [
     [
       "Investments",
@@ -656,6 +656,102 @@
     [
       "Cash",
       "geldautomaat"
+    ],
+    [
+      "Eating out",
+      "etentje"
+    ],
+    [
+      "Eating out",
+      "diner"
+    ],
+    [
+      "Eating out",
+      "dinner"
+    ],
+    [
+      "Eating out",
+      "lunch"
+    ],
+    [
+      "Eating out",
+      "eten"
+    ],
+    [
+      "Eating out",
+      "avondeten"
+    ],
+    [
+      "Going out",
+      "borrel"
+    ],
+    [
+      "Going out",
+      "bier"
+    ],
+    [
+      "Going out",
+      "drankjes"
+    ],
+    [
+      "Going out",
+      "drinks"
+    ],
+    [
+      "Going out",
+      "feestje"
+    ],
+    [
+      "Going out",
+      "festival"
+    ],
+    [
+      "Going out",
+      "concert"
+    ],
+    [
+      "Going out",
+      "kaartjes"
+    ],
+    [
+      "Going out",
+      "tickets"
+    ],
+    [
+      "Groceries",
+      "boodschappen"
+    ],
+    [
+      "Shopping",
+      "cadeau"
+    ],
+    [
+      "Shopping",
+      "kado"
+    ],
+    [
+      "Shopping",
+      "cadeautje"
+    ],
+    [
+      "Travel",
+      "vakantie"
+    ],
+    [
+      "Travel",
+      "weekendje"
+    ],
+    [
+      "Transport",
+      "benzine"
+    ],
+    [
+      "Transport",
+      "tanken"
+    ],
+    [
+      "Transport",
+      "treinkaartje"
     ],
     [
       "Tikkie",

@@ -181,3 +181,67 @@ def test_no_average_without_three_earlier_months():
     months = monthly_summary(_spend(1, 600, 200, 0) + _spend(2, 600, 220, 50), GROUP_RULES)
     g = group_month(months, 1, GROUPS).groups[0]
     assert g.average_3m.value is None and g.average_3m.missing_reason == "fewer than 3 earlier months in the file"
+
+
+# --- suggestions, creditor IDs, large payments, group budgets (illustrative names and amounts) -------------------
+
+from financelab.core.spending import (  # noqa: E402
+    Group, budget_vs_actual, creditor_id, group_month, large_payments, suggest_categories, uncategorised_payees,
+)
+
+
+def test_suggestions_learn_from_labelled_payees():
+    rules = [Rule("Going out", "cafe de zwart"), Rule("Shopping", "kledingzaak")]
+    txs = [
+        tx(date(2026, 1, 3), "-20", "Cafe de Zwart"), tx(date(2026, 1, 9), "-15", "Cafe de Zwart"),
+        tx(date(2026, 1, 12), "-30", "Cafe Belgique"),  # shares "cafe" with 2 labelled payments
+        *[tx(date(2026, m, 2), "-9.99", "Obscura Media Ltd") for m in (1, 2, 3)],  # same amount, 3 months
+        tx(date(2026, 1, 4), "-40", "CCV*Kledingzaak Oost"), tx(date(2026, 2, 4), "-35", "CCV*Kledingzaak Oost"),
+        tx(date(2026, 2, 7), "-25", "CCV*Lumen"),  # same processor as 2 Shopping payments, 100% of them
+        tx(date(2026, 2, 8), "-50", "J. de Vries"),  # a person: nothing to go on
+    ]
+    s = suggest_categories(txs, rules)
+    assert s["cafe belgique"].category == "Going out" and '"cafe"' in s["cafe belgique"].reason
+    assert s["obscura media ltd"].category == "Subscriptions" and "3 different months" in s["obscura media ltd"].reason
+    assert s["lumen"].category == "Shopping" and "CCV*" in s["lumen"].reason
+    assert "j. de vries" not in s
+    assert str(s["lumen"].provenance) == "ESTIMATED"
+
+
+def test_direct_debits_group_by_creditor_id():
+    desc = "SEPA Incasso algemeen doorlopend Incassant: NL98ZZZ999999999999 Naam: Verzekeraar"
+    assert creditor_id(desc) == "nl98zzz999999999999"
+    assert creditor_id("/TRTP/SEPA Incasso/CSID/NL98ZZZ999999999999/NAME/X") == "nl98zzz999999999999"
+    txs = [tx(date(2026, 1, 1), "-50", "Verzekeraar NV", desc), tx(date(2026, 2, 1), "-50", "VERZEKERAAR N.V.", desc)]
+    (p,) = uncategorised_payees(txs, [])
+    assert p.pattern == "nl98zzz999999999999" and p.payments == 2 and p.total.amount == 100
+    assert categorise(txs[0], [Rule("Insurance", p.pattern)]) == "Insurance"  # the ID works as a rule
+
+
+def test_large_payments_hand_example():
+    """Payments 10, 20, ..., 80 and 1,000 (9 in all). Inclusive quartiles: Q1 = 30, Q3 = 70,
+    fence = 70 x (70 / 30)^3 = 70 x 343 / 27 = 889.26, so only the 1,000 is flagged."""
+    txs = [tx(date(2026, 1, d), f"-{a}", f"Shop {d}") for d, a in enumerate((10, 20, 30, 40, 50, 60, 70, 80), start=1)]
+    txs.append(tx(date(2026, 1, 20), "-1000", "Laptopwinkel"))
+    fence, found = large_payments(txs, [])
+    assert fence.value.amount == Decimal("889.26")
+    assert [(p.counterparty, p.amount.amount) for p in found] == [("Laptopwinkel", 1000)]
+    assert large_payments(txs[:7], [])[0].value is None  # too few payments to judge
+
+
+def test_budget_can_name_a_group():
+    rules = [Rule("Eating out", "pizzeria"), Rule("Going out", "bioscoop")]
+    txs = [tx(date(2026, 1, 2), "-40", "Pizzeria Roma"), tx(date(2026, 1, 3), "-20", "Bioscoop Noord")]
+    (month,) = monthly_summary(txs, rules)
+    groups = group_month([month], 0, [Group("Eating & going out", "variable", ("Eating out", "Going out"))])
+    (line,) = budget_vs_actual(month, {"Eating & going out": Money(Decimal(100), "EUR")}, groups)
+    assert line.actual.amount == 60 and line.remaining.amount == 40
+
+
+def test_sbi_code_maps_by_longest_prefix():
+    from financelab.core.spending import category_for_sbi
+    mapping = {"47": "Shopping", "4711": "Groceries", "56": "Eating out", "563": "Going out"}
+    assert category_for_sbi("47111", mapping) == "Groceries"  # supermarket, not just retail
+    assert category_for_sbi("4771", mapping) == "Shopping"
+    assert category_for_sbi("56302", mapping) == "Going out"  # cafe/bar
+    assert category_for_sbi("46461", mapping) is None  # wholesale: nothing a person buys from

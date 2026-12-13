@@ -12,7 +12,9 @@ from xml.etree.ElementTree import ParseError
 from xlrd import XLRDError
 
 from financelab.core.spending import (
-    NOT_SPENDING, BudgetLine, Group, MonthGroups, group_month, MonthSummary, OWN_TRANSFERS, Payee, Recurring, uncategorised_payees, Rule, UNCATEGORISED, budget_vs_actual, categorise, monthly_summary, recurring,
+    NOT_SPENDING, OTHER, BudgetLine, Group, LargePayment, MonthGroups, group_month, MonthSummary, OWN_TRANSFERS, Payee,
+    Recurring, Suggestion, Transaction, uncategorised_payees, Rule, budget_vs_actual, categorise, classify,
+    large_payments, monthly_summary, recurring, suggest_categories,
 )
 from financelab.core.values import Money, Provenance, Tagged
 from financelab.ingestion.abn_xls import parse_abn_xls
@@ -48,16 +50,20 @@ class SpendingReport:
     uncategorised_payees: list[Payee]  # the same, grouped by payee, the largest total first
     categorised_share: Tagged[Decimal]  # share of money spent that some rule categorised
     categories: list[str]  # every category the rules in use know, in rule order
+    groups: list[str]  # the group names, which a budget may also name
+    suggestions: dict[str, Suggestion]  # uncategorised payee pattern -> a suggested category (ESTIMATED)
+    large_payment_fence: Tagged[Money]  # payments above this are far above your usual size
+    large_payments: list[LargePayment]  # one-off payments above the fence, largest first
 
 
 XLS_MAGIC = b"\xd0\xcf\x11\xe0"  # the first bytes of every old-format (.xls) Office file
 
 
-def analyze_statement(data: bytes, budgets_text: dict[str, str] | None = None,
-                      rules: list[Rule] | None = None, own_accounts: list[str] | None = None,
-                      user_rules: list[Rule] | None = None) -> SpendingReport:
-    """data: a CAMT.053 statement (XML) or an ABN AMRO export (.xls), told apart by the file's first bytes.
+def load_statement(data: bytes, own_accounts: list[str] | None = None, user_rules: list[Rule] | None = None,
+                   rules: list[Rule] | None = None) -> tuple[list[Transaction], list[Rule]]:
+    """Parse the file and build the rule list: (transactions, rules). Shared by the report and the Excel export.
 
+    data: a CAMT.053 statement (XML) or an ABN AMRO export (.xls), told apart by the file's first bytes.
     Raises ValueError with a readable reason on a file that is too big, unreadable, or in another layout.
     own_accounts: names on your other accounts (e.g. your own name); payments to or from them are own transfers.
     An .xls export names its own accounts itself, so transfers between them are found without this.
@@ -84,7 +90,14 @@ def analyze_statement(data: bytes, budgets_text: dict[str, str] | None = None,
         if len(r.pattern.strip()) < 3 or not r.category.strip():
             raise ValueError(f"rule {r.category!r} / {r.pattern!r}: needs a category and a pattern of at least 3 characters")
     # first match wins: own accounts, then your rules, then the defaults
-    rules = [Rule(OWN_TRANSFERS, a) for a in own] + list(user_rules or []) + (default_rules() if rules is None else rules)
+    return transactions, [Rule(OWN_TRANSFERS, a) for a in own] + list(user_rules or []) + (default_rules() if rules is None else rules)
+
+
+def analyze_statement(data: bytes, budgets_text: dict[str, str] | None = None,
+                      rules: list[Rule] | None = None, own_accounts: list[str] | None = None,
+                      user_rules: list[Rule] | None = None) -> SpendingReport:
+    """The whole report for one uploaded file; see load_statement for the arguments and errors."""
+    transactions, rules = load_statement(data, own_accounts, user_rules, rules)
     months = monthly_summary(transactions, rules)  # raises CurrencyMismatchError on mixed currencies
     currency = transactions[0].amount.currency
     budgets = {c.strip(): Money(number(f"Budget for {c}", v), currency)
@@ -98,9 +111,69 @@ def analyze_statement(data: bytes, budgets_text: dict[str, str] | None = None,
     share = (Tagged(1 - sum((p.total.amount for p in payees), Decimal(0)) / spent, Provenance.CALCULATED) if spent
              else Tagged(None, Provenance.CALCULATED, missing_reason="no money spent"))
     groups = default_groups()
-    reports = [MonthReport(m, budget_vs_actual(m, budgets) if budgets else [], group_month(months, i, groups))
-               for i, m in enumerate(months)]
+    reports = []
+    for i, m in enumerate(months):
+        g = group_month(months, i, groups)
+        reports.append(MonthReport(m, budget_vs_actual(m, budgets, g) if budgets else [], g))
+    fence, large = large_payments(transactions, rules)
     return SpendingReport(len(transactions), currency, reports, recurring(transactions),
-                          sum(p.payments for p in payees), payees, share, list(dict.fromkeys(r.category for r in rules)))
+                          sum(p.payments for p in payees), payees, share, list(dict.fromkeys(r.category for r in rules)),
+                          [g.name for g in groups] + [OTHER], suggest_categories(transactions, rules), fence, large)
 
 
+@dataclass(frozen=True)
+class Row:
+    """One transaction as the Excel export lists it."""
+    transaction: Transaction
+    category: str
+    role: str  # spending, income or own
+    group: str  # the spending group; empty for income and own transfers
+    kind: str  # fixed or variable; empty for income and own transfers
+
+
+def statement_rows(data: bytes, own_accounts: list[str] | None = None,
+                   user_rules: list[Rule] | None = None) -> tuple[SpendingReport, list[Row]]:
+    """The report plus every transaction with its category, role and group, oldest first: the Excel export's input."""
+    report = analyze_statement(data, own_accounts=own_accounts, user_rules=user_rules)
+    transactions, rules = load_statement(data, own_accounts, user_rules)
+    owner = {c: g for g in default_groups() for c in g.categories}
+    rows = []
+    for t, category, role in sorted(classify(transactions, rules), key=lambda r: r[0].booked):
+        g = owner.get(category)
+        group, kind = ((g.name, g.kind) if g else (OTHER, "variable")) if role == "spending" else ("", "")
+        rows.append(Row(t, category, role, group, kind))
+    return report, rows
+
+
+# --- opt-in KvK lookup for payees no rule or suggestion covers ------------------------------------------------
+
+SBI_FILE = Path(__file__).parent / "data" / "sbi_categories.json"
+MAX_LOOKUPS = 20  # KvK charges EUR 0.02 per company profile: at most EUR 0.40 per click
+
+
+def suggest_with_kvk(names: list[str], key: str | None) -> dict[str, Suggestion]:
+    """Look each name up in the KvK register and map the main SBI activity to a category. Raises ValueError."""
+    from urllib.error import HTTPError, URLError
+
+    from financelab.core.spending import category_for_sbi, payee_key
+    from financelab.providers.kvk import find_company, sbi_activities
+
+    if not key:
+        raise ValueError("set KVK_API_KEY in .env (a KvK API subscription: EUR 6.40 a month, EUR 0.02 per company)")
+    mapping = json.loads(SBI_FILE.read_text("utf-8"))["map"]
+    out = {}
+    for name in [n for n in names if len(payee_key(n)) >= 3][:MAX_LOOKUPS]:
+        try:
+            number = find_company(payee_key(name), key)
+            acts = sbi_activities(number, key) if number else []
+        except HTTPError as e:
+            if e.code in (401, 403):
+                raise ValueError("KvK refused the API key (KVK_API_KEY)") from None
+            continue  # 404 and the like: no profile for this name
+        except URLError:
+            raise ValueError("can't reach the KvK API: check the internet connection") from None
+        for code, description, _ in acts:
+            if category := category_for_sbi(code, mapping):
+                out[name] = Suggestion(category, f"KvK {number}: SBI {code} {description}".strip())
+                break
+    return out

@@ -439,3 +439,43 @@ def test_risk_xlsx_rejects_bad_confidence_before_loading():
 def test_comps_typed_shares_validation():
     r = client.post("/api/companies/X/comps", json={"peers": [], "shares": {"X": "-5"}})
     assert r.status_code == 422 and "above 0" in r.json()["detail"]
+
+
+def test_spending_xlsx_has_formulas_and_a_check_row():
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from tests.ingestion.test_camt import STATEMENT
+    r = TestClient(app).post("/api/spending/analyze.xlsx", json={"statement": STATEMENT.decode()})
+    assert r.status_code == 200
+    wb = load_workbook(BytesIO(r.content))
+    assert wb.sheetnames == ["Transactions", "Groups", "Summary", "Notes"]
+    g = wb["Groups"]
+    rows = {g[f"A{i}"].value: i for i in range(1, g.max_row + 1)}
+    housing = rows["Housing & utilities"]
+    assert g[f"C{housing}"].value.startswith("=SUMIFS(Transactions!$J:$J")
+    assert g[f"C{rows['FinanceLab total (pasted)']}"].value == 800  # rent, the statement's only spending
+    assert g[f"C{rows['Check: total − FinanceLab (should be 0.00)']}"].value.startswith("=ROUND(")
+    assert wb["Summary"]["E2"].value.startswith("=IF(B2>0")
+
+
+def test_spending_xlsx_never_turns_bank_text_into_a_formula():
+    from datetime import date
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    from financelab.core.spending import Transaction
+    from financelab.core.values import Money
+    from financelab.reports.spending_workbook import spending_workbook
+    from financelab.services.spending import Row
+    from tests.ingestion.test_camt import STATEMENT
+    from financelab.services.spending import analyze_statement
+    report = analyze_statement(STATEMENT)
+    evil = Transaction(date(2026, 1, 3), Money(Decimal("-5"), "EUR"), '=HYPERLINK("http://x","y")', "=1+1")
+    buf = BytesIO()
+    spending_workbook(report, [Row(evil, "=2+2", "spending", "Other", "variable")]).save(buf)
+    ws = load_workbook(BytesIO(buf.getvalue()))["Transactions"]
+    assert [ws[f"{c}2"].data_type for c in "CDF"] == ["s", "s", "s"]
+    assert ws["C2"].value == '=HYPERLINK("http://x","y")'  # kept as text, shown as typed

@@ -5,6 +5,7 @@ Run: .venv/bin/uvicorn financelab.api.app:app --port 8010
 """
 
 import base64
+from typing import Literal
 import dataclasses
 import os
 from collections.abc import Iterator
@@ -59,7 +60,10 @@ from financelab.services.pension import compute_funding, compute_funding_on_curv
 from financelab.services.rebalance import compute_rebalance
 from financelab.services.scenarios import dcf_scenarios
 from financelab.core.spending import Rule
-from financelab.services.spending import MAX_STATEMENT_BYTES, analyze_statement
+from financelab.reports.spending_workbook import spending_workbook
+from financelab.services.spending import (
+    MAX_STATEMENT_BYTES, analyze_statement, statement_rows, suggest_with_kvk,
+)
 from financelab.services.tracking import tracking_report
 from financelab.services.risk import frontier, minimum_variance, risk_export, risk_metrics, rolling_risk
 from financelab.services.returns import compute_real_return, compute_returns, compute_twr_vs_mwr, compute_xirr
@@ -1072,6 +1076,32 @@ def spending_analyze(body: SpendingIn) -> dict:
                                            user_rules=[Rule(c[:60], p[:100]) for c, p in body.rules]))
     except ValueError as e:  # includes CurrencyMismatchError
         raise HTTPException(status_code=422, detail=str(e))
+
+
+class SuggestIn(BaseModel):
+    names: list[str] = Field(max_length=20)  # payee names only: no amounts, IBANs or dates leave this computer
+
+
+@app.post("/api/spending/suggest")
+def spending_suggest(body: SuggestIn) -> dict:
+    """Opt-in KvK lookup for uncategorised payees: the register's SBI code mapped to a category (ESTIMATED)."""
+    try:
+        return _jsonable(suggest_with_kvk(body.names, os.environ.get("KVK_API_KEY")))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@app.post("/api/spending/analyze.xlsx")
+def spending_analyze_xlsx(body: SpendingIn) -> Response:
+    """Every transaction with its category and group, and the group and monthly totals as live Excel formulas. Not stored."""
+    try:
+        data = base64.b64decode(body.file_base64, validate=True) if body.file_base64 else body.statement.encode("utf-8")
+        report, rows = statement_rows(data, body.own_accounts, [Rule(c[:60], p[:100]) for c, p in body.rules])
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    buf = BytesIO()
+    spending_workbook(report, rows).save(buf)
+    return Response(buf.getvalue(), media_type=XLSX, headers={"Content-Disposition": 'attachment; filename="spending.xlsx"'})
 
 
 @app.post("/api/companies/{ticker}/football-field.xlsx")

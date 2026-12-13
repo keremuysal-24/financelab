@@ -76,3 +76,16 @@ def test_every_default_rule_category_has_a_group_except_the_non_spending_ones():
     from financelab.services.spending import default_groups
     grouped = {c for g in default_groups() for c in g.categories}
     assert {r.category for r in default_rules()} - grouped == {"Investments", "Own transfers", "Cash"}  # Cash -> Other
+
+
+def test_kvk_suggestions_map_the_main_sbi_activity(monkeypatch):
+    from financelab.providers import kvk
+    from financelab.services.spending import suggest_with_kvk
+    monkeypatch.setattr(kvk, "find_company", lambda name, key: "12345678" if name == "cafe belgique" else None)
+    monkeypatch.setattr(kvk, "sbi_activities", lambda number, key: [("56302", "Cafés", True)])
+    out = suggest_with_kvk(["Cafe Belgique", "J. de Vries"], "test-key")
+    assert out["Cafe Belgique"].category == "Going out" and "SBI 56302" in out["Cafe Belgique"].reason
+    assert "J. de Vries" not in out
+    with pytest.raises(ValueError, match="KVK_API_KEY"):
+        suggest_with_kvk(["Cafe Belgique"], None)
+

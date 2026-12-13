@@ -1,0 +1,16 @@
+{
+  "_note": "SBI 2008 (Dutch standard industrial classification, CBS) code prefixes -> a default spending category. The longest matching prefix wins, e.g. 4711 (supermarkets) before 47 (retail). Source of the codes: CBS, 'Standaard Bedrijfsindeling 2008'.",
+  "map": {
+    "35": "Utilities", "36": "Utilities",
+    "45": "Transport", "4730": "Transport", "49": "Transport", "50": "Transport", "52": "Transport",
+    "47": "Shopping", "4711": "Groceries", "4721": "Groceries", "4722": "Groceries", "4723": "Groceries",
+    "4724": "Groceries", "4729": "Groceries", "4773": "Drugstore and health", "4774": "Drugstore and health",
+    "4775": "Drugstore and health",
+    "51": "Travel", "55": "Travel", "79": "Travel",
+    "56": "Eating out", "563": "Going out",
+    "58": "Subscriptions", "60": "Subscriptions", "61": "Phone and internet",
+    "64": "Bank costs", "65": "Insurance", "68": "Housing",
+    "84": "Taxes and government", "85": "Education", "86": "Drugstore and health",
+    "90": "Going out", "91": "Going out", "932": "Going out", "931": "Sport", "9602": "Drugstore and health"
+  }
+}

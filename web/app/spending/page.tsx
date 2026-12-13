@@ -14,7 +14,12 @@ type Report = {
   uncategorised_payees: { name: string; pattern: string; payments: number; total: MoneyOut }[];
   months: { summary: Summary; budget: BudgetLine[]; groups: MonthGroups }[];
   recurring: { counterparty: string; amount: MoneyOut; months: number; last: string }[];
+  groups: string[];
+  suggestions: Record<string, Suggestion>; // keyed by payee pattern
+  large_payment_fence: { value: MoneyOut | null; missing_reason: string | null };
+  large_payments: { booked: string; counterparty: string; amount: MoneyOut; category: string }[];
 };
+type Suggestion = { category: string; reason: string };
 
 const BUDGETS_KEY = "finlab.spending.budgets"; // kept in this browser only
 const OWN_KEY = "finlab.spending.own-accounts"; // likewise: your own name is personal data
@@ -36,6 +41,8 @@ export default function SpendingPage() {
   const [month, setMonth] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [extra, setExtra] = useState<Record<string, Suggestion>>({}); // from KvK, keyed by payee pattern
+  const [asking, setAsking] = useState<string | null>(null); // "kvk" while the lookup runs
 
   useEffect(() => {
     try {
@@ -68,6 +75,77 @@ export default function SpendingPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  const body = (upload: NonNullable<typeof statement>) =>
+    JSON.stringify({ ...upload, budgets, own_accounts: own.split(","), rules });
+
+  async function downloadExcel() {
+    if (!statement) return;
+    const res = await fetch("/api/spending/analyze.xlsx", { method: "POST", headers: { "Content-Type": "application/json" }, body: body(statement) });
+    if (!res.ok) return setError("Could not build the Excel file.");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await res.blob());
+    a.download = "spending.xlsx";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  // KvK lookup, only on a click: one payee name per lookup, nothing else.
+  async function askKvk() {
+    if (!report) return;
+    const open = report.uncategorised_payees.filter((p) => !suggestion(p.pattern)).slice(0, 20);
+    setAsking("kvk");
+    setError(null);
+    try {
+      const res = await fetch("/api/spending/suggest", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ names: open.map((p) => p.name) }),
+      });
+      const data = await res.json();
+      if (!res.ok) return setError(typeof data.detail === "string" ? data.detail : "The lookup failed.");
+      const byName = Object.fromEntries(open.map((p) => [p.name, p.pattern]));
+      setExtra((x) => ({ ...x, ...Object.fromEntries(Object.entries(data as Record<string, Suggestion>).map(([n, v]) => [byName[n], v])) }));
+    } catch {
+      setError("Can't reach the finlab API.");
+    } finally {
+      setAsking(null);
+    }
+  }
+
+  const suggestion = (pattern: string): Suggestion | undefined => report?.suggestions[pattern] ?? extra[pattern];
+
+  function exportSettings() {
+    const blob = new Blob([JSON.stringify({ rules, budgets, own_accounts: own }, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "finlab-spending-settings.json";
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  async function importSettings(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      const ok = (r: unknown): r is RuleRow => Array.isArray(r) && r.length === 2 && r.every((x) => typeof x === "string");
+      const imported: RuleRow[] = Array.isArray(data.rules) ? data.rules.filter(ok) : [];
+      const merged = [...imported, ...rules.filter((r) => !imported.some((i) => i[1] === r[1]))];
+      if (data.budgets && typeof data.budgets === "object") {
+        const b = Object.fromEntries(Object.entries(data.budgets).filter(([, v]) => typeof v === "string")) as Record<string, string>;
+        setBudgets(b);
+        localStorage.setItem(BUDGETS_KEY, JSON.stringify(b));
+      }
+      if (typeof data.own_accounts === "string") {
+        setOwn(data.own_accounts);
+        localStorage.setItem(OWN_KEY, data.own_accounts);
+      }
+      saveRules(merged);
+    } catch {
+      setError("That file is not a FinanceLab settings file.");
+    }
+    e.target.value = "";
   }
 
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
@@ -107,7 +185,9 @@ export default function SpendingPage() {
   }
 
   const m = report?.months[month];
-  const categories = m ? [...new Set([...Object.keys(m.summary.by_category), ...Object.keys(budgets)])] : [];
+  // a budget named after a group (e.g. "Eating & going out") is shown in Exhibit 2, not in the category table
+  const categories = m ? [...new Set([...Object.keys(m.summary.by_category),
+    ...Object.keys(budgets).filter((c) => !report?.groups.includes(c) || c in m.summary.by_category)])] : [];
   const line = (c: string) => m?.budget.find((b) => b.category === c);
 
   return (
@@ -172,7 +252,16 @@ export default function SpendingPage() {
             </p>
           </div>
 
-          <Groups months={report.months} index={month} onMonth={setMonth} />
+          <Groups months={report.months} index={month} onMonth={setMonth} budgets={budgets} onBudget={onBudget}
+            onBudgetDone={() => statement && analyze(statement, budgets)} />
+
+          <div className="panel" style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
+            <button type="button" className="button" disabled={busy || !statement} onClick={downloadExcel}>Download Excel (live formulas)</button>
+            <p className="meta" style={{ margin: 0 }}>
+              Every transaction with its category and group; group totals, fixed share, savings rate and the 3-month variance as
+              formulas, with a check row against these figures. Contains your transactions: keep the file private.
+            </p>
+          </div>
 
           <div className="panel" style={{ overflowX: "auto" }}>
             <p className="eyebrow">{monthName(m.summary.month)}: spending by category vs your budget</p>
@@ -214,13 +303,24 @@ export default function SpendingPage() {
               <p className="meta">Every payment matched a rule.</p>
             ) : (
               <table className="ledger">
-                <thead><tr><th scope="col">Payee (largest first)</th><td style={NUM}><b>Payments</b></td><td style={NUM}><b>Total</b></td><td style={NUM}><b>Category</b></td></tr></thead>
+                <thead><tr><th scope="col">Payee (largest first)</th><td style={NUM}><b>Payments</b></td><td style={NUM}><b>Total</b></td><td style={NUM}><b>Suggested (a guess)</b></td><td style={NUM}><b>Category</b></td></tr></thead>
                 <tbody>
                   {report.uncategorised_payees.slice(0, 40).map((p) => (
                     <tr key={p.pattern}>
                       <th scope="row">{p.name} <span className="meta">· rule “{p.pattern}”</span></th>
                       <td style={NUM}>{p.payments}</td>
                       <td style={NUM}>{p.total.display}</td>
+                      <td style={{ paddingLeft: 16 }}>
+                        {(() => {
+                          const sg = suggestion(p.pattern);
+                          return sg ? (
+                            <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                              <span><b>{sg.category}</b><br /><span className="meta" style={{ fontSize: 12 }}>{sg.reason}</span></span>
+                              <button type="button" className="button" disabled={busy} onClick={() => addRule(sg.category, p.pattern)}>Accept</button>
+                            </span>
+                          ) : <span className="meta">—</span>;
+                        })()}
+                      </td>
                       <td style={NUM}>
                         <input list="spending-categories" aria-label={`Category for ${p.name}`} value={picks[p.pattern] ?? ""}
                           onChange={(e) => setPicks({ ...picks, [p.pattern]: e.target.value })} style={{ width: 150 }} />{" "}
@@ -232,6 +332,22 @@ export default function SpendingPage() {
                 </tbody>
               </table>
             )}
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 12 }}>
+              <button type="button" className="button" disabled={busy || !report.uncategorised_payees.some((p) => suggestion(p.pattern))}
+                onClick={() => saveRules([...report.uncategorised_payees.flatMap((p) => { const sg = suggestion(p.pattern); return sg ? [[sg.category, p.pattern] as RuleRow] : []; }),
+                  ...rules.filter((r) => !report.uncategorised_payees.some((p) => p.pattern === r[1]))])}>
+                Accept all suggestions
+              </button>
+              <button type="button" className="button" disabled={busy || asking !== null} onClick={askKvk}>
+                {asking === "kvk" ? "Looking up…" : "Look up in KvK (top 20, about €0.02 each)"}
+              </button>
+            </div>
+            <p className="meta">
+              Suggestions are guesses (ESTIMATED) learned from your own labels: a shared word with a payee you labelled, the
+              same amount in 3+ months (a subscription), or the same card processor. Nothing changes until you accept one.
+              KvK is asked only when you click: it gets one payee name per lookup, no amounts, account numbers or dates. It needs
+              KVK_API_KEY in .env and returns the company&apos;s registered activity (SBI code).
+            </p>
             {report.uncategorised_payees.length > 40 && (
               <p className="meta">…and {report.uncategorised_payees.length - 40} smaller payees; they move up as you add rules.</p>
             )}
@@ -244,6 +360,14 @@ export default function SpendingPage() {
 
           <div className="panel" style={{ overflowX: "auto" }}>
             <p className="eyebrow">Your rules: checked before the built-in ones, top first; kept in this browser only</p>
+            <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginBottom: 12 }}>
+              <button type="button" className="button" onClick={exportSettings}>Save rules &amp; budgets to a file</button>
+              <label className="field" style={{ margin: 0 }}>
+                Load a saved file
+                <input type="file" accept=".json,application/json" onChange={importSettings} />
+              </label>
+              <p className="meta" style={{ margin: 0 }}>So clearing the browser or switching laptops doesn&apos;t lose them. Loaded rules go on top.</p>
+            </div>
             <table className="ledger">
               <tbody>
                 {rules.map(([c, p], i) => (
@@ -260,6 +384,32 @@ export default function SpendingPage() {
                 </tr>
               </tbody>
             </table>
+          </div>
+
+          <div className="panel" style={{ overflowX: "auto" }}>
+            <p className="eyebrow">
+              Large one-off payments: above {report.large_payment_fence.value?.display ?? "—"} (Q3 × (Q3 ÷ Q1)³ of all your payment sizes)
+            </p>
+            {report.large_payment_fence.value === null ? (
+              <p className="meta">{report.large_payment_fence.missing_reason}</p>
+            ) : report.large_payments.length === 0 ? (
+              <p className="meta">None: no payment is far above your usual size.</p>
+            ) : (
+              <table className="ledger">
+                <thead><tr><th scope="col">Date</th><td style={NUM}><b>Payee</b></td><td style={NUM}><b>Category</b></td><td style={NUM}><b>Amount</b></td></tr></thead>
+                <tbody>
+                  {report.large_payments.map((p) => (
+                    <tr key={`${p.booked} ${p.counterparty} ${p.amount.value}`}>
+                      <th scope="row">{p.booked}</th><td style={NUM}>{p.counterparty}</td><td style={NUM}>{p.category}</td><td style={NUM}>{p.amount.display}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            <p className="meta">
+              Q1 and Q3 are the 25th and 75th percentile of your payment sizes. Measured in ratios because most payments are small: a plain Q3 + 3 × (Q3 − Q1) would flag ordinary shopping. Recurring payments (rent) are left out.
+              A one-off lifts its group&apos;s month and the next 3 months&apos; average: read Exhibit 2 with these in mind.
+            </p>
           </div>
 
           <div className="panel" style={{ overflowX: "auto" }}>
