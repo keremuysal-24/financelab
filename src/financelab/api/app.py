@@ -45,6 +45,7 @@ from financelab.services.peer_sets import peer_sets
 from financelab.services.attribution import compute_attribution, parse_attribution
 from financelab.services.pension import compute_stress, parse_stress
 from financelab.services.sotp import value_sotp
+from financelab.services.earnings import compute_qoe
 from financelab.services.company_valuation import fetch_company, overrides_from_text, value_company
 from financelab.services.macro import (
     dutch_inflation, dutch_period_inflation, euro_real_policy_rate, euro_yield_curve, nl_vs_euro_area,
@@ -262,6 +263,25 @@ def valuation_lbo(body: LboIn) -> dict:
     """A simple LBO on typed assumptions: year-by-year debt paydown, MOIC, IRR, value-creation bridge, IRR grid."""
     try:
         return _jsonable(compute_lbo(body.model_dump(exclude={"currency"}), body.currency))
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+class QoeIn(BaseModel):
+    reported_ebitda: str = ""
+    adjustments: list[dict[str, str]] = Field(default_factory=list)  # {label, amount}: + adds back a cost
+    months: list[str] = Field(default_factory=list)  # month-end NWC, oldest first
+    closing_nwc: str = ""
+    source: str = ""  # where the reported figures come from
+    currency: str = "EUR"
+
+
+@app.post("/api/valuation/qoe")
+def valuation_qoe(body: QoeIn) -> dict:
+    """Quality of earnings: reported to normalised EBITDA, the NWC peg and the completion adjustment."""
+    try:
+        return _jsonable(compute_qoe(body.reported_ebitda, body.adjustments, body.months, body.closing_nwc,
+                                     body.currency, body.source))
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
 

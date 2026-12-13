@@ -479,3 +479,23 @@ def test_spending_xlsx_never_turns_bank_text_into_a_formula():
     ws = load_workbook(BytesIO(buf.getvalue()))["Transactions"]
     assert [ws[f"{c}2"].data_type for c in "CDF"] == ["s", "s", "s"]
     assert ws["C2"].value == '=HYPERLINK("http://x","y")'  # kept as text, shown as typed
+
+
+def test_qoe_hand_example_as_strings():
+    # Illustrative: 1,000 + 150 - 50 + 100 = 1,200; peg 120, closing 90 -> -30
+    r = client.post("/api/valuation/qoe", json={
+        "reported_ebitda": "1000", "source": "test",
+        "adjustments": [{"label": "Restructuring", "amount": "150"}, {"label": "Gain", "amount": "-50"},
+                        {"label": "Owner salary", "amount": "100"}],
+        "months": ["100"] * 6 + ["140"] * 6, "closing_nwc": "90"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ebitda"]["normalised"]["value"]["value"] == "1200"
+    assert body["peg"]["value"]["value"] == "120"
+    assert body["completion_adjustment"]["value"]["value"] == "-30"
+
+
+def test_qoe_bad_number_is_422():
+    r = client.post("/api/valuation/qoe", json={"reported_ebitda": "1,000"})
+    assert r.status_code == 422
+    assert "Reported EBITDA" in r.json()["detail"]
