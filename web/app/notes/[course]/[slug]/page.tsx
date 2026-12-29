@@ -22,7 +22,7 @@ export default async function NotePage({ params }: PageProps<"/notes/[course]/[s
       <p className="meta"><Link href="/notes">← IBEB</Link> · {courseName(note.course)}</p>
       <header className="page-header">
         <h1>{note.title}</h1>
-        <p className="meta">{note.date} · <span className={`status status-${note.status}`}>{note.status}</span></p>
+        <p className="meta">{note.date}</p>
       </header>
       <Prose>{note.body}</Prose>
     </main>

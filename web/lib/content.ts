@@ -6,10 +6,7 @@ import path from "node:path";
 
 const ROOT = path.join(process.cwd(), "content");
 
-export const NOTE_STATUSES = ["learning", "revised", "confident"] as const;
-export type NoteStatus = (typeof NOTE_STATUSES)[number];
-
-export type Note = { course: string; slug: string; title: string; date: string; status: NoteStatus; body: string };
+export type Note = { course: string; slug: string; title: string; date: string; body: string };
 
 // shortcut: only flat `key: value` lines, no YAML lists or nesting; switch to a YAML parser if notes need them.
 export function parseFrontmatter(text: string): { data: Record<string, string>; body: string } {
@@ -45,12 +42,8 @@ export function getNotes(): Note[] {
       mdFiles(path.join(dir, c.name)).map((f) => {
         const file = path.join("notes", c.name, f);
         const { data, body } = parseFrontmatter(fs.readFileSync(path.join(ROOT, file), "utf8"));
-        const status = need(data, "status", file);
-        if (!NOTE_STATUSES.includes(status as NoteStatus)) {
-          throw new Error(`${file}: status must be one of ${NOTE_STATUSES.join(", ")}, got "${status}"`);
-        }
         return {
-          course: c.name, slug: f.slice(0, -3), body, status: status as NoteStatus,
+          course: c.name, slug: f.slice(0, -3), body,
           title: need(data, "title", file), date: need(data, "date", file),
         };
       }),

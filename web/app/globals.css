@@ -175,21 +175,19 @@ a { color: var(--link); text-decoration: none; }
 .entry-group h2 { margin: 0; font-size: 22px; font-weight: 600; }
 .entry-list { list-style: none; margin: 16px 0 0; padding: 0; display: grid; }
 .entry-list li { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+.entry-group h2 a { color: var(--ink); }
 .entry-list a { color: var(--ink); font-weight: 500; }
-.entry-list a:hover { text-decoration: underline; text-underline-offset: 0.2em; }
+.entry-group h2 a:hover, .entry-list a:hover { text-decoration: underline; text-underline-offset: 0.2em; }
 .entry-list .meta { margin: 0; }
 .entry-summary { flex-basis: 100%; margin: 0; color: var(--muted); font-size: 15px; }
-.status { font-family: ui-monospace, Menlo, monospace; font-size: 12px; border: 1px solid currentColor; border-radius: 999px; padding: 0.05em 0.6em; }
-.status-learning { color: var(--figure); }
-.status-revised { color: var(--link); }
-.status-confident { color: #1d7a52; }
 /* long-form text: a readable line length and spacing */
 .prose { max-width: 68ch; margin-top: 32px; font-size: 17px; line-height: 1.7; }
 .prose h2, .prose h3 { margin: 1.8em 0 0.4em; line-height: 1.25; }
 .prose a { color: var(--ink); text-decoration: underline; text-underline-offset: 0.2em; }
 .prose code { font-family: ui-monospace, Menlo, monospace; font-size: 0.9em; background: var(--raised); padding: 0.1em 0.35em; border-radius: 4px; }
 .prose blockquote { margin: 1em 0; padding-left: 1em; border-left: 2px solid var(--line); color: var(--muted); }
-.prose table { border-collapse: collapse; }
+.prose table { display: block; overflow-x: auto; border-collapse: collapse; }
+.prose .diagram { max-width: 100%; height: auto; vertical-align: top; }
 .prose th, .prose td { border: 1px solid var(--line); padding: 6px 12px; text-align: left; }
 
 /* --- tool page: full-screen photo, then a white editorial page (after eugenewan.art project pages) --- */
