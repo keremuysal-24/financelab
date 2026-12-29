@@ -380,3 +380,15 @@ def test_real_closes_in_another_currency_are_converted_day_by_day(session):
     session.flush()
     assert _real_closes(session, "EXC.AS", "EUR") == {days[0]: D(40), days[1]: D(50)}
     assert _real_closes(session, "EXC.AS", "USD") == {days[0]: D(50), days[1]: D(55), days[2]: D(60)}
+
+
+def test_incomplete_debt_blocks_the_dcf_until_net_debt_is_typed(session):
+    seed(session, skip=("long_term_debt",))  # interest of 3, no debt line
+    v = value_company(session, TICKER, INPUTS, TODAY)
+    assert v.net_debt.value is None and v.gross_debt.value is None and v.dcf.value is None
+    assert {"net_debt", "cost_of_debt"} <= set(v.needs_input)
+
+    typed = value_company(session, TICKER, replace(INPUTS, net_debt=D(40), cost_of_debt=D("0.06")), TODAY)
+    assert typed.gross_debt.value == Money(D(40), "USD")  # stands in for gross debt, so debt has a weight in WACC
+    assert typed.gross_debt.provenance is Provenance.ASSUMPTION
+    assert typed.wacc.value < typed.cost_of_equity.value and typed.dcf.value is not None

@@ -67,8 +67,8 @@ const OTHERS: [keyof Valuation, string, string, boolean?][] = [
 
 const NEEDS: Record<string, string> = {
   erp: "Equity risk premium", terminal_growth: "Terminal growth", price: "Share price", beta: "Beta",
-  risk_free: "Risk-free rate", cost_of_debt: "Cost of debt (interest expense not reported)",
-  net_debt: "Net debt (no debt or cash figures)", diluted_shares: "Diluted shares", revenue: "Last year's revenue",
+  risk_free: "Risk-free rate", cost_of_debt: "Cost of debt (interest or debt missing)",
+  net_debt: "Net debt (missing or incomplete)", diluted_shares: "Diluted shares", revenue: "Last year's revenue",
   ...Object.fromEntries(DRIVERS.map(([k, l]) => [k, l.replace(/ \(%\)$/, "")])),
 };
 

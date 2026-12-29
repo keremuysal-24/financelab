@@ -10,6 +10,7 @@ import TradingComps from "./Comps";
 import ManualDcf from "./ManualDcf";
 import Lbo from "./Lbo";
 import Qoe from "./Qoe";
+import Credit from "./Credit";
 
 const HERO = SECTIONS.find((s) => s.slug === "company")!.hero!;
 
@@ -18,6 +19,7 @@ const TABS = [
   { id: "overview", label: "Overview" },
   { id: "dcf", label: "DCF" },
   { id: "comps", label: "Comps & football field" },
+  { id: "credit", label: "Credit" },
   { id: "mechanics", label: "DCF mechanics" },
   { id: "lbo", label: "LBO" },
   { id: "qoe", label: "Due diligence" },
@@ -71,7 +73,7 @@ export default function CompanyPage() {
       <section className="tool-intro">
         <div>
           <p className="tool-label">What it answers:</p>
-          <p className="tool-summary">Is this company worth a closer look, and what is it worth? The Overview screens a US ticker on one page: returns, the business, its debt and a first DCF value. The DCF tab builds the full model from annual reports (US 10-K or Dutch ESEF), with the EV-to-equity bridge, sensitivity and an Excel export. Comps values it at its peers&apos; multiples and sets every method against the share price on a football field. Every figure is tagged with where it came from.</p>
+          <p className="tool-summary">Is this company worth a closer look, and what is it worth? The Overview screens a US ticker on one page: returns, the business, its debt and a first DCF value. The DCF tab builds the full model from annual reports (US 10-K or Dutch ESEF), with the EV-to-equity bridge, sensitivity and an Excel export. Comps values it at its peers&apos; multiples and sets every method against the share price on a football field. Credit tests whether it can carry its debt. Every figure is tagged with where it came from.</p>
         </div>
         <div>
           <p className="tool-label">Inputs:</p>
@@ -79,7 +81,7 @@ export default function CompanyPage() {
         </div>
         <div>
           <p className="tool-label">Output:</p>
-          <p className="tool-list">One-page screen<br />DCF value per share<br />Peer multiples<br />Football field<br />LBO returns<br />Normalised EBITDA and NWC peg</p>
+          <p className="tool-list">One-page screen<br />DCF value per share<br />Peer multiples<br />Football field<br />Covenant headroom<br />LBO returns<br />Normalised EBITDA and NWC peg</p>
         </div>
       </section>
       <form className="panel form" onSubmit={onLoad}>
@@ -110,6 +112,7 @@ export default function CompanyPage() {
       {panel("overview", <Overview key={ticker} ticker={ticker} />)}
       {panel("dcf", <CompanyDcf key={ticker} ticker={ticker} />)}
       {panel("comps", <TradingComps key={ticker} ticker={ticker} />)}
+      {panel("credit", <Credit key={ticker} ticker={ticker} />)}
       {panel("mechanics", <ManualDcf />)}
       {panel("lbo", <Lbo />)}
       {panel("qoe", <Qoe />)}

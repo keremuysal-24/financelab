@@ -31,7 +31,7 @@ const NUM = { whiteSpace: "nowrap", paddingLeft: 16 } as const;
 // Inputs the filings sometimes lack; the API lists the missing ones in needs_input. Units as the API expects them.
 const NEEDS: Record<string, string> = {
   price: "Share price (USD)", beta: "Beta", risk_free: "Risk-free rate (%)",
-  cost_of_debt: "Pre-tax cost of debt (%) — interest expense not in the 10-K", net_debt: "Net debt (USD millions)",
+  cost_of_debt: "Pre-tax cost of debt (%) — interest or debt missing", net_debt: "Net debt (USD millions)",
   diluted_shares: "Diluted shares (millions)", start_growth: "Starting revenue growth (%)", ebit_margin: "EBIT margin (%)",
   tax_rate: "Tax rate (%)", d_and_a_pct: "D&A, % of revenue", capex_pct: "CapEx, % of revenue",
   nwc_pct_of_change: "ΔNWC, % of revenue change",

@@ -439,3 +439,18 @@ def test_ifrs_diluted_shares_from_profit_and_eps():
 def test_ifrs_eps_in_another_currency_is_not_used():
     shares = history(_eps_facts("AED/shares"), line_items=IFRS_LINE_ITEMS, currency="EUR")[-1]["diluted_shares"]
     assert shares.value is None and "AED/shares" in shares.missing_reason
+
+
+def test_interest_without_debt_means_the_debt_is_missing():
+    # 30 of interest but no debt line: cash alone must not turn into "net cash"
+    (y,) = history(year_facts(2024, interest_expense=30, cash=50))
+    assert "no debt" in y.debt_warning
+    assert net_debt(y).value is None and gross_debt(y).value is None
+
+
+def test_interest_too_high_for_the_debt_means_debt_is_missing():
+    # only finance leases of 100 stored: interest 21 is 21% of them, above the 20% limit; 20 is not
+    (y,) = history(year_facts(2024, interest_expense=21, finance_lease=100, cash=50))
+    assert "21.0%" in y.debt_warning and net_debt(y).value is None
+    (ok,) = history(year_facts(2024, interest_expense=20, finance_lease=100, cash=50))
+    assert ok.debt_warning is None and net_debt(ok).value == Money(Decimal(50), "USD")

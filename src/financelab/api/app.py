@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from financelab.core.valuation import GROWTH_STEPS, WACC_STEPS
 from financelab.core.values import Money, Tagged
 from financelab.db.session import get_sessionmaker
+from financelab.reports.credit_workbook import credit_workbook
 from financelab.reports.dcf_workbook import dcf_workbook
 from financelab.reports.scenarios_workbook import scenarios_workbook
 from financelab.reports.football_field_workbook import football_field_workbook
@@ -35,6 +36,7 @@ from financelab.services.macro_memo import macro_memo
 from financelab.ingestion.cpb import LICENCE as CPB_LICENCE
 from financelab.services.company_snapshot import company_snapshot
 from financelab.services.comps import compute_comps
+from financelab.services.credit import CreditReport, credit_report
 from financelab.services.data_quality import data_inventory, price_quality_report, recent_imports
 from financelab.services.factors import factor_regression
 from financelab.services.bonds import price_bond
@@ -323,7 +325,7 @@ def get_session() -> Iterator[Session]:
 # Rates get a percent display, beta three decimals, everything else money-style.
 RATE_KEYS = {"figure", "breakeven", "nominal", "nl_nominal", "euro_area_nominal", "nl_real", "euro_area_real", "rule_high", "rule_rate_high", "neutral_rate_high", "target_return", "weights", "mean_return", "allocation", "selection", "interaction", "effect", "portfolio_return", "benchmark_return", "erp", "terminal_growth", "start_growth", "ebit_margin", "tax_rate", "d_and_a_pct", "capex_pct",
              "nwc_pct_of_change", "risk_free", "country_risk_premium", "cost_of_equity", "cost_of_debt", "wacc", "r_squared",
-             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence", "weight", "portfolio_volatility", "irr", "irr_grid", "move", "funding_ratio", "hedge_ratio", "tracking_error", "active_return", "target", "turnover", "cumulative", "annualised", "currency_effect", "hedge_carry", "savings_rate", "categorised_share", "fixed_share", "ours", "real", "ytm", "price_change", "duration_only", "with_convexity", "share", "value_change", "estimate"}
+             "terminal_share_of_ev", "revenue_growth_3y", "upside", "simple", "cagr", "implied_growth", "implied_wacc", "policy_rate", "expected_inflation", "real_rate", "spot", "inflation", "inflation_target", "neutral_rate", "output_gap", "rule", "rule_rate", "actual", "actual_rate", "debt_ratio", "interest_rate", "growth", "primary_balance", "stabilising_balance", "volatility", "depth", "var", "expected_shortfall", "confidence", "weight", "portfolio_volatility", "irr", "irr_grid", "move", "funding_ratio", "hedge_ratio", "tracking_error", "active_return", "target", "turnover", "cumulative", "annualised", "currency_effect", "hedge_carry", "savings_rate", "categorised_share", "fixed_share", "ours", "real", "ytm", "price_change", "duration_only", "with_convexity", "share", "value_change", "estimate", "headroom"}
 BETA_KEYS = {"beta", "beta_used", "convexity", "dv01", "correlation"}  # three decimals
 PLAIN_KEYS = {"price_per_100", "repriced"}  # bare Decimals shown money-style, 2 decimals
 YEAR_KEYS = {"liability_duration", "macaulay", "modified", "key_rate_duration", "total_duration"}  # durations: 12.3456 -> "12.35 years"
@@ -331,7 +333,7 @@ BP_KEYS = {"slope_10y_2y", "actual_minus_rule", "rate_shock"}  # spreads in basi
 PP_KEYS = {"gap": 1, "r_minus_g": 2, "change": 2, "snowball": 2, "stock_flow": 2, "error_first": 1, "error_latest": 1, "naive_error": 1,
            "mean_error": 2, "mean_absolute_error": 2, "rmse": 2, "drift": 1, "band": 1, "funding_change": 2}  # percentage points, to n decimals
 ONE_DP_KEYS = {"nl", "euro_area", "forecast", "outcome_first", "outcome_latest", "naive", "published"}  # Eurostat publishes rates to 0.1 point: 0.03 -> "3.0%"
-MULTIPLE_KEYS = {"net_debt_to_ebitda", "ev_ebitda", "ev_ebit", "pe", "moic", "ev_ebitda_ifrs16",
+MULTIPLE_KEYS = {"net_debt_to_ebitda", "ev_ebitda", "ev_ebit", "pe", "moic", "ev_ebitda_ifrs16", "ebitda_cover", "ebit_cover", "max_leverage", "min_cover",
                  "low", "q1", "median", "q3", "high"}  # the last five: PeerStats fields (ValueRange low/high are Money)
 
 
@@ -533,6 +535,42 @@ def company_snapshot_endpoint(ticker: str, body: OverridesIn,
         return _jsonable(company_snapshot(session, ticker, overrides, body.today or date.today()))
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
+
+
+class CreditIn(BaseModel):
+    """Blank means "no input". Amounts replace the latest year's, in millions of the reporting currency."""
+
+    ebitda: str | None = None
+    net_debt: str | None = None
+    interest: str | None = None
+    max_leverage: str | None = None  # covenant: net debt / EBITDA may not exceed this
+    min_cover: str | None = None  # covenant: EBITDA / interest may not drop below this
+
+
+def _credit(session: Session, ticker: str, body: CreditIn) -> CreditReport:
+    try:
+        return credit_report(session, ticker, body.model_dump())
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.post("/api/companies/{ticker}/credit")
+def company_credit(ticker: str, body: CreditIn, session: Session = Depends(get_session, scope="function")) -> dict:
+    """Leverage and interest cover per year, and the headroom on typed covenant limits."""
+    return _jsonable(_credit(session, ticker, body))
+
+
+@app.post("/api/companies/{ticker}/credit.xlsx")
+def company_credit_xlsx(ticker: str, body: CreditIn,
+                        session: Session = Depends(get_session, scope="function")) -> Response:
+    """The same credit view as an Excel model with live formulas."""
+    report = _credit(session, ticker, body)
+    buf = BytesIO()
+    credit_workbook(report).save(buf)
+    name = f"{report.ticker.replace('.', '-')}-credit-{report.years[-1].period_end}.xlsx"
+    return Response(buf.getvalue(), media_type=XLSX, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 class CompsIn(BaseModel):

@@ -249,6 +249,7 @@ a { color: var(--link); text-decoration: none; }
 .tool-tabs a[aria-current] { color: #111111; border-bottom-color: #111111; }
 .tool-tabs a:focus-visible { outline: 2px solid #111111; outline-offset: 2px; }
 .tool-tab { display: grid; gap: 96px; }
+.tool-tab, .tool-tab > * { min-width: 0; } /* a wide table scrolls in its panel, not the whole page */
 .tool-tab[hidden] { display: none; }
 .tool-foot a { color: #111111; }
 .tool-foot a:hover { text-decoration: underline; text-underline-offset: 0.2em; }

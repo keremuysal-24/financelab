@@ -55,7 +55,7 @@ Open http://localhost:3001. Set `FINANCELAB_API_URL` if the API runs elsewhere.
 |---|---|---|
 | `/` | Home: links to every section | no |
 | `/returns` | Simple and annualised returns, XIRR, TWR vs MWR, real returns | no |
-| `/company` | Overview, DCF with sensitivity and Excel export, scenarios, trading comps, football field, SOTP, LBO | yes (LBO and manual DCF: no) |
+| `/company` | Overview, DCF with sensitivity and Excel export, scenarios, trading comps, football field, SOTP, credit and covenant headroom, LBO | yes (LBO and manual DCF: no) |
 | `/company/tear-sheet?ticker=KO` | One-page tear sheet, prints to one A4 page (`&shares=` for ESEF reports with no share count) | yes |
 | `/macro/memo` | One-page macro memo: three key messages, the figures with sources, the assumptions | yes |
 | `/macro` | Dutch CPI, real ECB policy rate, real 10y yields NL vs euro area (market breakeven or survey), euro yield curve, NL vs euro area, Taylor rule, debt dynamics, house prices, CPB forecast errors | yes |
@@ -85,6 +85,8 @@ on the way. "Needs DB" endpoints answer 503 when `DATABASE_URL` isn't set and 40
 | POST | `/api/companies/{ticker}/scenarios.xlsx` | yes | Bear / base / bull as an Excel sheet with live formulas. |
 | POST | `/api/companies/{ticker}/scenarios` | yes | Bear / base / bull: the DCF with starting growth and EBIT margin shifted down and up by the typed points. |
 | POST | `/api/companies/{ticker}/snapshot` | yes | Tear-sheet figures: returns, margins, net debt, valuation inputs, sources |
+| POST | `/api/companies/{ticker}/credit` | yes | Leverage and interest cover per year, and the headroom on typed covenant limits. |
+| POST | `/api/companies/{ticker}/credit.xlsx` | yes | The same credit view as an Excel model with live formulas. |
 | POST | `/api/companies/{ticker}/comps` | yes | Trading comparables for a peer set: EV/EBITDA, EV/EBIT, P/E with median and quartiles |
 | POST | `/api/companies/{ticker}/comps.xlsx` | yes | The same comps as an Excel sheet: figures as inputs, multiples, MEDIAN/QUARTILE and implied value as formulas. |
 | POST | `/api/companies/{ticker}/football-field` | yes | DCF range vs comps range vs 52-week price range |

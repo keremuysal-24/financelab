@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 
+from financelab.core.credit import leverage
 from financelab.core.returns import cagr
 from financelab.core.valuation import BridgeLine, claim, fcff
 from financelab.core.values import Money, Provenance, Tagged
@@ -171,7 +172,7 @@ class YearFigures:
     tax_rate: Tagged[Decimal]
     fcff: Tagged[Money]
     currency: str  # every amount above is in the company's reporting currency
-    debt_warning: str | None = None  # set when long-term debt was reported the year before but not this year
+    debt_warning: str | None = None  # why this year's debt can't be trusted; net and gross debt are then missing
 
     def __getitem__(self, item: str) -> Tagged[Decimal]:
         return self.figures[item]
@@ -307,7 +308,7 @@ def history(facts: list[dict], years: int = 5, line_items: dict = LINE_ITEMS, cu
         f["capex"] = _capex(f)
         nwc = _change_in_nwc(f, per_year[ends[i - 1]] if i else None, verify=line_items is IFRS_LINE_ITEMS)
         tax = _tax_rate(f)
-        warning = _tie_out_warning(f) or (_debt_warning(per_year[ends[i - 1]], f, ends[i - 1]) if i else None)
+        warning = _tie_out_warning(f) or _interest_warning(f) or (_debt_warning(per_year[ends[i - 1]], f, ends[i - 1]) if i else None)
         out.append(YearFigures(end, f, nwc, tax, _fcff(f, tax, nwc, currency), currency, warning))
     return out[-years:]
 
@@ -394,6 +395,7 @@ NONCURRENT_LINES = ("bonds_noncurrent", "notes_noncurrent", "other_borrowings_no
 CURRENT_LINES = ("bonds_current", "other_borrowings_current")
 
 
+MAX_INTEREST_RATE = Decimal("0.20")  # interest / debt above this is implausible
 LONG_TERM = ("long_term_debt", "long_term_debt_noncurrent", "long_term_debt_current")
 
 
@@ -424,6 +426,17 @@ def _tie_out_warning(f: dict[str, Tagged]) -> str | None:
             "lease liabilities; check the annual report and enter net debt yourself")
 
 
+def _interest_warning(f: dict[str, Tagged]) -> str | None:
+    """Interest far too high for the reported debt: some borrowings carry tags FinanceLab doesn't read."""
+    interest, parts = f["interest_expense"].value, _debt_parts(f)
+    debt = sum(f[k].value for k in parts)
+    if interest is None or interest <= 0 or interest <= MAX_INTEREST_RATE * debt:
+        return None
+    seen = f"is {interest / debt:.1%} of the debt found ({debt:,.0f})" if debt > 0 else "was paid but no debt was found"
+    return (f"interest expense of {interest:,.0f} {seen}, so some debt is probably missing from the stored figures "
+            "(or was repaid during the year). Check the annual report and enter net debt yourself")
+
+
 def _lease_parts(y, us_leases_inside: bool) -> list[str]:
     if us_leases_inside:
         return []
@@ -434,7 +447,7 @@ def _lease_parts(y, us_leases_inside: bool) -> list[str]:
     return _present(y, ("lease_noncurrent", "lease_current"))
 
 
-def _debt_parts(y: YearFigures) -> list[str]:
+def _debt_parts(y: YearFigures | dict[str, Tagged]) -> list[str]:
     if y["long_term_debt"].value is not None:
         long_term = ["long_term_debt"]  # already includes the current portion
     else:  # a total when tagged, else its IFRS detail lines
@@ -488,7 +501,7 @@ def cost_of_debt(interest: Tagged, debt_start: Tagged[Money], debt_end: Tagged[M
     if average <= 0:
         return _calc_missing("average debt is not positive; enter it yourself")
     rate = interest.value / average
-    if not (0 < rate <= Decimal("0.20")):
+    if not (0 < rate <= MAX_INTEREST_RATE):
         return _calc_missing(f"interest / average debt = {rate:.1%}, implausible; enter it yourself")
     return Tagged(rate, Provenance.CALCULATED, source="interest expense / average debt")
 
@@ -541,11 +554,8 @@ def ebit_margin(y: YearFigures) -> Tagged[Decimal]:
 
 def net_debt_to_ebitda(y: YearFigures) -> Tagged[Decimal]:
     """Net debt / EBITDA, with EBITDA = EBIT + D&A: roughly, years of operating cash profit to repay net debt."""
-    nd = net_debt(y)
     ebit, da = y["ebit"].value, y["d_and_a"].value
-    if nd.value is None or ebit is None or da is None:
-        return _calc_missing("needs net debt, EBIT and D&A for the year")
-    ebitda = ebit + da
-    if ebitda <= 0:
-        return _calc_missing("EBITDA is not positive, so the multiple is meaningless")
-    return Tagged(nd.value.amount / ebitda, Provenance.CALCULATED, source=f"fiscal year ending {y.period_end}")
+    if ebit is None or da is None:
+        return _calc_missing("needs EBIT and D&A for the year")
+    r = leverage(net_debt(y), Tagged(Money(ebit + da, y.currency), Provenance.CALCULATED))
+    return r if r.value is None else replace(r, source=f"fiscal year ending {y.period_end}")

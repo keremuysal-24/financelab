@@ -112,3 +112,25 @@ def test_snapshot_unknown_ticker_is_404(monkeypatch):
     monkeypatch.setitem(api.app.dependency_overrides, api.get_session, lambda: None)
     r = client.post("/api/companies/nope/snapshot", json={})
     assert r.status_code == 404 and "fetch it first" in r.json()["detail"]
+
+
+@needs_db
+def test_credit_json_and_excel(session):
+    seed(session)
+    api.app.dependency_overrides[api.get_session] = lambda: session
+    limits = {"max_leverage": "2", "min_cover": "5"}
+    try:
+        r = client.post(f"/api/companies/{TICKER}/credit", json=limits)
+        x = client.post(f"/api/companies/{TICKER}/credit.xlsx", json=limits)
+        bad = client.post(f"/api/companies/{TICKER}/credit", json={"max_leverage": "0"})
+        unknown = client.post("/api/companies/nope/credit", json={})
+    finally:
+        api.app.dependency_overrides.clear()
+    body = r.json()
+    no_floats(body)
+    assert body["years"][-1]["net_debt_to_ebitda"]["display"] == "1.60x"
+    assert body["years"][-1]["ebitda_cover"]["display"] == "8.33x" and body["max_leverage"]["display"] == "2.00x"
+    assert body["leverage_test"]["headroom"]["display"] == "20.00%" and body["leverage_test"]["status"] == "ok"
+    assert x.status_code == 200 and x.content[:2] == b"PK" and "EXA-credit-1999-12-31.xlsx" in x.headers["content-disposition"]
+    assert bad.status_code == 422 and "Maximum leverage" in bad.json()["detail"]
+    assert unknown.status_code == 404

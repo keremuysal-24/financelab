@@ -306,10 +306,13 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
     operating_lease = _reported(last, "operating_lease") if last["operating_lease"].value is not None else (
         last["operating_lease"])
 
-    debt = gross_debt(last)
-    if debt.value is None:
-        debt = _assumed_none("debt", last, report)
     nd = _yours(Money(ov.net_debt, cur)) if ov.net_debt is not None else net_debt(last)
+    debt = gross_debt(last)
+    if last.debt_warning and ov.net_debt is not None:
+        debt = Tagged(Money(max(ov.net_debt, Decimal(0)), cur), Provenance.ASSUMPTION,
+                      source="your net debt, standing in for gross debt the stored figures don't give")
+    elif debt.value is None and not last.debt_warning:
+        debt = _assumed_none("debt", last, report)
 
     if ov.cost_of_debt is not None:
         rd = _yours(ov.cost_of_debt)
@@ -317,6 +320,8 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
         rd = _ask("needs the risk-free rate to add the credit spread to") if rf.value is None else replace(
             cost_of_debt_from_spread(rf.value, ov.credit_spread),
             source=f"risk-free + your credit spread of {ov.credit_spread:.2%}")
+    elif debt.value is None:
+        rd = _ask(debt.missing_reason)
     elif debt.value.amount == 0:
         rd = Tagged(Decimal(0), Provenance.ASSUMPTION, source="no debt, so cost of debt has no weight in WACC")
     else:
@@ -331,8 +336,8 @@ def value_company(session: Session, ticker: str, ov: Overrides, today: date) -> 
         coe = _ask("needs the risk-free rate, beta and equity risk premium")
     else:
         coe = capm_cost_of_equity(rf.value, beta_used.value, erp.value, crp.value)
-    if None in (coe.value, rd.value, price.value, shares.value, drivers.tax_rate.value):
-        w = _ask("needs cost of equity, cost of debt, price, shares and tax rate")
+    if None in (coe.value, rd.value, debt.value, price.value, shares.value, drivers.tax_rate.value):
+        w = _ask("needs cost of equity, debt, cost of debt, price, shares and tax rate")
     else:
         equity_value = Money(price.value.amount * shares.value, price.value.currency)  # market value of equity
         w = wacc(equity_value, debt.value, coe.value, rd.value, drivers.tax_rate.value)
